@@ -31,6 +31,10 @@ BLOCKING_WARN = {"WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_ID_CLUSTER_GANDA"
                  # dipasang di tiang (Fiber Optic Association, Aerial Workmanship)
                  "WARN_SIMPANG_TANPA_TIANG"}
 
+# 3.15.14: WARNING PENTING - bukan alasan reject (status tidak berubah), tetapi selalu disebut di remarks; pada cluster
+# Reject ditulis sebagai 'Catatan penting: ...' setelah alasan reject
+IMPORTANT_WARN = {"WARN_GANG_PERLU_TIANG"}
+
 # 3.13.0: kode integritas jalur. Sebelum 3.13.0 ujung jalur & percabangan tanpa tiang tidak masuk remarks (hanya di
 # QC_TEMUAN), sehingga jalur yang ujungnya tanpa tiang bisa lolos 'Approve'. Saklar profil route_integrity=false -> remarks
 # identik 3.12.0.
@@ -47,8 +51,11 @@ PRIORITY = [
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
     "BAKP_ADA_GAMBAR_TEMPELAN", "BAKP_NAMA_FILE_ID_BEDA", "WARN_BAKP_ID_METADATA_BEDA", "BAKP_DIEDIT_APLIKASI_GRAFIS", "FUNNEL_SENDIRI_REJECT",
-    "HP_LUAR_FUNNEL", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG", "HP_DROP_LEWAT_JALAN_DEPAN", "RENTANG_NP_NP", "RENTANG_NP_EP",
+    "HP_LUAR_FUNNEL", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG", "HP_DROP_LEWAT_JALAN_DEPAN",
+    "WARN_GANG_PERLU_TIANG",                                                                            # 3.15.14 warning penting
+    "RENTANG_NP_NP", "RENTANG_NP_EP",
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
+    "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA",                                                               # 3.15.14
     "JALUR_MELINTAS_TOL", "JALUR_MELINTAS_REL", "JALUR_MELINTAS_OBSTACLE",                                                          # 3.15.0 standar 10
     "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID", "HP_DUPLIKAT_LABEL", "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_KMZ_TIDAK_ADA_DI_HPDB",
@@ -512,6 +519,13 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             else:
                 add(key, "HP baris %s drop lewat jalan depan %s m (sedikit >%s m): ukur ulang" % (
                     rows_compact(rr, 4), num(mx), lim), "%d HP drop lewat jalan ~%s m" % (len(L), lim))
+        elif key == "WARN_GANG_PERLU_TIANG":
+            # 3.15.14: warning PENTING - usulan titik tiang langsung di remarks (reviewer: 'need tiang di titik ...')
+            sg = [re.search(r"usulan titik ([-\d.]+, [-\d.]+)", f["ket"]) for f in L]
+            sg = [m.group(1) for m in sg if m]
+            add(key, "perlu tiang di jalan/gang tanpa tiang (HP baris %s), usulan titik %s" % (
+                rows_compact(rows, 4), "; ".join(sg[:2])), "perlu %d tiang di gang (usulan titik di laporan)" % n,
+                blocking=False)
         elif key == "WARN_HP_JAUH_LEWAT_JALUR":
             add(key, "%d HP >%s m ke tiang lewat jalur/akses (baris %s): cek akses" % (
                 n, num(L[0].get("lim") or 50, 0), rows_compact(rows, 4)), "%d HP jauh lewat jalur" % n)
@@ -724,6 +738,11 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "%d ujung jalur tanpa tiang tambat (s/d %s m dari tiang%s)" % (
                 n, num(mx), (", %s m sepanjang jalur" % num(max(alg))) if alg else ""),
                 "%d ujung jalur tanpa tiang" % n)
+        elif key == "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA":
+            # 3.15.14: ujung jalur di batas funnel tetangga (titik sambung) - catatan, bukan reject
+            nm = sorted({m.group(1) for m in (re.search(r"Funnel cluster tetangga (.+?) \[", f["ket"] or "") for f in L) if m})
+            add(key, "%d ujung jalur di batas funnel %s: pastikan tiang sambung di KMZ cluster itu" % (
+                n, ", ".join(nm[:2]) or "tetangga"), "%d ujung jalur di batas funnel tetangga" % n, blocking=False)
         elif key == "WARN_SIMPANG_TANPA_TIANG":
             add(key, "%d percabangan jalur tanpa tiang (sambungan wajib di tiang)" % n, "%d percabangan tanpa tiang" % n)
         elif key == "WARN_JALUR_BERSILANG_TANPA_TIANG":
@@ -918,6 +937,8 @@ SIMPLE = {
     "WARN_HP_JAUH_LEWAT_JALUR": "ada homepass yang lebih dari {lim} m dari tiang bila diukur lewat jalan",
     "HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang menghadap jalan tanpa tiang (drop lewat jalan lebih dari {lim} m)",
     "WARN_HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang drop-nya lewat jalan sedikit di atas {lim} m",
+    "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA": "ujung jalur di batas funnel cluster tetangga: pastikan tiang sambungnya ada di KMZ cluster itu",
+    "WARN_GANG_PERLU_TIANG": "perlu tambah tiang di jalan/gang yang berisi beberapa homepass tanpa tiang (usulan titik di laporan)",
     "WARN_HP_AKSES_DALAM": "ada homepass yang jauh dari jalur kabel",
     "HP_BERGESER": "ada homepass yang posisinya bergeser",
     "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR": "ID cluster belum terdaftar",
@@ -1003,18 +1024,29 @@ def build_simple(findings, rowmap=None, findim_stale=False, max_len=MAX_LEN, rou
         (items if (p[1] or not blocking) else lain).append(t)
     semua = list(items)
     items = items[:3]
+    # 3.15.14: WARNING PENTING tetap disebut walau cluster sudah Reject karena alasan lain ('Catatan penting: ...'),
+    # supaya desainer memperbaikinya sekaligus (tidak kembali ditolak reviewer di revisi berikutnya)
+    imp = [] if not blocking else [t for t in (_simple_of(p) for p in ph if not p[1] and getattr(p, "key", "") in IMPORTANT_WARN)
+                                   if t]
+    imp_txt = ["Catatan penting: %s." % imp[0], "Catatan penting: perlu tambah tiang di gang (lihat laporan)."] if imp else [""]
 
-    def compose(it, more):
+    def compose(it, more, ex=""):
         if not it:
             return head.rstrip()
         body = it[0] if len(it) == 1 else ", ".join(it[:-1]) + (", " if more else ", dan ") + it[-1]
         body = body[0].upper() + body[1:]
-        return head + body + (", dan masalah lain" if more else "") + ". " + SIMPLE_TAIL
+        return head + body + (", dan masalah lain" if more else "") + ". " + (ex + " " if ex else "") + SIMPLE_TAIL
     used = list(items)
     text = compose(used, len(semua) > len(used))
     while len(text) > max_len and len(used) > 1:
         used.pop()
         text = compose(used, True)
+    for ex_ in imp_txt:
+        if ex_ and len(compose(used, len(semua) > len(used), ex_)) <= max_len:
+            text = compose(used, len(semua) > len(used), ex_)
+            lain = [t for t in lain if t != imp[0]]
+            used = used + [ex_]
+            break
     if len(text) > max_len:
         text = text[:max_len - 1].rstrip() + "."
     dropped = [t for t in semua if t not in used] + lain

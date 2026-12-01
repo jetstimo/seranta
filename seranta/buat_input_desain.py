@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.13"
+__version__ = "3.15.15"
 # 3.15.13: HP <= 0,5 m di luar garis Funnel = "di garis" (INFO), bukan reject. Garis Funnel & titik HP
 # sama-sama digambar tangan di atas citra (geser citra 1-3 m): selisih < 0,5 m tak bisa dibedakan.
 # > 0,5 m tetap HP_LUAR_FUNNEL (Griya Andika 4,5 m & 11,4 m tetap reject). Kasus DUKUHWRINGIN H00007 0,18 m.
@@ -2160,6 +2160,9 @@ QC_LABELS = [
      "panjang drop diukur lewat ruang jalan (OpenStreetMap)"),
     (r"^WARN_HP_DROP_LEWAT_JALAN_DEPAN", 1, "HP menghadap jalan tanpa tiang: drop lewat jalan depan sedikit di atas batas",
      "W1_HP_DROP_JALAN_DEPAN", "Handbook internal 50 m; selisih <= 5 m = galat GPS/peta: ukur ulang"),
+    (r"^WARN_GANG_PERLU_TIANG", 1, "PENTING: jalan/gang berisi beberapa HP tanpa tiang (usulan titik tiang)",
+     "W1_GANG_PERLU_TIANG", "masukan reviewer 1 Des 2026 (need tiang): >= 3 HP di jalan tanpa tiang dengan drop > 30 m "
+     "lewat jalan; bentang drop udara lazim 15-50 m (Europacable 2023)"),
     (r"^WARN_HP_AKSES_DALAM", 1, "HP jauh dari jalur survei (akses masuk perlu dicek)", "W1_HP_AKSES_DALAM",
      "drop tidak boleh melintas pekarangan tanpa izin (Standar Review Strand: izin warga/BAKP); 30 m = parameter desain"),
     (r"^HP_DI_RFS_DONE", 2, "HP di cluster terbangun (RFS DONE)", "S2_HP_RFS_DONE", "Standar Review Strand"),
@@ -2269,6 +2272,8 @@ QC_LABELS = [
      "1 PIC/berdampingan satu funnel = satu wilayah (revisi 5 Nov 2026)"),
     (r"^UJUNG_JALUR_TANPA_TIANG", None, "Ujung jalur tanpa tiang", "T_UJUNG_JALUR_TANPA_TIANG",
      "Handbook: jalur harus ada akses pole; praktik operator: tambat akhir di tiang"),
+    (r"^WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", None, "Ujung jalur di batas Funnel cluster tetangga (titik sambung)",
+     "W_UJUNG_DI_FUNNEL_SAUDARA", "tiang bersama dicatat sekali (KMZ cluster tetangga); kasus MATANI DUA Ling. 10, 1 Des 2026"),
     (r"^WARN_BELOKAN_TANPA_TIANG", None, "Belokan >= 30 derajat tanpa tiang", "W_BELOKAN_TANPA_TIANG",
      "Handbook kasus 10 pole pada belokan; Buku pedoman konstruksi jaringan distribusi TR (2010): sudut > 30 derajat wajib tiang tambat"),
     (r"^WARN_SIMPANG_TANPA_TIANG", None, "Percabangan jalur tanpa tiang", "W_SIMPANG_TANPA_TIANG",
@@ -5527,6 +5532,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         [(names[i_], (q_.x(), q_.y())) for i_, q_ in enumerate(poles)],
                                         (bb_a[1] + bb_a[3]) / 2.0, (bb_a[0] + bb_a[2]) / 2.0)
                     n_err_ad = n_warn_ad = n_unk_ad = 0
+                    gang_c_ = []
                     for k_, (r, p) in enumerate(data):
                         qi, d = nearest_idx(p)
                         if d > hp_max:
@@ -5535,6 +5541,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         if res_ is None:
                             n_unk_ad += 1
                             continue
+                        if not res_["front_route"] and res_["L"] is not None and res_["L"] > _adrop.GANG_DROP_M:
+                            gang_c_.append((k_, (p.x(), p.y()), res_))
                         if res_["front_route"] or res_["L"] is None or res_["L"] <= hp_max:
                             continue
                         hid_ = r[iid] if iid is not None else "HP %d" % (k_ + 1)
@@ -5561,6 +5569,33 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                         n_warn_ad, hp_max, hp_max + _adrop.GPS_MARGIN_M,
                                                         ("; %d HP jalan depannya belum ada di OSM (tidak dinilai)" % n_unk_ad)
                                                         if n_unk_ad else ""))
+                    # 3.15.14: JALAN/GANG TANPA TIANG berisi >= 3 rumah yang drop-nya > 30 m (CIBURUY RW 02, 1 Des 2026)
+                    # -> WARNING PENTING dengan usulan titik tiang (bukan reject: semua drop masih <= batas 50 m)
+                    if bool(qcp("gang_perlu_tiang", True)):
+                        n_gang = 0
+                        for g_ in ak2_.gang_groups(gang_c_):
+                            n_gang += 1
+                            ks_ = sorted(g_["keys"], key=lambda k2_: meta[k2_][0])
+                            hp_txt_ = ", ".join("%s (baris %d, %.0f m)" % (
+                                data[k2_][0][iid] if iid is not None else "HP %d" % (k2_ + 1), meta[k2_][0],
+                                dict(zip(g_["keys"], g_["L"]))[k2_]) for k2_ in ks_)
+                            sx_, sy_ = g_["sug"]
+                            qc.append((QgsPointXY(sx_, sy_), "WARN_GANG_PERLU_TIANG",
+                                       "PENTING: %d HP menghadap jalan/gang yang TIDAK punya tiang/jalur: %s; drop dari tiang "
+                                       "di jalan lain %.0f-%.0f m (> %.0f m, berjajar di atas jalan). Tambah tiang di jalan "
+                                       "itu: usulan titik %.6f, %.6f (drop terjauh menjadi +-%.0f m; %.0f m dari tiang "
+                                       "terdekat %s); tikor %.6f, %.6f"
+                                       % (len(ks_), hp_txt_, min(g_["L"]), max(g_["L"]), _adrop.GANG_DROP_M, sy_, sx_,
+                                          g_["sug_max"], g_["pole_d"] or 0, g_["pole"] or "-", sy_, sx_),
+                                       None, round(max(g_["L"]), 1), _adrop.GANG_DROP_M))
+                            rep.append("    gang %d: %d HP drop %s m -> usulan %.6f, %.6f drop terjauh %.0f m, %.0f m dari %s; "
+                                       "cara %s" % (n_gang, len(ks_), "/".join("%.0f" % v for v in sorted(g_["L"])), sy_, sx_,
+                                                    g_["sug_max"], g_["pole_d"] or 0, g_["pole"] or "-",
+                                                    "/".join(sorted({r_["how"] for _k, _p, r_ in gang_c_
+                                                                     if _k in g_["keys"]}))))
+                        if n_gang:
+                            rep.append("  ! Jalan/gang tanpa tiang (>= %d HP drop > %.0f m): %d lokasi - usulan titik tiang di "
+                                       "QC_TEMUAN (WARN_GANG_PERLU_TIANG)" % (_adrop.GANG_MIN_HP, _adrop.GANG_DROP_M, n_gang))
             except Exception as e_ad:
                 qc[:] = qc_before_ad_
                 _log.note(e_ad)
@@ -6469,6 +6504,19 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             cand = [(len(v), k) for k, v in hits.items() if not k[0].upper().startswith("RFS DONE")]
             if cand:
                 mine = max(cand)[1]
+                # 3.15.14 (WAILAN Ling. 04, 1 Des 2026): Funnel yang terdaftar di FINDIM dengan ID cluster ini menang atas
+                # 'paling banyak HP'. HPDB 2547840590 memuat 31 HP Ling. 4 + 33 HP Ling. 5 -> dulu Ling. 5 dianggap milik
+                # sendiri dan Ling. 4 (cluster ini!) dilaporkan sebagai 'cluster lain digabung'.
+                try:
+                    id_own_ = str(cl_id0 or "")
+                    reg_own_ = next((v_[0] for i_, v_ in ((att or {}).get("olt") or {}).items()
+                                     if id_own_ and str(i_) == id_own_), None)
+                except Exception:
+                    reg_own_ = None
+                if reg_own_:
+                    by_id_ = [c_ for c_ in cand if _base(c_[1][1]) == _base(str(reg_own_)) and c_[0] >= 0.2 * len(hp_xy)]
+                    if by_id_:
+                        mine = max(by_id_)[1]
             # Cluster lain DIGABUNG ke HPDB/KMZ ini (review Minahasa 2026: 36 HP Lingkungan 1-Tuutu, ID 2547640212, di
             # dalam HPDB 2547640211): sekelompok besar HP di satu Funnel aktif milik cluster lain = satu akar masalah,
             # dilaporkan SEKALI (bukan 36 'HP di funnel lain' + 31 'HP di luar funnel').
@@ -6850,6 +6898,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         def _on_own_(x_, y_):
                             return any(_lintas._pt_seg_m(x_, y_, a_, b_) <= POLE_ON_LINE_M for a_, b_ in own_segs_)
                         cov_hp = cov_sib + [g_ for g_ in pic_group if not g_.get("tolerated") and g_.get("poles")]
+                        merged_set_ = set(locals().get("merged_hp") or ())
                         if cov_hp:
                             cover_n, cover_rows, still_ = 0, [], 0
                             for i_q, it_ in enumerate(list(qc) if pole_cover_ else []):
@@ -6857,6 +6906,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     continue
                                 px_, py_ = it_[0].x(), it_[0].y()
                                 best_ = None
+                                # 3.15.14 (WAILAN 1 PIC, 1 Des 2026): HP yang berada di Funnel cluster LAIN (data cluster lain
+                                # digabung ke HPDB/KMZ ini) bukan rumah cluster ini; layanannya dinilai terhadap seluruh jaringan
+                                # 1 PIC (tiang saudara yang dilewati jalur saudara itu). 34 HP 'jauh' WAILAN 8-35 m dari tiang
+                                # Ling. 11/08/04. Aturan Kakaskasen (HP di funnel SENDIRI) tidak berubah.
+                                mrg_ = (re.match(r"\s*(\S+)", it_[2] or "") or [None, ""])[1] in (merged_set_ or ())
                                 for g_ in cov_hp:
                                     kd_ = g_.get("pole_kinds_sib") or []
                                     onr_ = g_.get("pole_on_route") or []
@@ -6865,7 +6919,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         if j_ < len(onr_) and not onr_[j_]:
                                             continue        # tiang saudara yang tidak dilewati jalur kabel tidak bisa melayani drop
                                         d_ = _lintas.dist_m(px_, py_, x_, y_)
-                                        if lintas_ and (d_ > hp_max or not _on_own_(x_, y_)):
+                                        if lintas_ and (d_ > hp_max or not (mrg_ or _on_own_(x_, y_))):
                                             continue        # beda funnel: hanya tiang yang juga dilintasi kabel cluster ini
                                         if best_ is None or d_ < best_[0]:
                                             best_ = (d_, n_, g_["label"], kd_[j_] if j_ < len(kd_) else "", x_, y_, lintas_)
@@ -6891,7 +6945,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                "Desain drop dari tiang itu (FAT/kabel cluster %s, catat sebagai tiang bersama) "
                                                "atau pindahkan HP ke cluster %s." % (
                                                    ket_, jn_, best_[1] or "-", best_[2], best_[0], hp_max,
-                                                   "tiang bersama 1 PIC: kabel cluster ini melintas tiang itu" if best_[6]
+                                                   "HP milik funnel cluster lain yang digabung ke data ini; dilayani "
+                                                   "jaringan 1 PIC" if mrg_ and best_[6] and not _on_own_(best_[4], best_[5])
+                                                   else "tiang bersama 1 PIC: kabel cluster ini melintas tiang itu" if best_[6]
                                                    else "1 PIC/berdampingan, satu funnel/wilayah induk",
                                                    "ini" if best_[6] else best_[2], best_[2]),
                                                [it_[0], QgsPointXY(best_[4], best_[5])],
@@ -6904,7 +6960,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             # cluster ini (atau tiang saudara satu funnel yang dilewati jalur saudara) - logika sama dengan di atas
                             try:
                                 drop_i_ = [i_ for i_, it_ in enumerate(qc) if it_[1] in ("HP_DROP_LEWAT_JALAN_DEPAN",
-                                                                                          "WARN_HP_DROP_LEWAT_JALAN_DEPAN")]
+                                                                                          "WARN_HP_DROP_LEWAT_JALAN_DEPAN",
+                                                                                          "WARN_GANG_PERLU_TIANG")]
                                 rl_d_ = locals().get("rl_")
                                 if drop_i_ and rl_d_:
                                     extra_ = []
@@ -6915,6 +6972,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                 continue
                                             if g_.get("tolerated") or _on_own_(x_, y_):
                                                 extra_.append(("%s (%s)" % (n_ or "-", g_["label"]), (x_, y_)))
+                                            elif merged_set_:
+                                                # 3.15.14: hanya untuk HP milik funnel lain (data digabung); ditandai [m]
+                                                extra_.append(("%s (%s) [m]" % (n_ or "-", g_["label"]), (x_, y_)))
                                     if extra_:
                                         try:
                                             from . import akses_drop as _adrop2
@@ -6922,14 +6982,35 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                             import akses_drop as _adrop2
                                         xs2_ = [q_.x() for q_ in poles] + [e_[1][0] for e_ in extra_]
                                         ys2_ = [q_.y() for q_ in poles] + [e_[1][1] for e_ in extra_]
-                                        ak3_ = _adrop2.Akses([r_["pts"] for r_ in rl_d_],
-                                                             [[a_, b_] for a_, b_ in own_segs_],
-                                                             [(names[i_], (q_.x(), q_.y())) for i_, q_ in enumerate(poles)] + extra_,
-                                                             (min(ys2_) + max(ys2_)) / 2.0, (min(xs2_) + max(xs2_)) / 2.0)
+                                        ak3m_ = _adrop2.Akses([r_["pts"] for r_ in rl_d_],
+                                                              [[a_, b_] for a_, b_ in own_segs_],
+                                                              [(names[i_], (q_.x(), q_.y())) for i_, q_ in enumerate(poles)] + extra_,
+                                                              (min(ys2_) + max(ys2_)) / 2.0, (min(xs2_) + max(xs2_)) / 2.0)
+                                        # 3.15.14: HP funnel sendiri hanya dinilai dengan tiang yang sah untuknya (tanpa tiang [m])
+                                        ex_own_ = [e_ for e_ in extra_ if "[m]" not in e_[0]]
+                                        ak3_ = ak3m_ if len(ex_own_) == len(extra_) else _adrop2.Akses(
+                                            [r_["pts"] for r_ in rl_d_], [[a_, b_] for a_, b_ in own_segs_],
+                                            [(names[i_], (q_.x(), q_.y())) for i_, q_ in enumerate(poles)] + ex_own_,
+                                            (min(ys2_) + max(ys2_)) / 2.0, (min(xs2_) + max(xs2_)) / 2.0)
+                                        gang_rm_ = []
                                         for i_q in drop_i_:
                                             it_ = qc[i_q]
-                                            r3_ = ak3_.drop((it_[0].x(), it_[0].y()))
-                                            if r3_ and r3_["L"] is not None and r3_["L"] <= hp_max and "(" in str(r3_["pole"]):
+                                            if it_[1] == "WARN_GANG_PERLU_TIANG":
+                                                # 3.15.14: gang yang rumahnya ternyata dekat tiang bersama 1 PIC -> dinilai ulang
+                                                pos_ = {meta[k_][0]: p_ for k_, (_r, p_) in enumerate(data)}
+                                                mem_ = [pos_[int(b_)] for b_ in re.findall(r"baris (\d+)", it_[2])
+                                                        if int(b_) in pos_]
+                                                r4_ = [ak3_.drop((p_.x(), p_.y())) for p_ in mem_]
+                                                Ls_ = [r_["L"] for r_ in r4_ if r_ and r_["L"] is not None
+                                                       and r_["L"] > _adrop2.GANG_DROP_M]
+                                                if len(Ls_) < _adrop2.GANG_MIN_HP or sum(
+                                                        1 for v_ in Ls_ if v_ > _adrop2.GANG_FAR_M) < _adrop2.GANG_MIN_FAR:
+                                                    gang_rm_.append(i_q)
+                                                continue
+                                            mrg3_ = (re.match(r"\s*(\S+)", it_[2] or "") or [None, ""])[1] in merged_set_
+                                            r3_ = (ak3m_ if mrg3_ else ak3_).drop((it_[0].x(), it_[0].y()))
+                                            if r3_ and r3_["L"] is not None and r3_["L"] <= hp_max and "(" in str(r3_["pole"]) \
+                                                    and (mrg3_ or "[m]" not in str(r3_["pole"])):
                                                 rr_ = re.search(r"baris (\d+)", it_[2])
                                                 if rr_:
                                                     cover_rows.append(int(rr_.group(1)))
@@ -6940,6 +7021,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                            "bersama)." % (it_[2].split(": rumah")[0], r3_["pole"], r3_["L"],
                                                                           r3_["how"], hp_max),
                                                            None, round(r3_["L"], 1), hp_max)
+                                        if gang_rm_:
+                                            qc[:] = [q_ for i_, q_ in enumerate(qc) if i_ not in set(gang_rm_)]
+                                            rep.append("  Jalan/gang tanpa tiang yang ternyata terjangkau tiang bersama 1 PIC: %d "
+                                                       "lokasi (tidak dicatat)" % len(gang_rm_))
                             except Exception as e_d3:
                                 _log.note(e_d3)
                             if cover_n:
@@ -6958,6 +7043,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        if j_ < len(g_.get("pole_kinds_sib") or []) else "")
                                       for g_ in cov_sib for j_, (x_, y_, n_) in enumerate(g_["poles"])
                                       if j_ < len(g_.get("pole_on_route") or []) and g_["pole_on_route"][j_]]
+                            # 3.15.14 (WAILAN, 1 Des 2026): tiang cluster saudara 1 PIC BEDA funnel yang berdiri DI ATAS jalur
+                            # cluster ini (<= POLE_ON_LINE_M, sama dengan toleransi tiang sendiri) dan dilewati jalur saudara itu
+                            # = tiang bersama yang menumpu kabel ini (dicatat sekali di KMZ saudara). L11 NP6-02 - NP6-01 98,8 m
+                            # ditumpu NP-12 (1,3 m) & NP-13 (0,6 m) Ling. 08. Sama dengan logika 3.15.12 untuk drop HP.
+                            sib_on += [(x_, y_, n_ or "-", g_["label"], (g_.get("pole_kinds_sib") or [""] * (j_ + 1))[j_]
+                                        if j_ < len(g_.get("pole_kinds_sib") or []) else "")
+                                       for g_ in pic_group if not g_.get("tolerated") and g_.get("poles")
+                                       for j_, (x_, y_, n_) in enumerate(g_["poles"])
+                                       if j_ < len(g_.get("pole_on_route") or []) and g_["pole_on_route"][j_]
+                                       and _on_own_(x_, y_)]
                             n_node_sib = n_span_sib = 0
                             _kxs_, _kys_ = _geo.m_per_deg(_lat_c)
                             if sib_on and route_sup_:
@@ -7343,6 +7438,43 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         show = [f for f in near if not f["grp"].upper().startswith("RFS EXT")]
         if show:
             show, fun_path = self._write_funnel(show, fun_path, context, feedback, rep)
+
+        # ===== 3.15.14: UJUNG JALUR DI BATAS FUNNEL CLUSTER SAUDARA (MATANI DUA Ling. 10, 1 Des 2026) =====
+        # Kabel Ling. 10 keluar boundary-nya dan berhenti 1,2 m dari batas Funnel Ling. 9 (kelurahan sama, aktif): titik
+        # sambung ke jaringan cluster tetangga, tiangnya tercatat di KMZ cluster itu (tiang bersama dicatat sekali). Bila data
+        # cluster itu TIDAK ikut dijalankan, ujung ini tidak bisa dinilai -> WARNING 'pastikan', bukan reject. Bila data
+        # tetangga ikut dijalankan (ada tiangnya <= 150 m dari ujung), keputusan 1 PIC di atas yang berlaku: ujung di tiang
+        # saudara = INFO, tanpa tiang di sana = tetap reject.
+        if mine and near and bool(qcp("ujung_di_funnel_saudara", True)):
+            def _area_(nm_):
+                s_ = re.sub(r"\b(LINGKUNGAN|LINGK|LING|RT|RW|DUSUN|BLOK|JORONG|BANJAR)\b\.?\s*\d*", " ", (nm_ or "").upper())
+                return re.sub(r"[^A-Z]", "", s_)
+            a_mine_ = _area_(mine[1])
+            sibp15_ = [(x_, y_) for g_ in (pic_group or []) for (x_, y_, _n) in (g_.get("poles") or [])]
+            for i_q, it_ in enumerate(qc):
+                if it_[1] != "UJUNG_JALUR_TANPA_TIANG" or not a_mine_:
+                    continue
+                ex_, ey_ = it_[0].x(), it_[0].y()
+                if any(_lintas.dist_m(ex_, ey_, px_, py_) <= 150 for px_, py_ in sibp15_):
+                    continue                    # data tetangga ada di batch: keputusan 1 PIC yang berlaku
+                best_ = None
+                for f_ in near:
+                    if f_["name"] == mine[1] or f_["grp"].upper().startswith("RFS") or INACTIVE_RX.search(f_["status"] or "") \
+                            or _area_(f_["name"]) != a_mine_:
+                        continue
+                    d_ = dist_to_poly_m(ex_, ey_, f_["poly"])
+                    if d_ <= snap_m and (best_ is None or d_ < best_[0]):
+                        best_ = (d_, f_)
+                if best_:
+                    qc[i_q] = (it_[0], "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA",
+                               "%s -> ujung ini %.1f m dari batas Funnel cluster tetangga %s [%s] (kelurahan sama, <= snap "
+                               "%.0f m): titik sambung ke jaringan cluster itu, bukan alasan reject. Pastikan di KMZ cluster "
+                               "tersebut ada tiang tambat di titik ini dan jalurnya bersambung (jalankan Seranta bersama "
+                               "cluster itu untuk memastikannya)." % (it_[2], best_[0], best_[1]["name"],
+                                                                       best_[1]["status"] or "-", snap_m),
+                               it_[3], round(best_[0], 1), snap_m)
+                    rep.append("  Ujung jalur di batas Funnel tetangga %s (%.1f m): sambungan ke cluster itu - WARNING, "
+                               "bukan reject" % (best_[1]["name"], best_[0]))
 
         # ===== 5. Analisis colo: FDT existing di Design Lite =====
         colo_path, colo_layers, colo_rows = outp("COLO.gpkg"), [], []

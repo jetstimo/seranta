@@ -574,6 +574,11 @@ TOOL1_KIND = [
      "melintas, lampirkan buktinya."),
     ("WARN_HP_DROP_LEWAT_JALAN_DEPAN", "Seperti di atas, tetapi kelebihannya kecil (<= 5 m, setara galat GPS/peta).",
      "Ukur ulang di lapangan atau street view."),
+    ("WARN_GANG_PERLU_TIANG", "PENTING (sering diminta reviewer: 'need tiang'): tiga rumah atau lebih menghadap jalan/gang "
+     "yang tidak punya tiang. Semuanya ditarik dari tiang di jalan lain dengan drop lebih dari 30 m yang berjajar di atas "
+     "jalan. Masih di bawah batas 50 m, tetapi satu tiang di jalan itu membuat semua drop pendek.",
+     "Tambahkan tiang di usulan titik yang tertulis (sudah dihitung agar drop terjauh paling pendek) dan sambungkan "
+     "jalurnya, atau jelaskan di catatan mengapa tidak bisa (mis. tidak ada izin tanam tiang)."),
     ("WARN_HP_AKSES_DALAM", "Rumah jauh dari semua jalur survei (mis. di belakang rumah lain): dari mana kabel drop masuk "
      "belum terlihat.", "Cek di lapangan atau street view: ada gang, atau izin melintas pekarangan tetangga? Gambar gang "
      "itu sebagai jalur bila ada."),
@@ -644,6 +649,11 @@ TOOL1_KIND = [
     ("INFO_TIANG_EP_NGANGGUR", "Tiang existing (EP) tidak dilewati jalur kabel. Ini diperbolehkan.", "Tidak perlu tindakan."),
     ("UJUNG_JALUR_TANPA_TIANG", "Jalur berakhir tanpa tiang untuk menambat kabel (mulai 3.13.0 juga alasan reject di "
      "remarks; keterangan memuat panjang kabel sepanjang jalur dari tiang terakhir).", "Tambahkan tiang di ujung jalur."),
+    ("WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "Jalur berakhir tepat di batas Funnel cluster tetangga di kelurahan yang sama: "
+     "itu titik sambung ke jaringan cluster tetangga, dan tiang tambatnya tercatat di KMZ cluster itu. Karena data cluster "
+     "tetangga tidak ikut dijalankan, tiangnya belum bisa dipastikan.",
+     "Pastikan di KMZ cluster tetangga ada tiang di titik ini dan jalurnya bersambung; paling mudah jalankan Seranta "
+     "bersama cluster tetangga (satu folder induk)."),
     ("WARN_BELOKAN_TANPA_TIANG", "Belokan tajam tanpa tiang (kabel butuh tiang tambat di belokan).", "Tambahkan tiang di titik belokan."),
     ("WARN_SIMPANG_TANPA_TIANG", "Percabangan jalur tanpa tiang: sambungan kabel tergantung di bentang (mulai 3.13.0 alasan "
      "reject; sambungan/splice closure dipasang di tiang).", "Tambahkan tiang di percabangan."),

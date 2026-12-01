@@ -29,6 +29,26 @@ FRONT_MAX_M = 40.0      # rumah > 40 m dari jalan OSM mana pun: jalan depan tida
 OWN_YARD_EXTRA_M = 3.0
 GPS_MARGIN_M = 5.0
 GRID_M = 50.0
+# 3.15.14: JALAN/GANG TANPA TIANG berisi beberapa rumah (masukan reviewer 1 Des 2026, CIBURUY RW 02: 58, NN-45, NN-37,
+# NN-51 menghadap jalan samping tanpa tiang; drop 31-52 m dari satu tiang di pojok jalan utama -> 'need tiang' di jalan
+# samping). Semua drop masih <= 50 m garis lurus, jadi bukan pelanggaran batas; ini WARNING PENTING (selalu disebut di
+# remarks) dengan usulan titik tiang. Ambang: drop lewat jalan > 30 m (bentang drop udara yang lazim 15-50 m, Europacable
+# 2023; > 30 m = drop panjang berjajar di atas jalan) dan >= 3 rumah di jalan yang sama (satu tiang baru melayani banyak
+# rumah, bukan satu rumah yang kebetulan jauh).
+GANG_DROP_M = 30.0
+GANG_LINK_M = 30.0      # titik jalan depan rumah-rumah yang berjarak <= 30 m satu sama lain = jalan yang sama
+GANG_MIN_HP = 3
+# kalibrasi CIBURUY RW 02 (1 Des 2026): tanpa syarat ini desain revisi kena 3 lokasi lain dengan drop 30-34 m / hanya satu
+# rumah 48 m. Jalan yang benar-benar 'need tiang' punya >= 2 rumah yang drop-nya mendekati batas (> 40 m = 80 % dari
+# 50 m); kasus reviewer: 41, 43, 52 m
+GANG_FAR_M = 40.0
+GANG_MIN_FAR = 2
+# satu tiang baru harus BENAR-BENAR menyelesaikan masalahnya: dari usulan titik semua drop kelompok <= 30 m (= batas drop
+# pendek di atas; titik reviewer CIBURUY memberi drop terjauh 29 m) dan drop terjauh turun >= 15 m. Kelompok panjang
+# (deretan rumah 15-19 HP di antara dua jalan, uji Pinokalan) atau rumah yang memang jauh dari semua jalan tidak
+# terselesaikan satu tiang -> tidak dicatat (bukan pola 'need tiang di titik ini')
+GANG_SUG_MAX_M = 30.0
+GANG_GAIN_M = 15.0
 
 HW_LOCAL = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
             "service", "track", "road", "pedestrian", "footway", "path", "steps")
@@ -263,7 +283,7 @@ class Akses:
         s, f, i = self.near_road(p)
         if f is None or s > FRONT_MAX_M:
             return None
-        res = {"s": s, "front_route": self.route_near(f), "L": None, "pole": None, "how": ""}
+        res = {"s": s, "front_route": self.route_near(f), "L": None, "pole": None, "how": "", "front": f}
         best = [1e9, None, ""]
         for k, (_n, q) in enumerate(self.poles):
             dq = math.hypot(p[0] - q[0], p[1] - q[1])
@@ -295,3 +315,69 @@ class Akses:
         if best[1] is not None:
             res.update(L=best[0], pole=self.poles[best[1]][0], how=best[2])
         return res
+
+    def ll(self, q):
+        """meter lokal -> (lon, lat)."""
+        return (self.o[0] + q[0] / self.kx, self.o[1] + q[1] / self.ky)
+
+    def gang_groups(self, items):
+        """3.15.14. items: [(kunci, (lon, lat), hasil drop)] untuk rumah yang jalan depannya TANPA jalur/tiang dan drop-nya
+        > GANG_DROP_M. Rumah dikelompokkan per jalan (titik jalan depan <= GANG_LINK_M satu sama lain, berantai); kelompok
+        >= GANG_MIN_HP rumah -> dict(keys, L, sug (lon, lat), sug_max (drop terjauh dari usulan, m), pole, pole_d (m))."""
+        pts = [(k, self.m(p), r["front"], r) for k, p, r in items if r.get("front") is not None]
+        par = list(range(len(pts)))
+
+        def root(i):
+            while par[i] != i:
+                par[i] = par[par[i]]
+                i = par[i]
+            return i
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                if math.hypot(pts[i][2][0] - pts[j][2][0], pts[i][2][1] - pts[j][2][1]) <= GANG_LINK_M:
+                    par[root(i)] = root(j)
+        grp = {}
+        for i, t in enumerate(pts):
+            grp.setdefault(root(i), []).append(t)
+        out = []
+        for g in grp.values():
+            if len(g) < GANG_MIN_HP or sum(1 for t in g if t[3]["L"] > GANG_FAR_M) < GANG_MIN_FAR:
+                continue
+            # usulan tiang di garis tengah jalan itu: titik jalan depan salah satu rumah, atau proyeksi titik tengahnya,
+            # yang membuat drop terjauh paling pendek
+            cx = sum(t[2][0] for t in g) / len(g)
+            cy = sum(t[2][1] for t in g) / len(g)
+            cands = [t[2] for t in g]
+            _d, q, _i = self.near_road((cx, cy))
+            if q is not None:
+                cands.append(q)
+            # juga titik-titik di sepanjang garis tengah jalan OSM sekitar kelompok (tiap 3 m, <= 45 m dari titik tengah):
+            # usulan di MULUT jalan samping dekat tiang yang ada, bukan di ujung gang di tengah blok rumah (gambar uji
+            # CIBURUY 1 Des 2026: usulan pertama jatuh di atap rumah, titik reviewer di mulut jalan dekat rumah 58)
+            seen_ = set()
+            for gx in range(int((cx - 45) // GRID_M), int((cx + 45) // GRID_M) + 1):
+                for gy in range(int((cy - 45) // GRID_M), int((cy + 45) // GRID_M) + 1):
+                    for si in self.idx.get((gx, gy), ()):
+                        if si >= self.n_osm or si in seen_:
+                            continue
+                        seen_.add(si)
+                        a, b = self.segs[si]
+                        L = math.hypot(b[0] - a[0], b[1] - a[1])
+                        for j in range(int(L // 3) + 1):
+                            c = (a[0] + (b[0] - a[0]) * min(1.0, 3.0 * j / L if L else 0), a[1] + (b[1] - a[1]) *
+                                 min(1.0, 3.0 * j / L if L else 0))
+                            if math.hypot(c[0] - cx, c[1] - cy) <= 45:
+                                cands.append(c)
+            def pole_d(c):
+                return min(((math.hypot(c[0] - q_[0], c[1] - q_[1]), n_) for n_, q_ in self.poles), default=(1e9, ""))
+            sc = [(max(math.hypot(t[1][0] - c[0], t[1][1] - c[1]) for t in g), c) for c in cands]
+            ok = [z for z in sc if z[0] <= GANG_SUG_MAX_M]
+            # dari titik yang sudah memenuhi (drop terjauh <= 30 m) pilih yang paling dekat tiang yang ada (bentang baru
+            # terpendek; CIBURUY: titik reviewer di mulut jalan samping); bila tidak ada, yang drop terjauhnya terpendek
+            best = min(ok, key=lambda z: pole_d(z[1])[0]) if ok else min(sc, key=lambda z: z[0])
+            if best[0] > GANG_SUG_MAX_M or max(t[3]["L"] for t in g) - best[0] < GANG_GAIN_M:
+                continue
+            pd = pole_d(best[1])
+            out.append({"keys": [t[0] for t in g], "L": [t[3]["L"] for t in g], "sug": self.ll(best[1]),
+                        "sug_max": best[0], "pole": pd[1], "pole_d": pd[0]})
+        return out
