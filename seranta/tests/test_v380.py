@@ -113,10 +113,11 @@ def test_access_deep_house_and_route_distance():
 
 def test_remarks_new_keys():
     import remarks
-    fs = [dict(kind="WARN_HP_AKSES_DALAM", sev="WARNING", ket="HP 7 (baris 12 HPDB): 45 m dari jalur", val=45, lim=30),
+    # 3.15.19: akses dalam jadi INFO_HP_AKSES_DALAM - hanya catatan laporan, tidak masuk remarks
+    fs = [dict(kind="INFO_HP_AKSES_DALAM", sev="INFO", ket="HP 7 (baris 12 HPDB): 45 m dari jalur", val=45, lim=30),
           dict(kind="TIANG_NGANGGUR", sev="WARNING", ket="NP-07 tidak dilewati jalur (pole nganggur); tikor 1.234567, 124.765432")]
     out = remarks.build(fs)
-    assert "akses masuk" in out["text"] and "tikor 1.234567, 124.765432" in out["text"], out
+    assert "akses masuk" not in out["text"] and "tikor 1.234567, 124.765432" in out["text"], out
 
 
 if __name__ == "__main__":

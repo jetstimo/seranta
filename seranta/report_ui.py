@@ -424,11 +424,12 @@ def howto():
                 "<div class='%s'><b>%s</b><small>%s</small></div>" % (c, E(t), E(d)) for c, t, d in rows))
 
 
-def toolbar(placeholder="Cari ID temuan, kode perangkat, tiang, atau kata kunci", word_href=None, word_name=""):
+def toolbar(placeholder="Cari ID temuan, kode perangkat, tiang, atau kata kunci", word_href=None, word_name="",
+            ge_href=None):
     return ("<div class='tools'><input id='q' type='search' placeholder='%s' aria-label='Cari temuan'>"
             "<label class='tg'><input type='checkbox' id='undone'> Belum dicek</label>"
             "<span class='prog' id='prog' aria-live='polite'></span>"
-            "<button class='btn' id='xall' type='button'>Buka semua</button>%s"
+            "<button class='btn' id='xall' type='button'>Buka semua</button>%s%s"
             "<button class='btn' id='xrev' type='button' title='Unduh rekap status review (CSV)'>Rekap review</button>"
             "<button class='btn' type='button' onclick='window.print()'>Cetak / PDF</button>"
             "<button class='btn' id='hbtn' type='button' aria-label='Bantuan pintasan keyboard'>?</button></div>" % (
@@ -437,7 +438,12 @@ def toolbar(placeholder="Cari ID temuan, kode perangkat, tiang, atau kata kunci"
                 # Download, tidak ketahuan milik cluster mana)
                 ("<a class='btn pri' href='%s' download%s title='Laporan Word berisi gambar peta setiap temuan'>"
                  "Unduh laporan Word</a>" % (E(word_href), (" ='%s'" % E(word_name)).replace(" =", "=") if word_name else ""))
-                if word_href else ""))
+                if word_href else "",
+                # 3.15.16: paket Google Earth (Funnel existing + new city terbaru, KMZ cluster); path absolut agar tetap
+                # jalan di tab laporan gabungan
+                ("<a class='btn pri' href='%s' title='Buka Funnel existing city &amp; new city terbaru di sekitar cluster "
+                 "serta KMZ cluster di Google Earth (file .kml; bila browser mengunduhnya, klik berkas unduhan itu)'>"
+                 "Buka di Google Earth</a>" % E(ge_href)) if ge_href else ""))
 
 
 def _num(v):
@@ -556,7 +562,7 @@ _DIALOGS = ("<dialog class='lb' id='lb' aria-label='Gambar temuan'><img alt=''><
 
 
 def page(title, tool_name, heading, verdict_html, meta_pairs, counts, route_items, body, footer_html, with_tools=True,
-         run_key="", word_href=None):
+         run_key="", word_href=None, ge_href=None):
     return """<!doctype html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>
 <style>%s%s</style></head><body data-run="%s">
@@ -566,7 +572,7 @@ def page(title, tool_name, heading, verdict_html, meta_pairs, counts, route_item
         E(title), font_css(), CSS, E(run_key or title), E(tool_name), E(heading), verdict_html, meta_list(meta_pairs),
         tally(counts) if counts is not None else "", route(route_items),
         toolbar(word_href=word_href, word_name=("%s_LAPORAN_QC.docx" % re.sub(r"[^A-Za-z0-9_.-]+", "_", str(run_key))[:80])
-                if run_key else "") if with_tools else "", body, footer_html, _DIALOGS, JS)
+                if run_key else "", ge_href=ge_href) if with_tools else "", body, footer_html, _DIALOGS, JS)
 
 
 def verdict_sentence(counts, n_rules=None):

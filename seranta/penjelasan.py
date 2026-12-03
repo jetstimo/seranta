@@ -561,7 +561,7 @@ TOOL1_KIND = [
      "kemungkinan cluster ini survei ulang / pengganti cluster lama, atau terdaftar dua kali. Rekomendasi colo bisa menghitung "
      "homepass yang sama dua kali.",
      "Konfirmasi ke PIC: apakah ID ini menggantikan ID lama (desain lama dibatalkan) atau memang area lain."),
-    ("WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", "ID cluster belum ada di FINDIM, tetapi lebih baru dari semua ID di file FINDIM "
+    ("INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", "ID cluster belum ada di FINDIM, tetapi lebih baru dari semua ID di file FINDIM "
      "yang dipakai: kemungkinan cluster baru yang belum terdaftar.", "Minta FINDIM terbaru sebelum menolak karena ID."),
     ("HP_JAUH_DARI_TIANG", "Rumah terlalu jauh dari tiang terdekat.", "Tambahkan tiang di dekat rumah atau periksa koordinat rumah."),
     ("WARN_HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi bila kabel drop mengikuti jalur/"
@@ -579,7 +579,7 @@ TOOL1_KIND = [
      "jalan. Masih di bawah batas 50 m, tetapi satu tiang di jalan itu membuat semua drop pendek.",
      "Tambahkan tiang di usulan titik yang tertulis (sudah dihitung agar drop terjauh paling pendek) dan sambungkan "
      "jalurnya, atau jelaskan di catatan mengapa tidak bisa (mis. tidak ada izin tanam tiang)."),
-    ("WARN_HP_AKSES_DALAM", "Rumah jauh dari semua jalur survei (mis. di belakang rumah lain): dari mana kabel drop masuk "
+    ("INFO_HP_AKSES_DALAM", "Rumah jauh dari semua jalur survei (mis. di belakang rumah lain): dari mana kabel drop masuk "
      "belum terlihat.", "Cek di lapangan atau street view: ada gang, atau izin melintas pekarangan tetangga? Gambar gang "
      "itu sebagai jalur bila ada."),
     ("HP_DUPLIKAT_LINTAS_CLUSTER", "Rumah yang sama juga tercatat di cluster saudara (koordinat sama, atau nomor rumah/nama "
@@ -654,12 +654,42 @@ TOOL1_KIND = [
      "tetangga tidak ikut dijalankan, tiangnya belum bisa dipastikan.",
      "Pastikan di KMZ cluster tetangga ada tiang di titik ini dan jalurnya bersambung; paling mudah jalankan Seranta "
      "bersama cluster tetangga (satu folder induk)."),
+    ("WARN_HP_IRISAN_FUNNEL_LAIN", "Rumah ini berada di dalam Funnel cluster ini, tetapi data Funnel tim juga memasukkan "
+     "lokasinya ke Funnel cluster lain (dua Funnel tumpang tindih). Rumahnya sah untuk cluster ini; yang perlu dirapikan "
+     "adalah data Funnel. Risikonya rumah yang sama diajukan dua kali.",
+     "Pastikan rumah ini tidak ikut diajukan di HPDB cluster lain itu, dan minta tim Funnel merapikan irisannya."),
+    ("HPDB_HEADER_TIDAK_SESUAI", "Judul kolom HPDB tidak sama persis dengan template HP MANAGEMENT (HPDB_202505IFT_): "
+     "kolom A sampai AP harus berurutan dengan huruf besar/kecil dan ejaan yang sama. Beda sedikit saja = reject "
+     "(mulai 3.15.18). Contoh yang sering terjadi: HOMEPASS_HOUSE_NUMBER (seharusnya HOMEPASS_ADDRESS_NUMBER), "
+     "CUSTOMER_ACTIVATION_DATE, NNI1_HOSTNAME (seharusnya DWELLING_TYPE), HOMEPASS_LONGTITUDE.",
+     "Jalankan Seranta > HPDB Check & Fix: HPDB disusun ulang otomatis ke 42 kolom template (judul baris 2, data "
+     "mulai baris 3) di folder _HPDB_SESUAI_TEMPLATE; kirim berkas itu ke vendor/ganti HPDB lama setelah dicek."),
+    ("HPDB_ISIAN_WAJIB_SALAH", "Sel yang diberi warna merah di template HP MANAGEMENT wajib terisi dengan benar: kolom C "
+     "IFORTE SOLUSI INFOTEK, kolom T JALAN / GANG / LORONG (bukan JL atau GG), kolom X nomor rumah, kolom AC-AG wilayah "
+     "dan kode pos sesuai FINDIM, kolom AH-AI koordinat, kolom AJ HOME atau NON-HOME (dengan tanda hubung).",
+     "Perbaiki isian di baris yang disebut, atau jalankan Seranta > HPDB Check & Fix (NON HOME, JL/GG dan wilayah "
+     "FINDIM dibakukan otomatis; sel yang perlu manusia ditandai merah)."),
+    ("HPDB_WILAYAH_TULISAN_BEDA_FINDIM", "Tulisan kelurahan, kecamatan, kota atau provinsi (kolom AC-AF) tidak identik "
+     "dengan kolom final FINDIM, walaupun wilayahnya sama. Contoh: 'BITUNG' seharusnya 'KOTA BITUNG', 'ACEH BESAR' "
+     "seharusnya 'KAB. ACEH BESAR'. KOTA dan KAB. dibedakan (Kota Bogor bukan Kabupaten Bogor).",
+     "Salin tulisan persis dari FINDIM, atau jalankan Seranta > HPDB Check & Fix (disamakan otomatis dengan FINDIM)."),
+    ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
+     "baru), jadi tulisan wilayah belum bisa dipastikan identik. Bukan alasan reject; daftar wilayah di template HPDB "
+     "ditampilkan sebagai pembanding.", "Minta FINDIM terbaru bila perlu kepastian."),
+    ("HPDB_KODE_POS_BEDA_FINDIM", "Kode pos (kolom AG) berbeda dengan kode pos kelurahan itu di FINDIM.",
+     "Isi kode pos sesuai FINDIM."),
+    ("WARN_HPDB_KOLOM_TAMBAHAN", "Ada kolom setelah DWELLING_TYPE (kolom AP) yang tidak ada di template HP MANAGEMENT. "
+     "Bukan alasan reject, tetapi sebaiknya dihapus.", "Hapus kolom tambahan bila tidak diminta."),
+    ("KMZ_FOLDER_POLE_TIDAK_SESUAI", "Isi folder POLE di KMZ harus memakai subfolder bernama persis NP 6M, NP 7M, NP 9M "
+     "atau EP (boleh tidak semuanya ada). Nama lain (mis. NP6, 6M, T6, NEW POLE, EXT POLE), titik tiang langsung di "
+     "folder POLE, atau KMZ tanpa folder POLE = reject (mulai 3.15.18).",
+     "Ganti nama subfolder sesuai standar dan pindahkan tiang ke subfolder yang sesuai tingginya; tiang eksisting ke EP."),
     ("WARN_BELOKAN_TANPA_TIANG", "Belokan tajam tanpa tiang (kabel butuh tiang tambat di belokan).", "Tambahkan tiang di titik belokan."),
     ("WARN_SIMPANG_TANPA_TIANG", "Percabangan jalur tanpa tiang: sambungan kabel tergantung di bentang (mulai 3.13.0 alasan "
      "reject; sambungan/splice closure dipasang di tiang).", "Tambahkan tiang di percabangan."),
     ("INFO_BELOKAN_KECIL_TANPA_TIANG", "Belokan kecil tanpa tiang.", "Opsional: pertimbangkan tiang sudut."),
-    ("WARN_RENTANG_REGULASI", "Bentang di atas batas regulasi daerah.", "Sisipkan tiang bila daerah menegakkan batas ini."),
-    ("INFO_RENTANG_REGULASI", "Bentang di atas batas regulasi daerah (catatan).", "Cukup dicatat."),
+    ("INFO_RENTANG_REGULASI", "Catatan: bentang 50-60 m, masih dalam batas Handbook 60 m tetapi di atas batas 50 m "
+     "regulasi sebagian daerah (Perwal).", "Sisipkan tiang hanya bila pemda setempat menegakkan batas 50 m."),
     ("INFO_HP_TEPI_BOUNDARY", "Rumah beberapa meter di luar garis BOUNDARY, masih dalam toleransi GPS ponsel.",
      "Tidak perlu dikeluarkan; bila mau rapi, lebarkan sedikit poligon BOUNDARY."),
     ("INFO_HP_TEPI_FUNNEL", "Rumah tepat di tepi luar Funnel (masih dalam toleransi GPS).", "Cukup dicatat."),

@@ -55,18 +55,22 @@ PRIORITY = [
     "WARN_GANG_PERLU_TIANG",                                                                            # 3.15.14 warning penting
     "RENTANG_NP_NP", "RENTANG_NP_EP",
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
-    "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA",                                                               # 3.15.14
+    "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "WARN_HP_IRISAN_FUNNEL_LAIN",                                 # 3.15.14/17
     "JALUR_MELINTAS_TOL", "JALUR_MELINTAS_REL", "JALUR_MELINTAS_OBSTACLE",                                                          # 3.15.0 standar 10
     "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID", "HP_DUPLIKAT_LABEL", "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_KMZ_TIDAK_ADA_DI_HPDB",
     "HP_SUDAH_ADA_DI_DESIGN_LITE", "TIANG_BARU_SUDAH_ADA", "WARN_TIANG_GANDA_LINTAS_CLUSTER", "WARN_ID_CLUSTER_GANDA",
     "BOUNDARY_TIDAK_ADA", "TIANG_BARU_GANDA_SAUDARA", "WARN_CLUSTER_GANDA_DESAIN", "WARN_TIANG_BARU_DEKAT_SAUDARA",          # 3.15.8
+    "HPDB_HEADER_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH", "HPDB_KODE_POS_BEDA_FINDIM", "KMZ_FOLDER_POLE_TIDAK_SESUAI",  # 3.15.18
+    "HPDB_WILAYAH_TULISAN_BEDA_FINDIM",                                                                 # 3.15.19
     "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
     "WARN_POLE_SHEET_BEDA_KMZ", "WARN_CLUSTER_NAME_KOSONG",
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
     "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DEKAT_JALAN_TOL", "WARN_TIANG_DEKAT_REL",
     "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "WARN_HP_DI_AREA_NO_SPACE",
-    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_JAUH_LEWAT_JALUR", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "WARN_HP_AKSES_DALAM", "HP_BERGESER", "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR",
+    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_JAUH_LEWAT_JALUR", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
+    # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
+    # (12 cluster; FINDIM referensi tertinggal) tidak lagi masuk remarks - hanya catatan di laporan
     "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM",
     "WARN_JALUR_LINTAS_FUNNEL_1PIC", "WARN_HP_KOORDINAT_BEDA_KMZ", "WARN_JALUR_MELINTAS_REL_NONAKTIF",  # 3.15.8
     "WARN_TIANG_DEKAT_REL_NONAKTIF",
@@ -529,7 +533,7 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         elif key == "WARN_HP_JAUH_LEWAT_JALUR":
             add(key, "%d HP >%s m ke tiang lewat jalur/akses (baris %s): cek akses" % (
                 n, num(L[0].get("lim") or 50, 0), rows_compact(rows, 4)), "%d HP jauh lewat jalur" % n)
-        elif key == "WARN_HP_AKSES_DALAM":
+        elif key == "INFO_HP_AKSES_DALAM":
             if jauh_rows:
                 L = [f for f in L if not (set(_rows_of(f["ket"], rowmap)) and set(_rows_of(f["ket"], rowmap)) <= jauh_rows)]
                 if not L:
@@ -558,7 +562,7 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             long_ = "sheet Pole beda dgn KMZ: " + "; ".join(parts)
             add(key, long_ if len(long_) <= 140 else "sheet Pole beda dgn KMZ: " + parts[0][:110],
                 "sheet Pole beda dgn KMZ")
-        elif key == "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR":
+        elif key == "INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR":
             notes.append("ID cluster belum terdaftar di FINDIM OLT CLUSTER (cek FINDIM terbaru)")
         elif key == "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN":
             m = re.search(r"baris (\S+):", L[0]["ket"] or "")
@@ -743,6 +747,46 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             nm = sorted({m.group(1) for m in (re.search(r"Funnel cluster tetangga (.+?) \[", f["ket"] or "") for f in L) if m})
             add(key, "%d ujung jalur di batas funnel %s: pastikan tiang sambung di KMZ cluster itu" % (
                 n, ", ".join(nm[:2]) or "tetangga"), "%d ujung jalur di batas funnel tetangga" % n, blocking=False)
+        elif key == "WARN_HP_IRISAN_FUNNEL_LAIN":
+            # 3.15.17: HP sah di funnel sendiri, juga di irisan funnel lain (data funnel tumpang tindih) - catatan
+            nm = sorted({m.group(1) for m in (re.search(r"\d m di dalam Funnel (.+?) \[", f["ket"] or "") for f in L) if m})
+            add(key, "%d HP di irisan funnel cluster ini dengan funnel %s (data funnel tumpang tindih): pastikan tidak "
+                     "diajukan juga di cluster itu" % (n, ", ".join(nm[:2]) or "lain"),
+                "%d HP di irisan funnel lain" % n, blocking=False)
+        elif key == "HPDB_HEADER_TIDAK_SESUAI":
+            # 3.15.18: template HP MANAGEMENT (arahan pengguna 2 Des 2026) - keputusan reject
+            m = re.search(r"di (\d+) kolom", L[0]["ket"] or "")
+            cols = re.findall(r"kolom ([A-Z]{1,2}) tertulis", L[0]["ket"] or "")
+            add(key, "header HPDB beda template HP MANAGEMENT (%s kolom: %s)" % (
+                m.group(1) if m else "-", ", ".join(cols[:5]) + (" dst" if len(cols) > 5 or "dst" in L[0]["ket"] else "")),
+                "header HPDB beda template", blocking=True)
+        elif key == "HPDB_ISIAN_WAJIB_SALAH":
+            parts = []
+            for f in L:
+                m = re.match(r"Kolom ([A-Z]{1,2}) \S+ .*?: (\d+) baris", f["ket"] or "")
+                if m:
+                    parts.append("%s (%s)" % (m.group(1), m.group(2)))
+            add(key, "isian wajib HPDB kosong/salah kolom %s (template HP MANAGEMENT)" % ", ".join(parts[:6]),
+                "isian wajib HPDB salah %d kolom" % n, blocking=True)
+        elif key == "HPDB_KODE_POS_BEDA_FINDIM":
+            m = re.search(r"FINDIM Kel\. .+? = (\S+)", L[0]["ket"] or "")
+            nn = sum(int(re.match(r"^(\d+) HP", f["ket"]).group(1)) for f in L if re.match(r"^(\d+) HP", f["ket"] or ""))
+            add(key, "kode pos HPDB beda FINDIM (%d baris; FINDIM %s)" % (nn, m.group(1) if m else "-"),
+                "kode pos HPDB beda FINDIM", blocking=True)
+        elif key == "HPDB_WILAYAH_TULISAN_BEDA_FINDIM":
+            m = re.search(r"\): (\S+ \(A[C-F]\)) tertulis '([^']*)', FINDIM '([^']*)'", L[0]["ket"] or "")
+            nn = sum(int(re.match(r"^(\d+) HP", f["ket"]).group(1)) for f in L if re.match(r"^(\d+) HP", f["ket"] or ""))
+            add(key, "tulisan wilayah HPDB tidak identik FINDIM (%d baris; %s)" % (
+                nn, ("%s '%s' -> '%s'" % (m.group(1).split()[0], m.group(2), m.group(3))) if m else "kolom AC-AF"),
+                "wilayah HPDB tidak identik FINDIM", blocking=True)
+        elif key == "KMZ_FOLDER_POLE_TIDAK_SESUAI":
+            nm = []
+            for f in L:
+                m = re.search(r"subfolder '([^']*)'", f["ket"] or "")
+                nm.append("'%s'" % m.group(1) if m else ("tanpa folder POLE" if "tidak punya folder POLE" in (f["ket"] or "")
+                                                          else "titik tanpa subfolder"))
+            add(key, "subfolder POLE KMZ harus NP 6M/NP 7M/NP 9M/EP (tertulis %s)" % ", ".join(dict.fromkeys(nm[:4])),
+                "folder POLE KMZ tidak standar", blocking=True)
         elif key == "WARN_SIMPANG_TANPA_TIANG":
             add(key, "%d percabangan jalur tanpa tiang (sambungan wajib di tiang)" % n, "%d percabangan tanpa tiang" % n)
         elif key == "WARN_JALUR_BERSILANG_TANPA_TIANG":
@@ -906,6 +950,11 @@ SIMPLE = {
     "WARN_TIANG_GANDA_LINTAS_CLUSTER": "ada tiang duplikat dengan cluster {c}",
     "WARN_ID_CLUSTER_GANDA": "ID cluster juga dipakai cluster lain",
     "ADMIN_": "data wilayah administrasi tidak sesuai",
+    "HPDB_HEADER_TIDAK_SESUAI": "header HPDB tidak sesuai template HP MANAGEMENT",
+    "HPDB_ISIAN_WAJIB_SALAH": "isian wajib HPDB (kolom merah template) kosong atau salah",
+    "HPDB_KODE_POS_BEDA_FINDIM": "kode pos HPDB berbeda dengan FINDIM",
+    "HPDB_WILAYAH_TULISAN_BEDA_FINDIM": "tulisan wilayah HPDB (kolom AC-AF) tidak identik dengan FINDIM",
+    "KMZ_FOLDER_POLE_TIDAK_SESUAI": "nama subfolder POLE di KMZ harus NP 6M, NP 7M, NP 9M atau EP",
     "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN": "wilayah belum bisa diverifikasi karena data FINDIM tidak konsisten",
     "BOUNDARY_TIDAK_ADA": "KMZ belum memuat boundary cluster",
     "TIANG_BARU_GANDA_SAUDARA": "ada tiang baru yang dicatat di dua cluster (BOQ ganda)",
@@ -938,10 +987,11 @@ SIMPLE = {
     "HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang menghadap jalan tanpa tiang (drop lewat jalan lebih dari {lim} m)",
     "WARN_HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang drop-nya lewat jalan sedikit di atas {lim} m",
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA": "ujung jalur di batas funnel cluster tetangga: pastikan tiang sambungnya ada di KMZ cluster itu",
+    "WARN_HP_IRISAN_FUNNEL_LAIN": "ada homepass di irisan funnel cluster ini dengan funnel cluster lain: pastikan tidak diajukan dua kali",
     "WARN_GANG_PERLU_TIANG": "perlu tambah tiang di jalan/gang yang berisi beberapa homepass tanpa tiang (usulan titik di laporan)",
-    "WARN_HP_AKSES_DALAM": "ada homepass yang jauh dari jalur kabel",
+    "INFO_HP_AKSES_DALAM": "ada homepass yang jauh dari jalur kabel",
     "HP_BERGESER": "ada homepass yang posisinya bergeser",
-    "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR": "ID cluster belum terdaftar",
+    "INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR": "ID cluster belum terdaftar",
     "COLO_TITIK_MASUK_TIDAK_DI_JALUR": "titik masuk kabel dari FDT tidak dilewati jalur",
     "COLO_HP_TIDAK_TERJANGKAU_JALUR": "ada homepass yang tidak terjangkau dari FDT",
     "WARN_TIANG_LUAR_BOUNDARY": "ada tiang di luar boundary",

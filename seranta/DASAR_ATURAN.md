@@ -193,7 +193,7 @@ ini dilaporkan **UNVERIFIED**, bukan lolos. Kasus 23/26 dicek oleh alat 3 dari s
 | WARN_CLUSTER_NAME_KOSONG | CLUSTER_NAME kosong/'-' | WARNING | Format HPDB |
 | WARN_ADMIN_FINDIM_TIDAK_KONSISTEN | Baris FINDIM pembanding tidak konsisten di dalam barisnya sendiri (kolom deskriptif vs kolom akhir: kota/kabupaten beda dan kelurahan/kecamatan beda) - 3.15.8 | WARNING (bukan alasan reject; standar 3 [CEK] belum terverifikasi) | Data referensi cacat |
 | WARN_CLUSTER_GANDA_DESAIN | Desain di FDT sekitar (<= 1,5x batas colo) bernama cluster sama/mirip dengan ID lain - 3.15.8 | WARNING (standar 6 [CEK]) | Cegah cluster ganda / double tagging |
-| WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR | ID tidak ada di OLT CLUSTER dan lebih besar dari ID terbesar berawalan 7 digit sama | WARNING | Data referensi tertinggal |
+| INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR | ID tidak ada di OLT CLUSTER dan lebih besar dari ID terbesar berawalan 7 digit sama | WARNING | Data referensi tertinggal |
 | Duplikat label | Nomor rumah sama di blok berbeda (HOMEPASS_ADDRESS_BLOCK terisi keduanya) bukan duplikat | — | Alamat |
 | Tinggi tiang | 'NP-11' (tanda hubung) = nomor urut; NP+angka tanpa 'M' hanya 6/7/9 m | — | Review Jambi |
 | BAKP | Semua halaman (maks 40); set baru = halaman mirip halaman 1 (beda hash ≤ 50 dari 256 bit; uji: awal set 11–38, lainnya ≥ 87) | — | — |
@@ -245,7 +245,7 @@ Permintaan tim QC (dokumen *improve QC QGIS*) dan kasus grup lapangan (HP > 50 m
 - **Tiang nganggur**: NP yang tidak dilewati kabel = ERROR (alat 4) / WARNING (alat 1, tahap survei) dengan **tikor**
   (lintang, bujur) di keterangan dan remarks. EP dan tiang yang dilewati kabel feeder boleh (aturan tim QC).
 - **Akses rumah (alat 1, `akses.py`)**: jarak tiang → rumah dihitung juga lewat jalur survei (menyusuri jalur lalu masuk ke
-  rumah). WARN_HP_JAUH_LEWAT_JALUR bila > 55 m (50 m + galat GPS 5 m) padahal garis lurusnya ≤ 50 m; WARN_HP_AKSES_DALAM bila
+  rumah). WARN_HP_JAUH_LEWAT_JALUR bila > 55 m (50 m + galat GPS 5 m) padahal garis lurusnya ≤ 50 m; INFO_HP_AKSES_DALAM bila
   rumah > 40 m (asumsi desain rumah lapis pertama < 30 m dari jalan, perlu kalibrasi, + galat GPS urban 10 m) dari jalur survei terdekat (rumah lapis kedua/ketiga — akses masuk drop perlu dicek, izin melintas pekarangan / BAKP).
   Batasan: hanya jalan/gang yang digambar sebagai jalur survei yang dikenal; gang yang belum digambar membuat rumah tampak
   "dalam" (karena itu WARNING, bukan ERROR).
@@ -381,7 +381,7 @@ Aturan (saklar profil `cross_1pic_route_support`, bawaan true; berlaku hanya unt
 - Tiang cluster saudara dihitung bila <= 5 m (POLE_ROUTE_M) dari jalur cluster saudara itu (bagian jaringannya).
 - **Rentang**: tiang saudara <= 3 m (POLE_ON_LINE_M, sama dengan tiang cluster sendiri) dari garis rentang memecah rentang;
   rentang terpanjang yang tersisa dinilai ulang dengan batas yang sama (<= 50 m INFO_RENTANG_DITUMPU_TIANG_SAUDARA,
-  50-60 m WARN_RENTANG_REGULASI, > 60 m RENTANG_* dengan nilai baru dan panjang tanpa tiang saudara di keterangan).
+  50-60 m INFO_RENTANG_REGULASI, > 60 m RENTANG_* dengan nilai baru dan panjang tanpa tiang saudara di keterangan).
 - **Belokan / ujung jalur / percabangan tanpa tiang**: simpul <= snap_m (parameter snap yang sama untuk tiang cluster sendiri)
   dari tiang saudara -> INFO_TITIK_JALUR_DI_TIANG_SAUDARA dengan pengingat treklam/tambat akhir di tiang itu.
 - Bila bagian 1 PIC gagal dihitung, semua temuan dikembalikan seperti sebelum bagian itu (cek inti tidak ikut gagal).
@@ -414,7 +414,7 @@ Dasar (sumber dapat diperiksa):
 Aturan (saklar profil `route_integrity`, bawaan true; false = perilaku 3.12, termasuk remarks):
 | Kode | Tingkat | Aturan |
 |---|---|---|
-| JALUR_TANPA_TIANG | ERROR (reject) | (a) bagian jalur tanpa satu pun tiang (berapa pun panjangnya >= 1 m); (b) ujung jalur > 60 m sepanjang jalur dari tiang terakhir; (c) dua tiang yang dihubungkan lewat percabangan tanpa tiang > 60 m (50-60 m = WARN_RENTANG_REGULASI; EP-EP tidak dinilai, sama dengan rentang biasa). Tiang <= 3 m dari garis memecah bagian ini (aturan tiang sendiri). |
+| JALUR_TANPA_TIANG | ERROR (reject) | (a) bagian jalur tanpa satu pun tiang (berapa pun panjangnya >= 1 m); (b) ujung jalur > 60 m sepanjang jalur dari tiang terakhir; (c) dua tiang yang dihubungkan lewat percabangan tanpa tiang > 60 m (50-60 m = INFO_RENTANG_REGULASI; EP-EP tidak dinilai, sama dengan rentang biasa). Tiang <= 3 m dari garis memecah bagian ini (aturan tiang sendiri). |
 | JALUR_TERPUTUS | ERROR (reject) | bagian jalur yang bertiang tetapi celahnya ke jalur cluster lain > snap_m (10 m). Cluster > 1 FDT (HP > kapasitas FDT) -> WARN_JALUR_TERPUTUS. Celah <= snap_m = celah gambar: ujungnya sudah dinilai sebagai ujung jalur. |
 | UJUNG_JALUR_TANPA_TIANG | ERROR (reject, baru masuk remarks) | sama dengan sebelumnya; keterangan ditambah panjang kabel sepanjang jalur dari tiang terakhir. |
 | WARN_SIMPANG_TANPA_TIANG | WARNING penghalang (reject, baru masuk remarks) | percabangan > snap_m dari tiang = sambungan tergantung di bentang. Juga percabangan yang tidak disatukan di simpul: ujung garis yang berhenti/melewati <= 3 m (POLE_ON_LINE_M) dari garis lain, atau titik sudut garis yang diletakkan <= 0,5 m di garis lain (menggantikan temuan ujung jalur di titik itu). Derajat simpul dihitung dari tetangga BERBEDA: garis rangkap yang berakhir di titik sudut garis lain bukan percabangan; ujung bolak-balik = ujung jalur. |
@@ -423,7 +423,7 @@ Aturan (saklar profil `route_integrity`, bawaan true; false = perilaku 3.12, ter
 | INFO_JALUR_TERSAMBUNG_LEWAT_SAUDARA | INFO | jalur terputus yang <= snap_m dari jalur cluster saudara 1 PIC (pasangan yang ditoleransi 3.11). |
 
 1 PIC (aturan 3.12 berlaku sama): JALUR_TANPA_TIANG dipotong di tiang cluster saudara yang dilewati jalurnya dan <= 3 m dari
-garis; bagian terpanjang yang tersisa dinilai ulang (<= 50 m INFO_RENTANG_DITUMPU_TIANG_SAUDARA, 50-60 m WARN_RENTANG_REGULASI,
+garis; bagian terpanjang yang tersisa dinilai ulang (<= 50 m INFO_RENTANG_DITUMPU_TIANG_SAUDARA, 50-60 m INFO_RENTANG_REGULASI,
 > 60 m tetap JALUR_TANPA_TIANG). Persilangan <= snap_m dari tiang saudara -> INFO_TITIK_JALUR_DI_TIANG_SAUDARA.
 KMZ tanpa titik tiang atau tanpa garis jalur (alat berhenti) kini menghasilkan remarks **Reject** di rekap batch, bukan hanya
 'GAGAL'.
@@ -525,3 +525,44 @@ Pembanding internasional: NESC (IEEE C2) Tabel 232-1 (kabel komunikasi: 4,7 m di
 ITU-T L.56/L.158 (kabel optik sepanjang rel). Desain di atas rel disarankan >= 7 m.
 Batasan: kedalaman crossing tol & dasar sungai tidak diatur angka nasional (ditetapkan BUJT / BBWS); hasil "tidak ada
 persilangan" bukan jaminan bila ruas baru belum terpetakan di OSM.
+
+## Tambahan 3.15.17 - Funnel tim tumpang tindih (SUMURPECUNG RW 22, 2 Des 2026)
+1. HP yang berada DI DALAM Funnel cluster sendiri dan juga lebih dari 0,5 m di dalam Funnel AKTIF cluster lain = WARN_HP_IRISAN_FUNNEL_LAIN (WARNING, bukan reject): dua Funnel di data referensi tim saling tumpang tindih (H00117 di persil 199 m2 yang digambar di Funnel RW 022 dan RW 009). Vendor tidak bisa memperbaiki data Funnel; risikonya rumah diajukan dua kali -> pastikan tidak ada di HPDB cluster lain itu dan minta tim Funnel merapikan irisannya. Saklar profil: irisan_funnel_warning.
+2. Tetap reject: HP yang HANYA berada di Funnel cluster lain (tidak di Funnel sendiri, aturan ketat 3.15.11) dan HP di area RFS DONE.
+
+## Tambahan 3.15.18 - Standar template HPDB & folder POLE KMZ (arahan pengguna "UPDATE SERANTA 2 DES 2026", keputusan REJECT)
+Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard ..." (TEMPLATE_STD, bawaan aktif) untuk mematikan saat memeriksa data lama.
+1. HPDB_HEADER_TIDAK_SESUAI (reject): judul kolom A-AP (42 kolom) harus sama persis dengan template - urutan, huruf besar/kecil, ejaan. Spasi di awal/akhir sel diabaikan (template sendiri menulis 'HOMEPASS_BUSINESS_SEGMENT '). Kolom setelah AP = WARN_HPDB_KOLOM_TAMBAHAN (warning). Per 3 Des 2026 seluruh 52 HPDB data uji/RESUBMIT memakai template lama 63 kolom (HOMEPASS_HOUSE_NUMBER, CUSTOMER_ACTIVATION_DATE, CUSTOMER_BILLING_CYCLE, NNI1_HOSTNAME di AP).
+2. HPDB_ISIAN_WAJIB_SALAH (reject; sel merah template): C = 'IFORTE SOLUSI INFOTEK'; T = JALAN / GANG / LORONG (JL, GG salah); X terisi (nomor apa pun, '?-24' sah; kosong/'-' salah); AC-AG terisi; AH-AI koordinat terisi; AJ = HOME / NON-HOME ('NON HOME' tanpa tanda hubung salah). Baris dinilai bila >= 3 sel terisi.
+3. Kolom AC-AF dibandingkan FINDIM seperti sebelumnya (ADMIN_*); kolom AG kode pos yang beda FINDIM = HPDB_KODE_POS_BEDA_FINDIM (reject; dulu hanya info).
+4. KMZ_FOLDER_POLE_TIDAK_SESUAI (reject): subfolder langsung di folder POLE hanya 'NP 6M', 'NP 7M', 'NP 9M', 'EP' (nama persis, boleh tidak lengkap). Nama lain (NP6, NP 7, 6M, T6, NEW POLE, EXT POLE, NP_6M), titik tiang langsung di POLE, atau KMZ tanpa folder POLE = reject. Isi di dalam subfolder baku tidak dinilai.
+
+## Tambahan 3.15.19 - gang tanpa tiang tanpa data jalan & penataan tingkat temuan (3 Des 2026)
+- KARAWANG PERUM GRIYA SINAR MAS (979 HP): jalur kabel hanya di jalan keliling, 83 tiang semua di mulut gang; semua HP <= 44 m ke tiang (lolos 50 m) tetapi drop 30-44 m berjajar di atas gang tanpa tiang dan satu tiang menanggung sampai 30 HP. Cek WARN_GANG_PERLU_TIANG 3.15.14 (berbasis OSM) hanya mencatat gang yang selesai dengan SATU tiang usulan, sehingga gang panjang (Griya, juga Pinokalan) terlewat.
+- Pola dikenali dari geometri: HP > 30 m dari tiang terdekat (<= batas), > 20 m dari jalur kabel mana pun, berkelompok <= 30 m, minimal 8 HP dan >= 2 HP > 35 m -> WARN_GANG_PERLU_TIANG (catatan penting di remarks, bukan reject karena semua drop <= 50 m) dengan usulan titik tiang tengah gang sampai drop kelompok <= 30 m. Kalibrasi 26 cluster nyata: Griya Sinar Mas (13 usulan) dan satu kelompok 10 HP Girian Atas L04; uji Pinokalan L01/L06 kini juga mendapat catatan (status tetap Reject). Tidak bergantung data jalan OSM.
+- Audit 26 cluster nyata: tiga peringatan muncul di sebagian besar cluster dan jarang mengubah keputusan reviewer -> menjadi catatan (INFO), tidak masuk remarks dan tidak membuat standar [CEK]: INFO_RENTANG_REGULASI (rentang 50-60 m, masih <= 60 m Handbook; 25/26 cluster), INFO_HP_AKSES_DALAM (HP > 40 m dari jalur survei; 18/26 cluster; kasus nyata sudah ditangkap WARN_HP_JAUH_LEWAT_JALUR, HP_DROP_LEWAT_JALAN_DEPAN dan cek gang), INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR (12/26 cluster).
+- HPDB Check & Fix (alat baru, arahan pengguna 3 Des 2026: header WAJIB sesuai Excel template HP MANAGEMENT). Simulasi
+  7 cluster RESUBMIT 2: semua HPDB vendor masih format lama 63 kolom (judul baris 5, sheet 'ROW to COLUMN'), beda di
+  X/AM/AN/AP + 21 kolom tambahan, AJ 'NON HOME' tanpa tanda hubung -> semua reject. Header tetap keputusan reject;
+  jalan keluarnya: alat menyusun ulang HPDB ke template persis (judul baris 2, data baris 3, 42 kolom, kolom J
+  'HOMEPASS_BUSINESS_SEGMENT ' berspasi seperti template) di folder _HPDB_SESUAI_TEMPLATE. Bukti: Dukuhwringin dengan
+  HPDB hasil alat -> Survey QC 'Header HPDB kolom A-AP: sama persis dengan template', tanpa temuan isian wajib.
+- Acuan TULISAN wilayah (AC-AG): kolom *_final_* FINDIM; bila kosong (ID baru: Girian, Griya), daftar wilayah resmi di
+  template (sheet FINAL-PROVINCE/FINAL-CITY/FINAL-KECAMATAN/FINAL-KELURAHAN/KODE POS, sumber rumus VLOOKUP kode pos
+  template). Kolom deskriptif FINDIM ('Kelurahan Girian Atas', 'Kabupaten Karawang') tidak pernah dipakai sebagai tulisan.
+  Kode pos: Griya 41371 -> 41377, Sumedang 45363 -> 45360 (acuan template/FINDIM).
+- Kolom M IOH_BUSINESS_AREA: rumus template = region menurut CITY (sheet Region/FINAL-CITY: KOTA BITUNG SPRO, KAB. TEGAL
+  CJRO); vendor menulis kode kota (BIT, SLW). Diubah hanya bila daftar wilayah template menyebut region yang sama
+  (KAB. SUMEDANG: rumus BRO vs daftar WJRO -> dibiarkan, catatan konfirmasi ke IOH).
+- Tidak dikarang: nomor rumah (kolom X berisi label survei '?-1' atau nama toko = peringatan), kelurahan yang tidak ada
+  di FINDIM, kota/provinsi yang beda nyata -> sel merah 'isi manual'.
+- Keputusan pengguna 3 Des 2026 "utamanya harus identik dengan FINDIM": dengan standar template aktif, tulisan AC-AF
+  yang wilayahnya cocok tetapi tidak identik dengan kolom final FINDIM = HPDB_WILAYAH_TULISAN_BEDA_FINDIM (reject; mis.
+  Panancangan 'SERANG' vs 'KOTA SERANG'). Kolom final kosong (ID baru: Gorontalo Dembe Jaya, Tomohon Matani, seluruh
+  Bogor di FINDIM 9 Nov 2022) = INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG, bukan reject; daftar wilayah template hanya
+  pembanding. Alat HPDB Check & Fix: perbedaan dengan daftar template = peringatan/sel konfirmasi, tidak diubah otomatis.
+- KOTA vs KABUPATEN dibedakan (city_kind): adm_norm membuang KOTA/KAB sehingga Kota Bogor = Kabupaten Bogor; FINDIM
+  memuat 9 kelurahan bernama sama di keduanya (Tajur, Sukasari, Cibadak, Batu Tulis ...). Kini jenis kota yang tertulis
+  harus sama dengan baris FINDIM (Pondok Rajeg Kec. Cibinong ditulis KOTA BOGOR -> BEDA_KOTA; dulu lolos), dan 'BOGOR'
+  tanpa jenis untuk kelurahan yang ada di keduanya (kecamatan tidak membedakan) -> BEDA_KOTA dengan dua saran.
+- Perbaikan bug: sebagian besar temuan ID "belum di OLT CLUSTER" itu salah baca. Baris baru di sheet FINDIM 'OLT CLUSTER IOH' sering hanya berisi Cluster ID + nama, tanpa kolom OLT, dan baris berkolom < 3 dilewati. Kini baris ini dibaca, dengan OLT "(OLT belum diisi di FINDIM)", dan cache FINDIM versi 4. Contoh: Girian Atas L01-L06, Slawi Kulon, Lampermai (cek HPDB 3 Des 2026), serta 23 cluster uji.

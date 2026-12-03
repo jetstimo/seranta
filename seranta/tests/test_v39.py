@@ -112,11 +112,12 @@ class Remarks(unittest.TestCase):
     def test_access_not_repeated(self):
         f = [{"kind": "HP_JAUH_DARI_TIANG", "sev": "ERROR", "ket": "x (baris %d HPDB): 70 m" % r, "val": 70.0, "lim": 50.0}
              for r in (2, 3)]
-        f += [{"kind": "WARN_HP_AKSES_DALAM", "sev": "WARNING", "ket": "baris %d jauh" % r, "val": None, "lim": None}
+        # 3.15.19: akses dalam jadi INFO_HP_AKSES_DALAM - tidak masuk remarks
+        f += [{"kind": "INFO_HP_AKSES_DALAM", "sev": "INFO", "ket": "baris %d jauh" % r, "val": None, "lim": None}
               for r in (2, 3, 9)]
         t = RM.build(f)["text"]
-        self.assertIn("1 HP jauh dari jalur", t)
-        self.assertIn("(baris 9)", t)
+        self.assertIn("2 HP >50 m ke tiang", t)
+        self.assertNotIn("jauh dari jalur", t)
 
     def test_excess_text(self):
         f = [{"kind": "RENTANG_NP_NP", "sev": "ERROR", "ket": "NP-03 - NP-01: rentang", "val": 60.0, "lim": 60.0}]

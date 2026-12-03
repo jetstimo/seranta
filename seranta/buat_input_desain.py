@@ -21,7 +21,11 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.15"
+__version__ = "3.15.19"
+# 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
+# WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
+# 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
+# dan isi KMZ cluster (KMZ_CLUSTER.gpkg: titik/garis/poligon) dimuat di grup cluster. Analisis tidak berubah.
 # 3.15.13: HP <= 0,5 m di luar garis Funnel = "di garis" (INFO), bukan reject. Garis Funnel & titik HP
 # sama-sama digambar tangan di atas citra (geser citra 1-3 m): selisih < 0,5 m tak bisa dibedakan.
 # > 0,5 m tetap HP_LUAR_FUNNEL (Griya Andika 4,5 m & 11,4 m tetap reject). Kasus DUKUHWRINGIN H00007 0,18 m.
@@ -68,6 +72,7 @@ try:
     from . import kenali as _kenali
     from . import obstacle as _obst
     from . import arsip as _arsip
+    from . import hpdb_template as _tpl
 except ImportError:          # dijalankan sebagai skrip tunggal
     import bakp as _bakp
     import qc_core as _qc
@@ -85,6 +90,7 @@ except ImportError:          # dijalankan sebagai skrip tunggal
     import kenali as _kenali
     import obstacle as _obst
     import arsip as _arsip
+    import hpdb_template as _tpl
 
 # Kompatibilitas: QGIS 3.36+ (termasuk 3.40 Bratislava) memindahkan enum ke kelas Qgis.
 try:
@@ -1991,6 +1997,93 @@ def _xe(t):
     return (str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
 
 
+def _file_uri(path):
+    """file:///C:/... untuk tautan HTML & NetworkLink KML (tanpa awalan path panjang '\\\\?\\')."""
+    p_ = str(path)
+    if p_.startswith("\\\\?\\"):
+        p_ = p_[4:]
+    from urllib.parse import quote
+    return "file:///" + quote(os.path.abspath(p_).replace("\\", "/"), safe="/:")
+
+
+GE_FUN_STYLE = (("funnel", "ff94327b", "Boundary Funnel"), ("new", "ffb07105", "Boundary Funnel (new city)"),
+                ("done", "ff1c19d7", "RFS DONE (terbangun)"), ("ext", "ff2b8ef2", "RFS EXTENSION"),
+                ("reject", "ff9e9e9e", "Funnel reject/drop"))
+
+
+def write_ge_paket(path, title, center, near, funnel_files, cluster_kmz, sib_kmz, qc_kmz):
+    """3.15.16: satu file KML untuk Google Earth (dibuka dari tombol di HTML): (1) Funnel di sekitar cluster (+-1 km) dari
+    file Funnel EXISTING CITY & NEW CITY terbaru, tertanam per file sumber; (2) KMZ cluster asli (+ KMZ cluster saudara
+    1 PIC) lewat NetworkLink - gaya & folder aslinya utuh; (3) file Funnel lengkap & QC_TEMUAN.kmz sebagai NetworkLink yang
+    belum dicentang. Path NetworkLink absolut agar tetap jalan bila browser menyalin KML ke folder Unduhan."""
+    def cat_(f):
+        g_, s_ = str(f.get("grp") or "").upper(), str(f.get("status") or "").upper()
+        if g_.startswith("RFS DONE"):
+            return "done"
+        if g_.startswith("RFS EXT"):
+            return "ext"
+        if "REJECT" in s_ or "DROP" in s_:
+            return "reject"
+        return "new" if "NEW CITY" in str(f.get("src") or "").upper() else "funnel"
+
+    def ring_(pts):
+        return " ".join("%.7f,%.7f,0" % (p[0], p[1]) for p in pts)
+
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
+           "<name>%s</name><open>1</open>" % _xe("Seranta - " + title),
+           "<description>%s</description>" % _xe(
+               "Paket peta dari Seranta: Funnel existing city & new city (versi terbaru) di sekitar cluster, KMZ cluster, "
+               "dan (belum dicentang) file Funnel lengkap serta temuan QC.")]
+    if center:
+        out.append("<LookAt><longitude>%.7f</longitude><latitude>%.7f</latitude><altitude>0</altitude><range>1800</range>"
+                   "<tilt>0</tilt><heading>0</heading></LookAt>" % center)
+    for key, col, _lab in GE_FUN_STYLE:
+        out.append("<Style id='f_%s'><LineStyle><color>%s</color><width>2.5</width></LineStyle><PolyStyle><fill>0</fill>"
+                   "</PolyStyle><LabelStyle><scale>0.8</scale></LabelStyle></Style>" % (key, col))
+
+    def link_(name, href, vis, fly=False):
+        return ("<NetworkLink><name>%s</name><visibility>%d</visibility><open>%d</open><flyToView>%d</flyToView>"
+                "<Link><href>%s</href></Link></NetworkLink>" % (_xe(name), vis, vis, 1 if fly else 0, _xe(_file_uri(href))))
+
+    # 1. KMZ cluster (paling atas) + saudara 1 PIC
+    out.append("<Folder><name>KMZ cluster</name><open>1</open>")
+    seen_ = set()
+    for lab_, k_ in [(title, cluster_kmz)] + list(sib_kmz or []):
+        if k_ and os.path.isfile(k_) and os.path.normcase(os.path.abspath(k_)) not in seen_:
+            seen_.add(os.path.normcase(os.path.abspath(k_)))
+            out.append(link_(("" if k_ == cluster_kmz else "Saudara 1 PIC: ") + os.path.basename(k_), k_, 1))
+    out.append("</Folder>")
+    # 2. Funnel di sekitar, per file sumber
+    by_src = {}
+    for f in near or []:
+        by_src.setdefault(str(f.get("src") or "Funnel"), []).append(f)
+    srcs = [os.path.splitext(os.path.basename(p_))[0] for p_ in (funnel_files or [])]
+    for s_ in srcs + [s for s in by_src if s not in srcs]:
+        fs_ = by_src.get(s_, [])
+        out.append("<Folder><name>%s</name><open>0</open>" % _xe("%s - sekitar cluster (%d poligon)" % (s_, len(fs_))))
+        for f in fs_:
+            outer, holes = f["poly"]
+            out.append("<Placemark><name>%s</name><description>%s</description><styleUrl>#f_%s</styleUrl><Polygon>"
+                       "<outerBoundaryIs><LinearRing><coordinates>%s</coordinates></LinearRing></outerBoundaryIs>%s"
+                       "</Polygon></Placemark>" % (
+                           _xe(f.get("name") or ""), _xe("%s | %s | HP plan %s | %s" % (
+                               f.get("grp") or "-", f.get("status") or "-", f.get("plan") or "-", s_)),
+                           cat_(f), ring_(outer), "".join("<innerBoundaryIs><LinearRing><coordinates>%s</coordinates>"
+                                                          "</LinearRing></innerBoundaryIs>" % ring_(h) for h in holes)))
+        out.append("</Folder>")
+    # 3. file lengkap & temuan QC (belum dicentang: file Funnel nasional besar)
+    out.append("<Folder><name>Tambahan (centang bila perlu)</name><open>0</open>")
+    for p_ in funnel_files or []:
+        if os.path.isfile(p_):
+            out.append(link_("File lengkap: " + os.path.basename(p_), p_, 0))
+    if qc_kmz:          # ditulis di akhir Run; NetworkLink dibaca saat dicentang
+        out.append(link_("Temuan QC Seranta: " + os.path.basename(qc_kmz), qc_kmz, 0))
+    out.append("</Folder></Document></kml>")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(out))
+    return path
+
+
 def write_pole_kmz(path, doc_name, recs):
     """KMZ tiang dengan struktur folder standar Strand (seperti di aplikasi peta KMZ tim):
     POLE > NP > T6/T7/T9 > NP-01..  dan  POLE > EP > EP-01..  Ikon NP = paddle angka tinggi, EP = kotak hitam.
@@ -2149,7 +2242,7 @@ QC_LABELS = [
      "I6_JALUR_BERIMPIT_DL", "jalur bersama di jalan yang sama boleh; pastikan bukan area yang sama"),
     (r"^WARN_CLUSTER_GANDA_DESAIN", 6, "Kemungkinan cluster ganda / survei ulang (nama sama, ID lain sudah didesain)",
      "W6_CLUSTER_GANDA_DESAIN", "Handbook: cek Design Lite agar tidak double tagging; satu area satu ID cluster"),
-    (r"^WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", 3, "ID cluster baru belum ada di FINDIM", "W3_ID_BELUM_DI_FINDIM",
+    (r"^INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", 3, "ID cluster baru belum ada di FINDIM", "I3_ID_BELUM_DI_FINDIM",
      "FINDIM OLT CLUSTER (data referensi bisa tertinggal dari pembuatan ID baru)"),
     (r"^HP_JAUH_DARI_TIANG", 1, "HP lebih dari batas jarak ke tiang", "S1_HP_JAUH_TIANG",
      "Handbook internal 50 m; bentang drop udara 15-50 m (Europacable 2023)"),
@@ -2163,7 +2256,7 @@ QC_LABELS = [
     (r"^WARN_GANG_PERLU_TIANG", 1, "PENTING: jalan/gang berisi beberapa HP tanpa tiang (usulan titik tiang)",
      "W1_GANG_PERLU_TIANG", "masukan reviewer 1 Des 2026 (need tiang): >= 3 HP di jalan tanpa tiang dengan drop > 30 m "
      "lewat jalan; bentang drop udara lazim 15-50 m (Europacable 2023)"),
-    (r"^WARN_HP_AKSES_DALAM", 1, "HP jauh dari jalur survei (akses masuk perlu dicek)", "W1_HP_AKSES_DALAM",
+    (r"^INFO_HP_AKSES_DALAM", 1, "HP jauh dari jalur survei (akses masuk perlu dicek)", "I1_HP_AKSES_DALAM",
      "drop tidak boleh melintas pekarangan tanpa izin (Standar Review Strand: izin warga/BAKP); 30 m = parameter desain"),
     (r"^HP_DI_RFS_DONE", 2, "HP di cluster terbangun (RFS DONE)", "S2_HP_RFS_DONE", "Standar Review Strand"),
     (r"^HP_DI_RFS_EXT", 2, "HP di RFS EXTENSION cluster lain", "S2_HP_RFS_EXT", "Standar Review Strand"),
@@ -2192,6 +2285,21 @@ QC_LABELS = [
     (r"^INFO_ID_CLUSTER_SAMA_DI_CLUSTER_LAIN", 4, "ID cluster juga muncul di file cluster lain", "I4_ID_CLUSTER_SAMA",
      "ID cluster unik per cluster"),
     (r"^ADMIN_", 3, "Wilayah HPDB beda dengan FINDIM", "S3_WILAYAH_FINDIM", "FINDIM"),
+    # --- 3.15.18: arahan pengguna 'UPDATE SERANTA 2 DES 2026' (template HPDB_202505IFT_ sheet HP MANAGEMENT) ---
+    (r"^HPDB_HEADER_TIDAK_SESUAI", 3, "Header HPDB beda template HP MANAGEMENT", "S3_HEADER_HPDB",
+     "template HPDB_202505IFT_ (HP MANAGEMENT): judul kolom A-AP sama persis"),
+    (r"^HPDB_ISIAN_WAJIB_SALAH", 3, "Isian wajib HPDB kosong / salah (kolom merah template)", "S3_ISIAN_WAJIB_HPDB",
+     "template HP MANAGEMENT: C IFORTE SOLUSI INFOTEK, T JALAN/GANG/LORONG, X, AC-AI terisi, AJ HOME/NON-HOME"),
+    (r"^HPDB_KODE_POS_BEDA_FINDIM", 3, "Kode pos HPDB beda dengan FINDIM", "S3_KODE_POS_FINDIM",
+     "template HP MANAGEMENT: kolom AC-AG sama dengan FINDIM"),
+    (r"^HPDB_WILAYAH_TULISAN_BEDA_FINDIM", 3, "Tulisan wilayah HPDB tidak identik dengan FINDIM", "S3_WILAYAH_TULISAN",
+     "keputusan pengguna 3 Des 2026: kolom AC-AF identik dengan kolom final FINDIM (KOTA/KAB ikut dibedakan)"),
+    (r"^INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", 3, "FINDIM kolom final kosong: tulisan wilayah belum bisa dipastikan",
+     "I3_FINDIM_FINAL_KOSONG", "kolom final FINDIM; daftar wilayah template sebagai catatan"),
+    (r"^WARN_HPDB_KOLOM_TAMBAHAN", 3, "Kolom HPDB tambahan di luar template HP MANAGEMENT", "W3_KOLOM_TAMBAHAN",
+     "template HP MANAGEMENT berakhir di kolom AP DWELLING_TYPE"),
+    (r"^KMZ_FOLDER_POLE_TIDAK_SESUAI", None, "Subfolder POLE KMZ bukan NP 6M / NP 7M / NP 9M / EP", "T_FOLDER_POLE",
+     "standar folder KMZ: POLE > NP 6M / NP 7M / NP 9M / EP (nama persis)"),
     (r"^HP_DUPLIKAT_KOORDINAT", 4, "HP duplikat: koordinat sama", "S4_DUPLIKAT_KOORDINAT", "satu rumah satu homepass"),
     (r"^HP_DUPLIKAT_ID", 4, "HP duplikat: ID operator sama", "S4_DUPLIKAT_ID", "satu rumah satu homepass"),
     (r"^HP_HPDB_TIDAK_ADA_DI_KMZ", 4, "HP di HPDB tidak ada di KMZ", "S4_HPDB_TANPA_KMZ", "konsistensi HPDB-KMZ"),
@@ -2272,6 +2380,8 @@ QC_LABELS = [
      "1 PIC/berdampingan satu funnel = satu wilayah (revisi 5 Nov 2026)"),
     (r"^UJUNG_JALUR_TANPA_TIANG", None, "Ujung jalur tanpa tiang", "T_UJUNG_JALUR_TANPA_TIANG",
      "Handbook: jalur harus ada akses pole; praktik operator: tambat akhir di tiang"),
+    (r"^WARN_HP_IRISAN_FUNNEL_LAIN", 2, "HP di irisan Funnel sendiri & Funnel cluster lain (Funnel tumpang tindih)",
+     "W2_HP_IRISAN_FUNNEL", "HP sah di Funnel sendiri; irisan dua Funnel = data Funnel tim; kasus SUMURPECUNG RW 22, 2 Des 2026"),
     (r"^WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", None, "Ujung jalur di batas Funnel cluster tetangga (titik sambung)",
      "W_UJUNG_DI_FUNNEL_SAUDARA", "tiang bersama dicatat sekali (KMZ cluster tetangga); kasus MATANI DUA Ling. 10, 1 Des 2026"),
     (r"^WARN_BELOKAN_TANPA_TIANG", None, "Belokan >= 30 derajat tanpa tiang", "W_BELOKAN_TANPA_TIANG",
@@ -2280,10 +2390,9 @@ QC_LABELS = [
      "Handbook: jalur harus ada akses pole"),
     (r"^INFO_BELOKAN_KECIL_TANPA_TIANG", None, "Belokan kecil 15-30 derajat tanpa tiang", "I_BELOKAN_KECIL",
      "pedoman konstruksi jaringan distribusi: 15-30 derajat tiang sudut kecil (parameter rekayasa, perlu kalibrasi)"),
-    (r"^WARN_RENTANG_REGULASI", 9, "Rentang 50-60 m (di atas regulasi daerah)", "W9_RENTANG_50_60M",
+    # 3.15.19: catatan (INFO), bukan peringatan - masih <= 60 m Handbook; muncul di 25 dari 26 cluster nyata (audit 3 Des 2026)
+    (r"^INFO_RENTANG_REGULASI", 9, "Rentang 50-60 m (di atas regulasi daerah)", "I9_RENTANG_50_60M",
      "Perwal Yogyakarta 13/2018, Tangsel 47/2019, Pekalongan 21/2024; rancangan Permenkominfo 2018; pedoman konstruksi jaringan distribusi TR: maks 50 m"),
-    (r"^INFO_RENTANG_REGULASI", 9, "Rentang 50-60 m (di atas regulasi daerah)", "W9_RENTANG_50_60M",
-     "Perwal daerah maks 50 m"),
     (r"^WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", 8, "Nama file BAKP menyebut kelurahan/kecamatan lain",
      "W8_BAKP_WILAYAH_LAIN", "wilayah BAKP wajib sama dengan FINDIM"),
     (r"^UNV_BAKP_NOT_SUPPLIED", 8, "BAKP (izin warga) tidak dilampirkan", "E8_BAKP_TIDAK_ADA",
@@ -2699,7 +2808,7 @@ _ABBR = {"KP": "KAMPUNG", "KPG": "KAMPUNG", "KAMP": "KAMPUNG", "TJ": "TANJUNG", 
          "KRG": "KARANG", "PLG": "PALEMBANG", "JKT": "JAKARTA", "SBY": "SURABAYA", "BDG": "BANDUNG",
          "UTR": "UTARA", "SLT": "SELATAN", "SEL": "SELATAN",
          "BRT": "BARAT", "TMR": "TIMUR", "TENG": "TENGAH", "TGH": "TENGAH", "KB": "KEBUN"}
-_FINDIM_VER = 3       # naik bila adm_norm/isi baris berubah (cache FINDIM di disk menyimpan nama yang sudah dinormalkan)
+_FINDIM_VER = 5     # naik bila adm_norm/isi baris berubah (cache FINDIM di disk menyimpan nama yang sudah dinormalkan)
 
 
 def _adm_beda(a, b):
@@ -2807,13 +2916,19 @@ def load_attributes(path, feedback=None):
                                   "city": g(r, "city", "city2"), "prov": g(r, "prov", "prov2"),
                                   "pos": _clean_number(g(r, "pos")) if g(r, "pos") else "",
                                   "reg": g(r, "reg"), "fid": g(r, "fid"),
+                                  # 3.15.19: tulisan resmi operator (kolom *_final_*) saja, tanpa cadangan kolom
+                                  # deskriptif ('Kelurahan Girian Atas', 'Kabupaten Karawang') - acuan tulisan persis HPDB
+                                  "fin": [g(r, "kel"), g(r, "kec"), g(r, "city"), g(r, "prov")],
                                   "n_kel": adm_norm(kel), "n_kec": adm_norm(g(r, "kec", "kec2")),
                                   "n_city": adm_norm(g(r, "city", "city2")), "n_prov": adm_norm(g(r, "prov", "prov2"))})
     for n, rows in sheets.items():
         if re.search(r"olt\s*cluster", n, re.IGNORECASE):
             for r in rows[1:]:
-                if len(r) >= 3 and r[0]:
-                    att["olt"][_clean_number(r[0])] = (r[1], r[2])
+                # 3.15.19: baris cluster baru sering belum berkolom OLT (hanya ID + nama, mis. GIRIAN ATAS- LINGKUNGAN 1,
+                # RW 004 SLAWI KULON di FINDIM 3 Des 2026) - dulu dilewati (syarat 3 kolom) lalu dilaporkan 'belum terdaftar'
+                if len(r) >= 2 and r[0] and str(r[0]).strip():
+                    olt_ = r[2] if len(r) >= 3 and r[2] not in (None, "") else "(OLT belum diisi di FINDIM)"
+                    att["olt"][_clean_number(r[0])] = (r[1], olt_)
     _ATTR_CACHE.clear()
     _ATTR_CACHE[key] = att
     if cpath:
@@ -2841,6 +2956,17 @@ def _admin_diff_txt(stt, diff, best, kel, kec, city, prov):
     return ("(" + ", ".join(parts) + "; kelurahan '%s' sudah benar)" % kel) if parts else "(%s)" % stt
 
 
+def city_kind(s):
+    """'KOTA' / 'KAB' / '' dari nama kota tertulis ('KOTA BOGOR', 'Kabupaten Bogor', 'KAB. TEGAL', 'KOTA ADM. JAKARTA
+    SELATAN'). 'KOTABARU' / 'KOTAMOBAGU' tanpa awalan = ''."""
+    s = str(s or "").strip().upper()
+    if re.match(r"^(KOTA|KOTAMADYA)\b", s):
+        return "KOTA"
+    if re.match(r"^(KAB|KABUPATEN)\b", s):
+        return "KAB"
+    return ""
+
+
 def check_admin(att, kel, kec, city, prov):
     """Cocokkan satu kombinasi kelurahan/kecamatan/kota/provinsi dengan FINDIM.
     Hasil: (status, baris_findim_terbaik, daftar_beda, saran)."""
@@ -2862,18 +2988,33 @@ def check_admin(att, kel, kec, city, prov):
             names.append("%s (Kec. %s, %s)" % (f["kel"], f["kec"], f["city"]))
         return "KELURAHAN_TIDAK_ADA", None, ["kelurahan"], names
 
+    # 3.15.19: adm_norm membuang KOTA/KABUPATEN, padahal FINDIM membedakan Kota Bogor dan Kabupaten Bogor (9 kelurahan
+    # bernama sama di keduanya: Tajur, Sukasari, Cibadak, Batu Tulis, ...). Jenis kota (KOTA/KAB) yang tertulis
+    # harus sama dengan baris FINDIM; tanpa jenis + kelurahan ada di keduanya + kecamatan tak membedakan = beda kota.
+    kh = city_kind(city)
+
+    def kok(f):
+        kf = city_kind(f["city"])
+        return not kh or not kf or kh == kf
+
     def score(f):
-        return (nt in f["tv"]) * 4 + (nc in f["cv"]) * 2 + (f["n_prov"] == np_)
+        return (nt in f["tv"] and kok(f)) * 4 + (nc in f["cv"]) * 2 + (f["n_prov"] == np_)
     best = max(cands, key=score)
     sug = []
-    if nt and nt not in best["tv"]:
+    ambigu = False
+    if nt and not kh:
+        top_ = [f for f in cands if score(f) == score(best)]
+        if len({city_kind(f["city"]) for f in top_} - {""}) > 1:
+            ambigu = True
+            sug = ["%s (Kec. %s, %s)" % (f["kel"], f["kec"], f["city"]) for f in top_[:3]]
+    if nt and (nt not in best["tv"] or not kok(best)):
         # nama kelurahan sama ada di kota lain; cari yang mirip di kota yang ditulis HPDB
         pool = [f for f in att["findim"] if nt in f["tv"]]
         for sname in difflib.get_close_matches(nk, list({f["n_kel"]: 1 for f in pool}), n=3, cutoff=0.75):
             f = next(f for f in pool if f["n_kel"] == sname)
             sug.append("%s (Kec. %s, %s)" % (f["kel"], f["kec"], f["city"]))
     diff = []
-    if nt and nt not in best["tv"]:
+    if nt and (nt not in best["tv"] or not kok(best) or ambigu):
         diff.append("kota")
     if nc and nc not in best["cv"]:
         diff.append("kecamatan")
@@ -3036,19 +3177,36 @@ def release_old_outputs(root, markers=("INPUT", "HASIL_PASCA_DESAIN")):
 class FunnelStyler(QgsProcessingLayerPostProcessorInterface):
     """Boundary Funnel: hanya garis tepi (tanpa isi) agar HP/tiang di bawahnya tetap terlihat; warna per grup."""
 
+    def __init__(self, title=None):
+        super().__init__()
+        self.title = title          # 3.15.16: nama layer = file Funnel terbaru yang dibaca (existing + new city)
+
     def postProcessLayer(self, layer, context, feedback):
         try:
             from qgis.core import (QgsCategorizedSymbolRenderer, QgsFillSymbol, QgsRendererCategory,
                                    QgsPalLayerSettings, QgsVectorLayerSimpleLabeling, QgsTextFormat)
+            # 3.15.16: + RFS EXTENSION dan Funnel NEW CITY dibedakan; nama layer menyebut file & tanggal sumber
+            has_src = layer.fields().indexOf("sumber") >= 0
             expr = ("CASE WHEN upper(\"grup\") LIKE 'RFS DONE%' THEN 'done' "
-                    "WHEN upper(\"status\") LIKE '%REJECT%' OR upper(\"status\") LIKE '%DROP%' THEN 'reject' ELSE 'funnel' END")
+                    "WHEN upper(\"grup\") LIKE 'RFS EXT%' THEN 'ext' "
+                    "WHEN upper(\"status\") LIKE '%REJECT%' OR upper(\"status\") LIKE '%DROP%' THEN 'reject' "
+                    + ("WHEN upper(\"sumber\") LIKE '%NEW CITY%' THEN 'new' " if has_src else "")
+                    + "ELSE 'funnel' END")
             cats = []
-            for val, col, txt in (("funnel", "#7b3294", "Boundary Funnel"), ("done", "#d7191c", "RFS DONE (terbangun)"),
+            for val, col, txt in (("funnel", "#7b3294", "Boundary Funnel (existing city)"),
+                                  ("new", "#0571b0", "Boundary Funnel (new city)"),
+                                  ("done", "#d7191c", "RFS DONE (terbangun)"),
+                                  ("ext", "#f28e2b", "RFS EXTENSION"),
                                   ("reject", "#9e9e9e", "Funnel reject/drop (diabaikan)")):
                 sym = QgsFillSymbol.createSimple({"color": "0,0,0,0", "outline_color": col, "outline_width": "0.7",
-                                                  "outline_style": "dash" if val == "reject" else "solid"})
+                                                  "outline_style": "dash" if val in ("reject", "ext") else "solid"})
                 cats.append(QgsRendererCategory(val, sym, txt))
             layer.setRenderer(QgsCategorizedSymbolRenderer(expr, cats))
+            if self.title:
+                layer.setName(self.title)
+            if has_src:
+                layer.setMapTipTemplate("<b>[% \"Name\" %]</b><br>[% \"grup\" %] - [% \"status\" %]<br>"
+                                        "HP plan: [% \"hp_plan\" %]<br><i>[% \"sumber\" %]</i>")
             pal = QgsPalLayerSettings()
             pal.fieldName = "Name"
             fmt = QgsTextFormat()
@@ -3060,6 +3218,53 @@ class FunnelStyler(QgsProcessingLayerPostProcessorInterface):
         except Exception as e:
             if feedback:
                 feedback.reportError("Service boundary style not applied: %s" % e, fatalError=False)
+
+
+class KmzStyler(QgsProcessingLayerPostProcessorInterface):
+    """3.15.16: layer tampilan isi KMZ cluster. Poligon garis tepi hijau tanpa isi, jalur cyan, tiang merah, homepass
+    toska; label nama hanya tiang (label HP terlalu padat). Nama layer: 'KMZ <file> (titik/garis/poligon)'."""
+
+    def __init__(self, title):
+        super().__init__()
+        self.title = title
+
+    def postProcessLayer(self, layer, context, feedback):
+        try:
+            from qgis.core import (QgsCategorizedSymbolRenderer, QgsMarkerSymbol, QgsLineSymbol, QgsFillSymbol,
+                                   QgsRendererCategory, QgsPalLayerSettings, QgsVectorLayerSimpleLabeling, QgsTextFormat)
+            layer.setName(self.title)
+            gt = layer.geometryType()
+            gt = getattr(gt, "value", gt)
+            cats = []
+            if gt == 0:          # titik
+                for val, col, size, shape, txt in (("homepass", "#2EC4B6", "1.8", "circle", "Homepass (KMZ)"),
+                                                   ("tiang", "#d7191c", "2.4", "circle", "Tiang (KMZ)"),
+                                                   ("lain", "#ffbf00", "2.2", "diamond", "Titik lain (KMZ)")):
+                    cats.append(QgsRendererCategory(val, QgsMarkerSymbol.createSimple(
+                        {"name": shape, "color": col, "size": size, "outline_color": "#ffffff"}), txt))
+            elif gt == 1:        # garis
+                for val, col, txt in (("jalur", "#00b7eb", "Jalur kabel (KMZ)"), ("lain", "#ffbf00", "Garis lain (KMZ)")):
+                    cats.append(QgsRendererCategory(val, QgsLineSymbol.createSimple(
+                        {"line_color": col, "line_width": "0.6"}), txt))
+            else:                # poligon
+                cats.append(QgsRendererCategory("boundary", QgsFillSymbol.createSimple(
+                    {"color": "0,0,0,0", "outline_color": "#33a02c", "outline_width": "0.8"}), "Poligon (BOUNDARY dll.)"))
+            layer.setRenderer(QgsCategorizedSymbolRenderer("jenis", cats))
+            if gt == 0:
+                pal = QgsPalLayerSettings()
+                pal.isExpression = True
+                pal.fieldName = "CASE WHEN \"jenis\" <> 'homepass' THEN \"Name\" END"
+                fmt = QgsTextFormat()
+                fmt.setSize(7)
+                pal.setFormat(fmt)
+                layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+                layer.setLabelsEnabled(True)
+            layer.setMapTipTemplate("<b>[% \"Name\" %]</b><br><i>[% \"folder\" %]</i>")
+            layer.setDisplayExpression('"Name"')
+            layer.triggerRepaint()
+        except Exception as e:
+            if feedback:
+                feedback.reportError("KMZ layer style not applied: %s" % e, fatalError=False)
 
 
 class FdtStyler(QgsProcessingLayerPostProcessorInterface):
@@ -3274,6 +3479,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
     PROFILE = "PROFILE"
     OPEN_REPORT = "OPEN_REPORT"
     COLO_LOG = "COLO_LOG"
+    TEMPLATE_STD = "TEMPLATE_STD"
     REMARK_STYLE = "REMARK_STYLE"
     REMARK_STYLE_OPTS = ["Simple: short plain sentences (e.g. 'there are homepasses more than 50 m from a pole'), "
                          "details stay in REMARKS.txt", "Detailed: rows, distances and values in the remarks"]
@@ -3437,6 +3643,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             defaultValue=0))
         self._adv(QgsProcessingParameterBoolean(
             self.COLO_LOG, self.tr("Colocation: record this cluster's planned FDT in COLO_RENCANA.csv (avoids double booking)"),
+            defaultValue=True))
+        self._adv(QgsProcessingParameterBoolean(
+            self.TEMPLATE_STD, self.tr("Strict standard: HPDB headers/mandatory cells as template HP MANAGEMENT and KMZ "
+                                       "POLE subfolders NP 6M/NP 7M/NP 9M/EP (reject if different)"),
             defaultValue=True))
 
     # ---------- helpers ----------
@@ -3867,6 +4077,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             "bakp": self.parameterAsEnum(parameters, self.BAKP, context) if self.BAKP in parameters else 0,
             "colo_basis": self.parameterAsEnum(parameters, self.COLO_BASIS, context) if self.COLO_BASIS in parameters else 0,
             "cross": self.parameterAsBool(parameters, self.CROSS, context) if self.CROSS in parameters else True,
+            "template_std": (self.parameterAsBool(parameters, self.TEMPLATE_STD, context)
+                             if self.TEMPLATE_STD in parameters else True),
             "group": self.parameterAsBool(parameters, self.GROUP, context) if self.GROUP in parameters else True,
             "cross_dir": self.parameterAsFile(parameters, self.CROSS_DIR, context) if self.CROSS_DIR in parameters else "",
         }
@@ -4436,7 +4648,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         satu per satu, dan bila GeoPackage gagal ditulis (versi GDAL/izin folder) dicoba Shapefile.
         Mengembalikan (daftar_poligon_tertulis, path) atau ([], path) bila gagal total."""
         fl = QgsVectorLayer("MultiPolygon?crs=EPSG:4326&field=Name:string(120)&field=grup:string(40)"
-                            "&field=status:string(80)&field=hp_plan:string(20)", "FUNNEL_SEKITAR", "memory")
+                            "&field=status:string(80)&field=hp_plan:string(20)&field=sumber:string(80)",
+                            "FUNNEL_SEKITAR", "memory")
         ff, kept, bad = [], [], 0
         for f in polys:
             try:
@@ -4448,7 +4661,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 continue
             ft = QgsFeature(fl.fields())
             ft.setAttributes([str(f["name"])[:120], str(f["grp"])[:40], str(f["status"] or "")[:80],
-                              str(f["plan"] or "")[:20]])
+                              str(f["plan"] or "")[:20], str(f.get("src") or "")[:80]])
             ft.setGeometry(g)
             ff.append(ft)
             kept.append(f)
@@ -4477,6 +4690,61 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                              % " | ".join(errs), fatalError=False)
         rep.append("  ! Layer FUNNEL_SEKITAR gagal ditulis: %s" % " | ".join(errs))
         return [], fun_path
+
+    def _write_kmz_view(self, kmz_path, gpkg_path, context):
+        """3.15.16: isi KMZ cluster (titik, garis, poligon dengan nama & folder asalnya) sebagai layer tampilan di QGIS,
+        agar KMZ tidak perlu dibuka terpisah. Hanya tampilan: tidak dipakai perhitungan apa pun.
+        Mengembalikan [(uri_layer, nama_layer)]."""
+        feats = kml_features(kmz_path)
+        hp_rx = re.compile(r"\b(HP|HOME ?PASS\w*)\b", re.I)
+        defs = (("point", "Point", "KMZ_TITIK"), ("line", "LineString", "KMZ_GARIS"), ("polygon", "Polygon", "KMZ_POLIGON"))
+        lyrs = []
+        for kind, gtype, lname in defs:
+            lyr = QgsVectorLayer("%s?crs=EPSG:4326&field=Name:string(120)&field=folder:string(200)&field=jenis:string(20)"
+                                 % gtype, lname, "memory")
+            ff = []
+            for folders, pname, k, geo in feats:
+                if k != kind:
+                    continue
+                cls = classify(folders)
+                if kind == "point":
+                    jn = "tiang" if cls == "pole" else ("homepass" if any(hp_rx.search(f or "") for f in folders) else "lain")
+                    g = QgsGeometry.fromPointXY(QgsPointXY(geo[0], geo[1]))
+                elif kind == "line":
+                    jn = "jalur" if cls == "route" else "lain"
+                    g = QgsGeometry.fromPolylineXY([QgsPointXY(p[0], p[1]) for p in geo])
+                else:
+                    jn = "boundary"
+                    outer, holes = geo
+                    g = QgsGeometry.fromPolygonXY([[QgsPointXY(p[0], p[1]) for p in outer]]
+                                                  + [[QgsPointXY(p[0], p[1]) for p in h] for h in holes])
+                if g is None or g.isEmpty():
+                    continue
+                ft = QgsFeature(lyr.fields())
+                ft.setAttributes([str(pname)[:120], " / ".join(f for f in folders if f)[:200], jn])
+                ft.setGeometry(g)
+                ff.append(ft)
+            if ff:
+                lyr.dataProvider().addFeatures(ff)
+                lyrs.append(lyr)
+        if not lyrs:
+            return []
+        for ext in (".gpkg", ".gpkg-wal", ".gpkg-shm"):
+            if os.path.exists(os.path.splitext(gpkg_path)[0] + ext):
+                os.remove(os.path.splitext(gpkg_path)[0] + ext)
+        out = []
+        for i, lyr in enumerate(lyrs):
+            opts = QgsVectorFileWriter.SaveVectorOptions()
+            opts.driverName = "GPKG"
+            opts.layerName = lyr.name()
+            opts.fileEncoding = "UTF-8"
+            if i:
+                opts.actionOnExistingFile = OVERWRITE_LAYER
+            err = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, gpkg_path, context.transformContext(), opts)
+            if err[0] != WRITER_OK:
+                raise QgsProcessingException(err[1])
+            out.append(("%s|layername=%s" % (gpkg_path, lyr.name()), lyr.name()))
+        return out
 
     def _run_cluster(self, outdir, opt, context, feedback):
         o = opt
@@ -4618,11 +4886,67 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             f.setGeometry(QgsGeometry.fromPointXY(p))
             feats.append(f)
         hp.dataProvider().addFeatures(feats)
+        # ---- 3.15.18: template HPDB HP MANAGEMENT & folder POLE KMZ (arahan pengguna 2 Des 2026, keputusan reject) ----
+        tpl_on_ = bool(o.get("template_std", True))
+        if tpl_on_:
+            cpt_ = QgsPointXY(sum(p_.x() for _r, p_ in data) / len(data), sum(p_.y() for _r, p_ in data) / len(data))
+            rep.append("")
+            rep.append("STANDAR TEMPLATE HPDB (HP MANAGEMENT) & FOLDER POLE KMZ")
+            if not kmz_only:
+                try:
+                    hdiff_, hext_ = _tpl.check_header(rows[h])
+                    if hdiff_:
+                        txt_ = "; ".join("kolom %s tertulis '%s', seharusnya '%s'" % (l_, g_ or "(kosong)", w_)
+                                         for l_, g_, w_ in hdiff_[:6])
+                        rep.append("  ! Header HPDB beda template di %d kolom: %s%s" % (
+                            len(hdiff_), txt_, " dst" if len(hdiff_) > 6 else ""))
+                        qc.append((cpt_, "HPDB_HEADER_TIDAK_SESUAI",
+                                   "Header HPDB tidak sama persis dengan template HP MANAGEMENT di %d kolom: %s%s" % (
+                                       len(hdiff_), txt_, " dst" if len(hdiff_) > 6 else ""), None, len(hdiff_), 0))
+                    else:
+                        rep.append("  Header HPDB kolom A-AP: sama persis dengan template")
+                    if hext_:
+                        rep.append("  ! Kolom tambahan setelah AP: %s" % ", ".join("%s %s" % e_ for e_ in hext_[:6]))
+                        qc.append((cpt_, "WARN_HPDB_KOLOM_TAMBAHAN",
+                                   "%d kolom tambahan setelah DWELLING_TYPE (%s): tidak ada di template HP MANAGEMENT" % (
+                                       len(hext_), ", ".join(n_ for _l, n_ in hext_[:4])), None, len(hext_), 0))
+                    for l_, n_, ru_, bad_ in _tpl.check_rows(rows[h], rows[h + 1:], h + 2):
+                        rr_ = _tambah.rows_compact([b_[0] for b_ in bad_], 8)
+                        isi_ = sorted({b_[1] or "(kosong)" for b_ in bad_}, key=lambda s_: s_)[:3]
+                        rep.append("  ! Kolom %s %s %s: %d baris salah (baris %s; tertulis %s)" % (
+                            l_, n_, _tpl.rule_text(ru_), len(bad_), rr_, ", ".join("'%s'" % s_ for s_ in isi_)))
+                        qc.append((cpt_, "HPDB_ISIAN_WAJIB_SALAH",
+                                   "Kolom %s %s %s: %d baris salah (baris %s; tertulis %s)" % (
+                                       l_, n_, _tpl.rule_text(ru_), len(bad_), rr_,
+                                       ", ".join("'%s'" % s_ for s_ in isi_)), None, len(bad_), 0))
+                except Exception as e:
+                    _log.note(e)
+                    rep.append("  ! Cek template HPDB gagal: %s" % str(e)[:120])
+            if cluster_kmz:
+                try:
+                    has_pole_, pis_ = _tpl.check_pole_folders(kml_root(cluster_kmz))
+                    if not has_pole_:
+                        rep.append("  ! KMZ tidak punya folder POLE")
+                        qc.append((cpt_, "KMZ_FOLDER_POLE_TIDAK_SESUAI",
+                                   "KMZ tidak punya folder POLE (harus POLE > NP 6M / NP 7M / NP 9M / EP)", None, 1, 0))
+                    for t_, ps_ in pis_:
+                        pt_ = (QgsPointXY(sum(x_ for x_, _y in ps_) / len(ps_), sum(y_ for _x, y_ in ps_) / len(ps_))
+                               if ps_ else cpt_)
+                        rep.append("  ! Folder POLE: %s (%d titik) - nama subfolder harus NP 6M / NP 7M / NP 9M / EP" % (
+                            t_, len(ps_)))
+                        qc.append((pt_, "KMZ_FOLDER_POLE_TIDAK_SESUAI",
+                                   "Folder POLE KMZ: %s (%d titik); subfolder harus NP 6M / NP 7M / NP 9M / EP" % (
+                                       t_, len(ps_)), None, len(ps_), 0))
+                    if has_pole_ and not pis_:
+                        rep.append("  Folder POLE KMZ: subfolder sesuai standar")
+                except Exception as e:
+                    _log.note(e)
+                    rep.append("  ! Cek folder POLE KMZ gagal: %s" % str(e)[:120])
         # ---- HP duplikat: koordinat sama (<= 0,5 m), ID operator sama, atau alamat lengkap sama ----
         def _col(*names):
             return self._pick(headers, list(names), "\x00")
         i_opid = self._pick_rx(headers, r"^HOMEPASSID(?!PARTNER)[A-Z]+$", skip=(iid,))   # ID homepass operator
-        i_adr = [_col("HOMEPASS_ADDRESS"), _col("HOMEPASS_HOUSE_NUMBER"), _col("HOMEPASS_ADDRESS_BLOCK"),
+        i_adr = [_col("HOMEPASS_ADDRESS"), _col("HOMEPASS_HOUSE_NUMBER", "HOMEPASS_ADDRESS_NUMBER"), _col("HOMEPASS_ADDRESS_BLOCK"),
                  _col("NEIGHBORHOOD_NO_RT"), _col("HAMLET_NO_RW"), _col("HOMEPASS_UNIT_NUMBER")]
 
         def _hpname(k):
@@ -5207,7 +5531,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                if L - span_max < hp_tol else ""), pts, round(L, 1), span_max))
             elif L > span_reg:
                 n_reg += 1
-                qc.append((mid, "WARN_RENTANG_REGULASI",
+                qc.append((mid, "INFO_RENTANG_REGULASI",
                            "%s: rentang %s %.1f m, di atas batas regulasi daerah %.0f m (Perwal/rancangan Permen Kominfo)"
                            " tetapi <= %.0f m Handbook: perlu justifikasi/izin pemda" % (pn, jenis, L, span_reg, span_max),
                            pts, round(L, 1), span_reg))
@@ -5237,7 +5561,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if n_dup_span:
             rep.append("  Rentang ganda (garis jalur bertumpuk) diabaikan: %d" % n_dup_span)
         rep.append("  > %.0f m (CEK)       : %d" % (span_max, long_n))
-        rep.append("  %.0f-%.0f m (WARNING regulasi daerah %.0f m): %d" % (span_reg, span_max, span_reg, n_reg))
+        rep.append("  %.0f-%.0f m (catatan regulasi daerah %.0f m): %d" % (span_reg, span_max, span_reg, n_reg))
         if n_low6:
             rep.append("  Info: %d rentang antar tiang 6 m -> kabel tengah bentang < %.1f m (tinggi klem +-%.1f m): hanya untuk "
                        "gang/jalan kecil; crossing jalan raya pakai tiang 9 m (Permen PU 20/2010; Perwal Pekalongan 34/2025). "
@@ -5304,7 +5628,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                            " dan tiang di percabangan"), line_, round(Lp_, 1), span_max))
                         elif ev_["tipe"] == "antartiang" and Lp_ > span_reg:
                             n_reg += 1
-                            qc.append((mid_, "WARN_RENTANG_REGULASI",
+                            qc.append((mid_, "INFO_RENTANG_REGULASI",
                                        "%s - %s: rentang %.1f m sepanjang jalur lewat percabangan tanpa tiang, di atas batas "
                                        "regulasi daerah %.0f m tetapi <= %.0f m Handbook: perlu justifikasi/izin pemda" % (
                                            _nm(ev_["ujung_a"]), _nm(ev_["ujung_b"]), Lp_, span_reg, span_max),
@@ -5474,7 +5798,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             h_, via_, pk_ = acc
             if h_ > access_max:
                 n_deep += 1
-                qc.append((p, "WARN_HP_AKSES_DALAM",
+                qc.append((p, "INFO_HP_AKSES_DALAM",
                            "%s (baris %d HPDB): %.0f m dari jalur survei terdekat (> %.0f m) - rumah di belakang rumah lain? "
                            "Cek akses masuk drop (gang / izin melintas pekarangan) di lapangan atau street view; "
                            "tikor %.6f, %.6f" % (hid_, meta[k_][0], h_, access_max, p.y(), p.x()),
@@ -5492,6 +5816,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         # Masukan reviewer 25 Nov 2026 (Procot RW 02, ?-47 & APOTIK ANANDA): rumah menghadap jalan tanpa jalur/tiang, tiang
         # terdekat di jalan lain < 50 m garis lurus tetapi melintas rumah/pekarangan lain -> drop sebenarnya lewat jalan
         # depan > 50 m. Berlaku sama di semua wilayah (jaringan jalan OSM semua kelas).
+        gang_osm_keys_ = set()
         if data and poles and bool(qcp("osm_akses_drop", True)):
             qc_before_ad_ = list(qc)
             try:
@@ -5553,7 +5878,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             n_err_ad += 1
                             # temuan akses yang lebih lemah untuk rumah yang sama digantikan temuan ini
                             qc[:] = [q_ for q_ in qc if not (q_[0] == p and q_[1] in ("WARN_HP_JAUH_LEWAT_JALUR",
-                                                                                       "WARN_HP_AKSES_DALAM"))]
+                                                                                       "INFO_HP_AKSES_DALAM"))]
                         else:
                             n_warn_ad += 1
                         qc.append((p, code_,
@@ -5575,6 +5900,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         n_gang = 0
                         for g_ in ak2_.gang_groups(gang_c_):
                             n_gang += 1
+                            gang_osm_keys_.update(g_["keys"])
                             ks_ = sorted(g_["keys"], key=lambda k2_: meta[k2_][0])
                             hp_txt_ = ", ".join("%s (baris %d, %.0f m)" % (
                                 data[k2_][0][iid] if iid is not None else "HP %d" % (k2_ + 1), meta[k2_][0],
@@ -5598,8 +5924,108 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "QC_TEMUAN (WARN_GANG_PERLU_TIANG)" % (_adrop.GANG_MIN_HP, _adrop.GANG_DROP_M, n_gang))
             except Exception as e_ad:
                 qc[:] = qc_before_ad_
+                gang_osm_keys_.clear()
                 _log.note(e_ad)
                 rep.append("  ! Akses drop lewat jalan depan dilewati (galat: %s)" % str(e_ad)[:120])
+
+        # ===== 3.15.19: GANG PANJANG TANPA TIANG (beberapa usulan tiang; tidak bergantung data jalan OSM) (KARAWANG PERUM GRIYA SINAR MAS, 3 Des 2026) =====
+        # Perumahan baru: gang belum ada di OpenStreetMap, jalur kabel hanya di jalan keliling, tiang hanya di mulut gang ->
+        # cek OSM di atas hanya mencatat gang yang selesai dengan SATU tiang (gang panjang dilewati). Pola dikenali dari geometri saja: rumah yang
+        # > 30 m dari tiang terdekat (masih <= batas) DAN > 20 m dari jalur kabel mana pun (tidak menghadap jalur), saling
+        # berdekatan <= 30 m, minimal 8 rumah dan >= 2 rumah > 35 m. Kalibrasi audit 26 cluster nyata + uji ketahanan:
+        # hanya Griya Sinar Mas (5 kelompok 13-54 HP) dan satu kelompok 10 HP di Girian Atas L04 yang terkena; kelompok
+        # kecil 3-5 rumah belakang (Slawi Kulon, Lambaro) tidak. Hasil = WARN_GANG_PERLU_TIANG (catatan penting di remarks)
+        # dengan usulan titik tiang tengah gang sampai semua drop kelompok <= 30 m.
+        if data and poles and seg_list and bool(qcp("gang_perlu_tiang", True)):
+            try:
+                import math as _mg
+                lat0_g = sum(p_.y() for _r_, p_ in data) / len(data)
+                kx_g = 111320.0 * _mg.cos(_mg.radians(lat0_g))
+                ky_g = 110574.0
+
+                def _gm(q):
+                    return (q[0] * kx_g, q[1] * ky_g)
+
+                P_g = [_gm((q_.x(), q_.y())) for q_ in poles]
+                S_g = [(_gm((a_.x(), a_.y())), _gm((b_.x(), b_.y()))) for _ka, _kb, _L, a_, b_ in seg_list]
+
+                def _sd(p, a, b):
+                    vx, vy = b[0] - a[0], b[1] - a[1]
+                    L2 = vx * vx + vy * vy
+                    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2))
+                    return _mg.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vy)
+
+                def _np(p, extra):
+                    return min(_mg.hypot(p[0] - q[0], p[1] - q[1]) for q in P_g + extra)
+                G_DROP, G_ROUTE, G_LINK, G_MIN, G_FAR, G_MINFAR = 30.0, 20.0, 30.0, 8, 35.0, 2
+                cand_g = []
+                for k_, (r, p) in enumerate(data):
+                    if k_ in gang_osm_keys_:
+                        continue
+                    h_ = _gm((p.x(), p.y()))
+                    dp_ = _np(h_, [])
+                    if dp_ <= G_DROP or dp_ > hp_max:
+                        continue
+                    if min(_sd(h_, a, b) for a, b in S_g) > G_ROUTE:
+                        cand_g.append((k_, h_, dp_))
+                par_g = list(range(len(cand_g)))
+
+                def _rt(i):
+                    while par_g[i] != i:
+                        par_g[i] = par_g[par_g[i]]
+                        i = par_g[i]
+                    return i
+                for i in range(len(cand_g)):
+                    for j in range(i + 1, len(cand_g)):
+                        if _mg.hypot(cand_g[i][1][0] - cand_g[j][1][0], cand_g[i][1][1] - cand_g[j][1][1]) <= G_LINK:
+                            par_g[_rt(i)] = _rt(j)
+                grp_g = {}
+                for i in range(len(cand_g)):
+                    grp_g.setdefault(_rt(i), []).append(cand_g[i])
+                new_g = []
+                for g_ in grp_g.values():
+                    if len(g_) < G_MIN or sum(1 for t in g_ if t[2] > G_FAR) < G_MINFAR:
+                        continue
+                    for _it in range(40):
+                        far_ = sorted(((_np(t[1], [n_[0] for n_ in new_g]), t) for t in g_), key=lambda z: -z[0])
+                        if far_[0][0] <= G_DROP:
+                            break
+                        seed_ = far_[0][1][1]
+                        sub_ = [t for dd_, t in far_ if dd_ > G_DROP and _mg.hypot(t[1][0] - seed_[0], t[1][1] - seed_[1]) <= G_LINK]
+                        cx_ = sum(t[1][0] for t in sub_) / len(sub_)
+                        cy_ = sum(t[1][1] for t in sub_) / len(sub_)
+                        new_g.append(((cx_, cy_), g_))
+                n_gang2 = 0
+                for (cx_, cy_), g_ in new_g:
+                    others_ = [n_[0] for n_ in new_g if n_[0] != (cx_, cy_)]
+                    serv_ = sorted((t for t in g_ if _mg.hypot(t[1][0] - cx_, t[1][1] - cy_) <= _np(t[1], others_) + 0.01),
+                                   key=lambda t: meta[t[0]][0])
+                    if not serv_:
+                        continue
+                    n_gang2 += 1
+                    pd_ = sorted((_mg.hypot(cx_ - q[0], cy_ - q[1]), names[i_]) for i_, q in enumerate(P_g))[0]
+                    lon_, lat_ = cx_ / kx_g, cy_ / ky_g
+                    hp_txt_ = ", ".join("%s (baris %d, %.0f m)" % (
+                        data[t[0]][0][iid] if iid is not None else "HP %d" % (t[0] + 1), meta[t[0]][0], t[2]) for t in serv_[:8])
+                    mx_ = max(t[2] for t in serv_)
+                    sx_ = max(_mg.hypot(t[1][0] - cx_, t[1][1] - cy_) for t in serv_)
+                    qc.append((QgsPointXY(lon_, lat_), "WARN_GANG_PERLU_TIANG",
+                               "PENTING: %d HP di gang tanpa tiang/jalur (tiang hanya di mulut gang; drop panjang berjajar, satu "
+                               "tiang tidak cukup): %s%s; drop dari tiang mulut gang %.0f-%.0f m (> %.0f m, berjajar di atas gang). Tambah "
+                               "tiang di gang: usulan titik %.6f, %.6f (drop terjauh menjadi +-%.0f m; %.0f m dari tiang "
+                               "terdekat %s; geser ke as gang di citra); tikor %.6f, %.6f"
+                               % (len(serv_), hp_txt_, " dst." if len(serv_) > 8 else "", min(t[2] for t in serv_), mx_,
+                                  G_DROP, lat_, lon_, sx_, pd_[0], pd_[1], lat_, lon_),
+                               None, round(mx_, 1), G_DROP))
+                    rep.append("    gang %d (pola mulut gang): %d HP drop %.0f-%.0f m -> usulan %.6f, %.6f drop terjauh %.0f m, "
+                               "%.0f m dari %s" % (n_gang2, len(serv_), min(t[2] for t in serv_), mx_, lat_, lon_, sx_,
+                                                   pd_[0], pd_[1]))
+                if n_gang2:
+                    rep.append("  ! Gang tanpa tiang (pola tiang hanya di mulut gang, >= %d HP drop > %.0f m, tidak menghadap "
+                               "jalur): %d usulan tiang tengah gang - QC_TEMUAN (WARN_GANG_PERLU_TIANG)" % (G_MIN, G_DROP, n_gang2))
+            except Exception as e_g2:
+                _log.note(e_g2)
+                rep.append("  ! Cek gang tanpa tiang (tanpa data jalan) dilewati (galat: %s)" % str(e_g2)[:120])
 
         # ===== 3a. Efisiensi tiang & ujung jalur (Handbook QC: "minimalisir tiang", "kabel loop <= 100 m / 2 span") =====
         import math
@@ -5824,8 +6250,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 except Exception as e_ak:
                     _log.note(e_ak)
                 if acc_k_ is not None and acc_k_[0] <= access_max and any(
-                        q_[1] == "WARN_HP_AKSES_DALAM" and q_[0] == p for q_ in qc):
-                    qc[:] = [q_ for q_ in qc if not (q_[1] == "WARN_HP_AKSES_DALAM" and q_[0] == p)]
+                        q_[1] == "INFO_HP_AKSES_DALAM" and q_[0] == p for q_ in qc):
+                    qc[:] = [q_ for q_ in qc if not (q_[1] == "INFO_HP_AKSES_DALAM" and q_[0] == p)]
                     n_deep = max(0, n_deep - 1)
                     txt_ += "; jarak ke jalur survei dengan koordinat KMZ %.0f m (<= %.0f m)" % (acc_k_[0], access_max)
                 qc.append((p, "WARN_HP_KOORDINAT_BEDA_KMZ", txt_, [p, gk_], round(dj_, 1), hp_tol))
@@ -6196,6 +6622,61 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     pos = {r[ipos] for r, _ in data if ipos < len(r) and r[ipos] not in ("", "-")}
                     if best["pos"] and pos and pos != {best["pos"]}:
                         rep.append("      info: kode pos HPDB %s, FINDIM %s" % (", ".join(sorted(pos)), best["pos"]))
+                        if tpl_on_ and stt == "OK":
+                            # 3.15.18: kolom AG POSTAL_CODE wajib sama dengan FINDIM (arahan pengguna 2 Des 2026)
+                            pb_ = [(meta[k_][0], r_[ipos].strip(), p_) for k_, (r_, p_) in enumerate(data)
+                                   if ipos < len(r_) and r_[ipos].strip() not in ("", "-", best["pos"])
+                                   and tuple((r_[i].strip() if i is not None and i < len(r_) else "") for i in ixk)
+                                   == (kel, kec, city, prov)]
+                            if pb_:
+                                qc.append((QgsPointXY(sum(q_.x() for _a, _b, q_ in pb_) / len(pb_),
+                                                      sum(q_.y() for _a, _b, q_ in pb_) / len(pb_)),
+                                           "HPDB_KODE_POS_BEDA_FINDIM",
+                                           "%d HP (baris %s): kode pos tertulis %s, FINDIM Kel. %s = %s" % (
+                                               len(pb_), _tambah.rows_compact([a_ for a_, _b, _q in pb_], 8),
+                                               ", ".join(sorted({b_ for _a, b_, _q in pb_})), best["kel"], best["pos"]),
+                                           None, len(pb_), 0))
+                if tpl_on_ and best and stt == "OK":
+                    # 3.15.19 (keputusan pengguna 3 Des 2026: "utamanya harus identik dengan FINDIM"): tulisan
+                    # AC-AF harus IDENTIK dengan kolom final FINDIM (bukan hanya wilayah yang sama: 'BITUNG' vs
+                    # 'KOTA BITUNG', 'ACEH BESAR' vs 'KAB. ACEH BESAR' = reject). Kolom final kosong (ID baru) ->
+                    # bukan reject; daftar wilayah template hanya sebagai catatan.
+                    fin_ = best.get("fin") or []
+                    tulis_ = (kel, kec, city, prov)
+                    rows_k_ = [(meta[k_][0], p_) for k_, (r_, p_) in enumerate(data)
+                               if tuple((r_[i].strip() if i is not None and i < len(r_) else "") for i in ixk) == tulis_]
+                    cpk_ = QgsPointXY(sum(q_.x() for _a, q_ in rows_k_) / max(1, len(rows_k_)),
+                                      sum(q_.y() for _a, q_ in rows_k_) / max(1, len(rows_k_)))
+                    lab4_ = ("SUBDISTRICT (AC)", "DISTRICT (AD)", "CITY (AE)", "PROVINCE (AF)")
+                    if len(fin_) == 4 and all(fin_):
+                        beda_ = ["%s tertulis '%s', FINDIM '%s'" % (l_, a_ or "-", b_)
+                                 for l_, a_, b_ in zip(lab4_, tulis_, fin_) if a_ != b_]
+                        if beda_ and rows_k_:
+                            rep.append("      ! tulisan wilayah tidak identik dengan FINDIM %s: %s" % (best["id"], "; ".join(beda_)))
+                            qc.append((cpk_, "HPDB_WILAYAH_TULISAN_BEDA_FINDIM",
+                                       "%d HP (baris %s): %s (FINDIM %s)" % (
+                                           len(rows_k_), _tambah.rows_compact([a_ for a_, _q in rows_k_], 8),
+                                           "; ".join(beda_), best["id"]), None, len(rows_k_), 0))
+                    else:
+                        try:
+                            from . import hpdb_alat as _hal
+                            w_ = _hal.wilayah_fn(att, _hal.load_master(_hal.find_template(funnel_dir)))(*tulis_)
+                        except Exception as e:
+                            _log.note(e)
+                            w_ = {}
+                        tx_ = "FINDIM %s: kolom final (ioh_final_*) kosong, tulisan wilayah belum bisa dipastikan identik" % (
+                            best["id"])
+                        if w_.get("kel") and w_.get("lemah"):
+                            bt_ = ["%s '%s' -> '%s'" % (l_, a_ or "-", b_) for l_, a_, b_ in zip(
+                                lab4_ + ("POSTAL_CODE (AG)",), tulis_ + (
+                                    ", ".join(sorted({r_[ipos].strip() for r_, _p in data if ipos is not None
+                                                      and ipos < len(r_)})) if ipos is not None else "",),
+                                (w_["kel"], w_["kec"], w_["city"], w_["prov"], w_.get("pos", ""))) if b_ and a_ != b_]
+                            tx_ += ("; menurut daftar wilayah template: " + "; ".join(bt_)) if bt_ else \
+                                "; sama dengan daftar wilayah template"
+                        rep.append("      catatan: " + tx_)
+                        if rows_k_:
+                            qc.append((cpk_, "INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "%d HP: %s" % (len(rows_k_), tx_)))
                 if best and ireg is not None:
                     reg = {r[ireg] for r, _ in data if ireg < len(r) and r[ireg] not in ("", "-")}
                     if best["reg"] and reg and reg != {best["reg"]}:
@@ -6270,13 +6751,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         # 3.15.4: FINDIM lama -> WARNING (dulu ERROR di daftar temuan padahal remarks hanya mencatatnya)
                         rep.append("  ! ID cluster %s belum ada di OLT CLUSTER - file FINDIM sudah lama, minta FINDIM terbaru%s"
                                    % (cl_id, sug_txt))
-                        qc.append((data[0][1], "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR",
+                        qc.append((data[0][1], "INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR",
                                    "ID %s belum ada di OLT CLUSTER; file FINDIM yang dipakai sudah lama (lebih dari 90 hari) - "
                                    "minta FINDIM terbaru sebelum menolak%s" % (cl_id, sug_txt)))
                     elif newer_:
                         rep.append("  ! ID cluster %s belum ada di OLT CLUSTER - ID ini lebih baru dari ID terbesar di FINDIM "
                                    "(%d): kemungkinan cluster baru belum terdaftar, minta FINDIM terbaru%s" % (cl_id, max(same_), sug_txt))
-                        qc.append((data[0][1], "WARN_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR",
+                        qc.append((data[0][1], "INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR",
                                    "ID %s belum ada di OLT CLUSTER; lebih baru dari ID terbesar FINDIM %d (cluster baru/pecahan?) - "
                                    "minta FINDIM terbaru sebelum menolak%s" % (cl_id, max(same_), sug_txt)))
                     else:
@@ -6487,7 +6968,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             near, fun_err = [], []
             for fp in funnel_files:
                 try:
-                    near.extend(cached_read("funnel", fp, fext, read_funnel, feedback))
+                    # 3.15.16: sumber (nama file Funnel tanpa ekstensi, mis. 'ALL FUNNEL IOH (NEW CITY) 27112026')
+                    # hanya untuk layer tampilan FUNNEL_SEKITAR; salinan dict agar cache bersama tidak berubah
+                    src_ = os.path.splitext(os.path.basename(fp))[0]
+                    near.extend(dict(f_, src=src_) for f_ in cached_read("funnel", fp, fext, read_funnel, feedback))
                 except Exception as e:      # file rusak / unduhan terpotong: jangan hentikan Run
                     fun_err.append("%s (%s)" % (os.path.basename(fp), str(e)[:120]))
                     feedback.reportError("Service boundary file not readable, possibly damaged or incompletely downloaded: %s"
@@ -6628,6 +7112,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                             % len(near)), seg5_kmz]))
             mine_base = _base(mine[1]) if mine else _base(cname)
             n_done = n_ext = n_act = n_rej = 0
+            irs_ = []           # 3.15.17: HP di irisan Funnel sendiri & Funnel aktif lain (warning)
             for k, pts in sorted(hits.items(), key=lambda kv: -len(kv[1])):
                 grp, nm, status, plan = k
                 if k == mine:
@@ -6667,11 +7152,28 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "cluster ini (dalam toleransi %g m)" % (hid, hid_row.get(hid, "-"), dep_, nm,
                                                                                  status or "-", fun_tol),
                                        None, round(dep_, 1), fun_tol))
+                        elif own_d == 0.0 and bool(qcp("irisan_funnel_warning", True)):
+                            # 3.15.17 (SUMURPECUNG RW 22 H00117, 2 Des 2026): HP DI DALAM Funnel sendiri yang juga masuk
+                            # Funnel aktif cluster lain = dua Funnel tim tumpang tindih (persil 199 m2 digambar di RW 022 dan
+                            # RW 009). Kesalahan data Funnel, bukan vendor -> WARNING (risiko double tagging), bukan reject.
+                            # HP yang HANYA di Funnel lain dan HP di RFS DONE tetap reject.
+                            irs_.append((x, y, hid))
+                            qc.append((QgsPointXY(x, y), "WARN_HP_IRISAN_FUNNEL_LAIN",
+                                       "%s (baris %s) di dalam Funnel cluster ini %s dan juga %.1f m di dalam Funnel %s [%s]: "
+                                       "data Funnel tumpang tindih; pastikan rumah ini tidak diajukan juga di %s dan minta "
+                                       "tim Funnel merapikan irisannya" % (hid, hid_row.get(hid, "-"), mine[1], dep_, nm,
+                                                                            status or "-", nm),
+                                       None, round(dep_, 1), fun_tol))
                         else:
                             keep_.append((x, y, hid))
                     if len(keep_) < len(pts):
-                        rep.append("    %-26s %3d HP : di garis batas Funnel %s (<= %g m, info)" % (
-                            "tepi funnel lain", len(pts) - len(keep_), nm, fun_tol))
+                        n_irs_ = sum(1 for t_ in irs_ if t_ in pts)
+                        if len(pts) - len(keep_) - n_irs_:
+                            rep.append("    %-26s %3d HP : di garis batas Funnel %s (<= %g m, info)" % (
+                                "tepi funnel lain", len(pts) - len(keep_) - n_irs_, nm, fun_tol))
+                        if n_irs_:
+                            rep.append("    %-26s %3d HP : di Funnel cluster ini DAN Funnel %s [%s] (Funnel tumpang tindih, "
+                                       "warning)" % ("irisan funnel", n_irs_, nm, status or "-"))
                     pts = keep_
                     n_act += len(pts)
                     if not pts:
@@ -6717,6 +7219,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 ("%d HP di area yang sudah terbangun (RFS DONE)" % n_done) if n_done else "",
                                 ("%d HP di rumah RFS EXTENSION cluster lain" % n_ext) if n_ext else "",
                                 ("%d HP di Funnel aktif cluster lain" % n_act) if n_act else "",
+                                ("%d HP di irisan Funnel cluster ini dengan Funnel lain (data Funnel tumpang tindih, "
+                                 "warning)" % len(irs_)) if irs_ else "",
                                 ("cluster lain ikut digabung ke data ini: " + ", ".join(merged_desc)) if merged_desc else "",
                                 ("tidak ada HP di area terbangun atau Funnel cluster lain"
                                  if not (n_done + n_ext + n_act or merged_desc) else ""),
@@ -7113,7 +7617,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                        "alasan reject" % (pn_, Lmax_, span_reg, tail_), it_[3],
                                                        round(Lmax_, 1), span_reg)
                                         elif Lmax_ <= span_max:
-                                            qc[i_q] = (it_[0], "WARN_RENTANG_REGULASI",
+                                            qc[i_q] = (it_[0], "INFO_RENTANG_REGULASI",
                                                        "%s: bagian tanpa tiang terpanjang %.1f m, di atas batas regulasi daerah "
                                                        "%.0f m tetapi <= %.0f m Handbook (%s): perlu justifikasi/izin pemda" % (
                                                            pn_, Lmax_, span_reg, span_max, tail_), it_[3], round(Lmax_, 1),
@@ -7144,7 +7648,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                        "satu jaringan 1 PIC, bukan alasan reject. Pastikan sambungan kabelnya "
                                                        "di tiang." % (it_[2].split(". Sambungkan")[0], hit_[1], hit_[0], snap_m),
                                                        it_[3], round(hit_[0], 1), snap_m)
-                                    elif k_ in ("RENTANG_NP_NP", "RENTANG_NP_EP", "WARN_RENTANG_REGULASI") and it_[3]:
+                                    elif k_ in ("RENTANG_NP_NP", "RENTANG_NP_EP", "INFO_RENTANG_REGULASI") and it_[3]:
                                         line_ = list(it_[3])
                                         cum_, acc_ = [0.0], 0.0
                                         for a_, b_ in zip(line_, line_[1:]):
@@ -7184,7 +7688,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                 tail_ += "; %d bagian > %.0f m (%s m)" % (
                                                     len(over_), span_max, ", ".join("%.1f" % v_ for v_ in over_))
                                         n_span_sib += 1
-                                        if k_ != "WARN_RENTANG_REGULASI":
+                                        if k_ != "INFO_RENTANG_REGULASI":
                                             for e_ in list(long_list):
                                                 if e_[1] == pn_ and abs(e_[0] - round(L0_, 1)) < 1.0 + 0.02 * L0_:
                                                     long_list.remove(e_)
@@ -7195,7 +7699,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                        "%s: rentang terpanjang %.1f m <= %.0f m setelah %s - bukan alasan reject"
                                                        % (pn_, Lmax_, span_reg, tail_), it_[3], round(Lmax_, 1), span_reg)
                                         elif Lmax_ <= span_max:
-                                            qc[i_q] = (it_[0], "WARN_RENTANG_REGULASI",
+                                            qc[i_q] = (it_[0], "INFO_RENTANG_REGULASI",
                                                        "%s: rentang %s %.1f m, di atas batas regulasi daerah %.0f m tetapi <= %.0f m "
                                                        "Handbook (%s): perlu justifikasi/izin pemda" % (
                                                            pn_, jenis_, Lmax_, span_reg, span_max, tail_), it_[3],
@@ -7203,7 +7707,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         else:
                                             long_list.append((round(Lmax_, 1), pn_, jenis_))
                                             long_n += 1
-                                            qc[i_q] = (it_[0], k_ if k_ != "WARN_RENTANG_REGULASI" else "RENTANG_NP_NP",
+                                            qc[i_q] = (it_[0], k_ if k_ != "INFO_RENTANG_REGULASI" else "RENTANG_NP_NP",
                                                        "%s: rentang %s %.1f m > %.0f m (sepanjang jalur; %s); sisipkan tiang di "
                                                        "tengah%s" % (pn_, jenis_, Lmax_, span_max, tail_,
                                                                      (" - lebih %.2f m dari batas: tetap pelanggaran "
@@ -7435,7 +7939,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         # poligon funnel di sekitar untuk ditampilkan di peta
         # GeoPackage: menerima poligon apa pun (KMZ/LIBKML menolak sebagian poligon Funnel yang rumit)
         fun_path = outp("FUNNEL_SEKITAR.gpkg")
-        show = [f for f in near if not f["grp"].upper().startswith("RFS EXT")]
+        # 3.15.16: semua poligon Funnel existing city + new city (versi terbaru) dalam +-1 km ditampilkan, termasuk
+        # RFS EXTENSION (garis putus oranye); hanya tampilan - perhitungan memakai `near` seperti sebelumnya
+        show = list(near) if funnel_files else []
         if show:
             show, fun_path = self._write_funnel(show, fun_path, context, feedback, rep)
 
@@ -8499,8 +9005,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                       % (lmax - span_max, span_max))
                      if lmax - span_max < hp_tol else "sisipkan tiang di tengah"))]
         if n_reg:
-            seg9.append(("Rentang %.0f-%.0f m" % (SPAN_REG, span_max), "WARNING",
-                         "%d rentang di atas batas regulasi daerah %.0f m: perlu ditinjau" % (n_reg, SPAN_REG)))
+            # 3.15.19: catatan (INFO) - masih <= 60 m Handbook; ditegakkan hanya oleh sebagian pemda
+            seg9.append(("Rentang %.0f-%.0f m" % (SPAN_REG, span_max), "INFO",
+                         "%d rentang di atas batas regulasi daerah %.0f m (masih <= %.0f m Handbook; sisipkan tiang hanya "
+                         "bila pemda setempat menegakkan %.0f m)" % (n_reg, SPAN_REG, span_max, SPAN_REG)))
         std[9] = (long_n == 0, seg_text(seg9, ["Catatan: rentang antar-tiang existing (EP-EP) tidak dinilai"]))
         std[10] = locals().get("std10") or (None, "tidak dicek")
         judul = {1: "Jarak HP ke tiang (<= %.0f m)" % hp_max, 2: "Boundary RFS / Funnel / cluster lain",
@@ -8731,6 +9239,29 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             map_html = _mv.block(map_data, "Peta temuan QC survei")
         except Exception as e:
             feedback.reportError("Finding pictures / Word report / map not created: %s" % e, fatalError=False)
+        # 3.15.16: paket Google Earth satu klik dari HTML: Funnel existing + new city (terbaru, +-1 km, tertanam), KMZ cluster
+        # (dan KMZ cluster saudara 1 PIC) lewat NetworkLink ke file aslinya, file Funnel lengkap & QC_TEMUAN (belum dicentang).
+        # Hanya tampilan; gagal = catatan saja.
+        ge_href = None
+        try:
+            sib_kmz_ = []
+            for g_ in (pic_group or []):
+                d_ = g_.get("dir")
+                if d_ and os.path.isdir(d_):
+                    c_ = kmz_candidates(d_)
+                    if c_:          # kmz_candidates mengembalikan nama file (relatif terhadap folder)
+                        sib_kmz_.append((g_["label"], c_[0] if os.path.isabs(c_[0]) else os.path.join(d_, c_[0])))
+            xy_ = locals().get("hp_xy") or []
+            ctr_ = ((sum(h[0] for h in xy_) / len(xy_), sum(h[1] for h in xy_) / len(xy_)) if xy_ else None)
+            ge_path = outp("GOOGLE_EARTH.kml")
+            write_ge_paket(ge_path, cluster_label(outdir, hpdb), ctr_, locals().get("near") or [], funnel_files,
+                           cluster_kmz, sib_kmz_, outp("QC_TEMUAN.kmz"))
+            ge_href = _file_uri(ge_path)
+            feedback.pushInfo("Google Earth package: %s (+%d sibling KMZ of the one-PIC group)" % (
+                os.path.basename(ge_path), len(sib_kmz_)))
+        except Exception as e:
+            feedback.reportError("Google Earth package not created (results are unaffected): %s" % str(e)[:300],
+                                 fatalError=False)
         try:
             _report_html.build(
                 lap_html,
@@ -8740,7 +9271,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                  "profile": "%s (%s)" % (opt["prof"]["name"], opt["prof"]["src"]),
                  "ref_dir": funnel_dir, "refs": refs, "qc_counts": qc_counts(qc), "qc_by_std": qc_by_std(qc),
                  "qc_profile_id": qprof.get("profile_id"), "rule_version": qprof.get("rule_version"),
-                 "fid_map": fid_map, "snaps": snaps_uri, "word": word_name, "map_html": map_html, "remarks": rmk,
+                 "fid_map": fid_map, "snaps": snaps_uri, "word": word_name, "ge": ge_href, "map_html": map_html, "remarks": rmk,
                  "evidence": (map_data or {}).get("EV", {}) if "map_data" in locals() else {},
                  "qc_params": [(k, e.get("v"), e.get("unit"), _qc.DASAR_LABEL.get(e.get("dasar"), e.get("dasar")),
                                 e.get("sumber"), e.get("status")) for k, e in qprof["params"].items()
@@ -8780,6 +9311,18 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if not qc_cats and qc_map:
             loads.append((qc_map, "QC_TEMUAN"))
         loads.extend(colo_layers)
+        # 3.15.16: isi KMZ cluster ikut dimuat (titik/garis/poligon) di grup cluster ini, di bawah layer analisis, agar
+        # pengguna tidak perlu membuka KMZ cluster sendiri. Hanya tampilan; gagal = catatan saja.
+        kmz_title_ = {}
+        if cluster_kmz and os.path.isfile(cluster_kmz):
+            try:
+                for uri_, ln_ in self._write_kmz_view(cluster_kmz, outp("KMZ_CLUSTER.gpkg"), context):
+                    kmz_title_[ln_] = "KMZ %s (%s)" % (os.path.splitext(os.path.basename(cluster_kmz))[0][:60],
+                                                       {"KMZ_TITIK": "titik", "KMZ_GARIS": "garis"}.get(ln_, "poligon"))
+                    loads.append((uri_, ln_))
+            except Exception as e:
+                feedback.reportError("Cluster KMZ layer not written (results are unaffected): %s" % str(e)[:300],
+                                     fatalError=False)
         # Muat layer lewat mekanisme resmi Processing (aman, dijalankan QGIS di thread utama).
         for k, (pth, nm) in enumerate(loads):
             try:
@@ -8798,7 +9341,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     _KEEP_ALIVE.append(pp)
                     det.setPostProcessor(pp)
                 if nm == "FUNNEL_SEKITAR":
-                    pp = FunnelStyler()
+                    pp = FunnelStyler("FUNNEL +-1 km: %s" % " + ".join(
+                        os.path.splitext(os.path.basename(f_))[0] for f_ in funnel_files) if funnel_files else None)
+                    _KEEP_ALIVE.append(pp)
+                    det.setPostProcessor(pp)
+                if nm in kmz_title_:
+                    pp = KmzStyler(kmz_title_[nm])
                     _KEEP_ALIVE.append(pp)
                     det.setPostProcessor(pp)
                 if nm == "FDT_SEKITAR":

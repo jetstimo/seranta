@@ -33,6 +33,8 @@ class SerantaProvider(QgsProcessingProvider):
         return QIcon(os.path.join(os.path.dirname(__file__), "icon.png"))
 
     def loadAlgorithms(self):
+        from .hpdb_alat import CekPerbaikiHpdb
+        self.addAlgorithm(CekPerbaikiHpdb())
         self.addAlgorithm(BuatInputDesain())
         if SHOW_TOOLS_2_4:
             self.addAlgorithm(PascaDesain())

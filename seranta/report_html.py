@@ -300,7 +300,7 @@ var s=load();boxes.forEach(function(b){b.checked=!!s[b.dataset.k];b.addEventList
                  counts, items, steps_html + (meta.get("map_html") or "") + U.howto() + "".join(cards) + "".join(sec),
                  "%s v%s. &copy; 2026 %s, GPL-3.0-or-later. Hasil QC adalah alat bantu; keputusan desain tetap pada desainer "
                  "dan reviewer." % (_E(meta.get("product", "")), _E(meta.get("version", "")), _E(meta.get("author", ""))),
-                 run_key=str(meta.get("kode", "")), word_href=meta.get("word"))
+                 run_key=str(meta.get("kode", "")), word_href=meta.get("word"), ge_href=meta.get("ge"))
     doc = doc.replace("</body>", js + "</body>")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(doc)

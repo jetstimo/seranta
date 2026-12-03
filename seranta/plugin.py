@@ -74,7 +74,15 @@ class SerantaPlugin:
 
     def _build_actions(self):
         """Menu & toolbar. 3.15.0: Seranta hanya melayani Survey QC & Design Input; alat 2-4 tidak ditampilkan
-        (provider.SHOW_TOOLS_2_4 = False). Bila kelak ditampilkan lagi, label alat kembali bernomor."""
+        (provider.SHOW_TOOLS_2_4 = False). Bila kelak ditampilkan lagi, label alat kembali bernomor.
+        3.15.19: Beranda (status data referensi + urutan kerja) di urutan pertama menu dan toolbar, lalu alat cepat
+        HPDB Check & Fix sebelum Survey QC."""
+        self._add("Seranta Home", "Start here: QC steps in order, reference data status (FINDIM age, HPDB template, "
+                  "offline roads) and every Seranta tool in one window", self.home, toolbar=True)
+        self._add("HPDB Check && Fix (template + FINDIM)",
+                  "Seconds per cluster, no KMZ needed: HPDB headers and mandatory cells against template HP MANAGEMENT, "
+                  "area names exactly as FINDIM, cluster ID in OLT CLUSTER; writes corrected HPDB files",
+                  lambda checked=False: self.run("seranta:cek_perbaiki_hpdb"))
         for i, (alg, label, tip) in enumerate(TOOLS):
             if i > 0 and not SHOW_TOOLS_2_4:
                 continue
@@ -88,6 +96,15 @@ class SerantaPlugin:
         self._add("Offline road data...", "Download or update OpenStreetMap road data to this laptop so the street "
                   "and crossing checks work without the public servers", self.offline_roads)
         self._add("About Seranta", "Version, author and licence", self.about)
+
+    def home(self):
+        from .beranda import Beranda
+        from .buat_input_desain import __version__, integrity_status
+        dlg = Beranda(self.iface.mainWindow(), __version__, integrity_status(en=False), {
+            "survey": lambda: self.run("seranta:buat_input_desain_apd"),
+            "hpdb": lambda: self.run("seranta:cek_perbaiki_hpdb"),
+            "nav": self.show_nav, "roads": self.offline_roads, "about": self.about})
+        (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
 
     def offline_roads(self):
         from . import data_jalan_ui
@@ -111,7 +128,7 @@ class SerantaPlugin:
         try:
             self.iface.messageBar().pushInfo(
                 "Seranta",
-                "Installed. Open Vector > Seranta > Survey QC & Design Input; it only needs a folder.")
+                "Installed. Open Vector > Seranta > Seranta Home (or the Seranta toolbar button) to start.")
         except Exception as _e:
             _log.note(_e)
 
