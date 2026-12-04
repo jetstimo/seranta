@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.25
+
+Qt6 compatibility - the map window uses the scoped enum QFrame.Shape.NoFrame (clears the Qt6 check); no change in behaviour.
+
 ## 3.15.24
 
 Code quality - renamed an ambiguous one-letter variable in the map window (flake8 E741); no change in behaviour.

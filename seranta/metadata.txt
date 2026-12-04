@@ -2,7 +2,7 @@
 name=Seranta - FTTH Design Assistant
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
-version=3.15.24
+version=3.15.25
 author=Joseph Edward Timothy Siahaan
 email=edwardtimoo@gmail.com
 description=One-folder FTTH/GPON survey QC for QGIS: checks the field survey (homepasses, poles, routes, permits, road and railway crossings) and prepares the design input.
@@ -17,7 +17,8 @@ hasProcessingProvider=yes
 experimental=False
 deprecated=False
 server=False
-changelog=3.15.24: Code quality - renamed an ambiguous one-letter variable in the map window (flake8 E741); no change in behaviour.
+changelog=3.15.25: Qt6 compatibility - the map window uses the scoped enum QFrame.Shape.NoFrame (clears the Qt6 check); no change in behaviour.
+ 3.15.24:Code quality - renamed an ambiguous one-letter variable in the map window (flake8 E741); no change in behaviour.
  3.15.23:New REJECT rule HPDB_ISI_DI_LUAR_TABEL in Survey QC and the HPDB check: any filled cell in a column without a header (working notes such as "ok" / "Nooook" or house labels left next to the HPDB table) is reported with its columns, rows and examples; rows that hold only coordinates below the table are reported there too and are no longer counted as homepasses. New REJECT rule HPDB_KOORDINAT_TERGESER: an HPDB row whose coordinate sits on the KMZ point of another house while its own labelled KMZ point is elsewhere (coordinate column pasted shifted or doubled) - explains "duplicate coordinates" that do not show in Google Earth. The HPDB check also flags coordinate-only rows and consecutive rows with identical coordinates.
  3.15.22: "Seranta Home" button in the HPDB check and Survey QC windows and in the findings navigator, to go back to Seranta Home and continue with the next study (Home never opens by itself). Seranta Home refreshed: gradient header with version and official-release badges, step cards with input hints, Segoe UI fonts, and an "About Seranta" panel (version, author, integrity, release key, licence, online verification) shown directly on Home next to the reference data status.
  3.15.21: One simple entry point - the menu and toolbar now hold only "Seranta" (Seranta Home) with three studies: HPDB check, Survey QC and the findings navigator; no window opens by itself when QGIS starts. Seranta Home redesigned (cards, clear Indonesian descriptions, compact reference data status). HPDB check now takes the same inputs as Survey QC: one cluster folder, a parent folder with many clusters, one .zip/.rar/.7z with one or many clusters, or a folder of archives (extracted automatically). HPDB check: fixed "No such file or directory" on long Google Drive folder names (Windows 260-character limit) - shorter output folder and long-path support. Area names (kelurahan to province) that are not written exactly as in FINDIM are a REJECT again, with a per-column explanation. When a kelurahan is not in FINDIM, the official Kemendagri area list (Kepmendagri 300.2.2-2138/2025, file WILAYAH_KEMENDAGRI_*.sql in the reference folder) is used as the backup reference; FINDIM stays the main reference.

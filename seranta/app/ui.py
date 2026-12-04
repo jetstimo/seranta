@@ -136,7 +136,7 @@ class ToolPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
-        sc.setFrameShape(QFrame.NoFrame if hasattr(QFrame, "NoFrame") else QFrame.Shape.NoFrame)
+        sc.setFrameShape(QFrame.Shape.NoFrame)
         outer.addWidget(sc)
         page, lay = _page(title, lead)
         sc.setWidget(page)
