@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""3.15.19: Beranda Seranta - satu jendela untuk semua alat, status data referensi dan urutan kerja QC.
+"""Seranta Home - satu-satunya pintu masuk Seranta di QGIS.
+
+3.15.21: tiga kajian + status data rujukan. 3.15.22 (arahan pengguna 4 Des 2026: 'about tampilkan juga di UI-nya,
+font disesuaikan, desain lebih kekinian dan user friendly'): kepala bergradasi dengan lencana versi & keaslian, kartu
+kajian dengan langkah dan petunjuk input, panel Data rujukan dan panel Tentang Seranta berdampingan, huruf Segoe UI.
 
 Part of Seranta - FTTH Design Assistant.
 Copyright (C) 2026 Joseph Edward Timothy Siahaan. GPL-3.0-or-later (see LICENSE).
@@ -8,10 +12,10 @@ import datetime as _dt
 import os
 
 from qgis.core import QgsSettings
-from qgis.PyQt.QtCore import QSize, Qt
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtCore import QSize, Qt, QTimer
+from qgis.PyQt.QtGui import QFont, QFontDatabase, QIcon
 from qgis.PyQt.QtWidgets import (QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                                 QTextBrowser, QToolButton, QVBoxLayout)
+                                 QSizePolicy, QTextBrowser, QVBoxLayout)
 
 try:
     from . import _log
@@ -19,15 +23,96 @@ except ImportError:
     import _log
 
 HERE = os.path.dirname(__file__)
-
-
-TB_TEXT_BESIDE = getattr(getattr(Qt, "ToolButtonStyle", Qt), "ToolButtonTextBesideIcon")
 RICH = getattr(getattr(Qt, "TextFormat", Qt), "RichText")
-HLINE = getattr(getattr(QFrame, "Shape", QFrame), "HLine")
+_AF = getattr(Qt, "AlignmentFlag", Qt)
+TOP = getattr(_AF, "AlignTop") | getattr(_AF, "AlignLeft")
+CENTER = getattr(_AF, "AlignCenter")
+POINTER = getattr(getattr(Qt, "CursorShape", Qt), "PointingHandCursor")
+EXPAND = getattr(getattr(QSizePolicy, "Policy", QSizePolicy), "Expanding")
+PREF = getattr(getattr(QSizePolicy, "Policy", QSizePolicy), "Preferred")
+
+# warna: netral tenang + satu aksen teal
+INK, MUTED, LINE, BG, CARD, ACC, ACC_D, ACC_L = ("#102a2e", "#5b6b70", "#e1e8ea", "#f3f6f7", "#ffffff",
+                                                 "#0f766e", "#0b5f58", "#e6f4f2")
+OK, WARN, BAD = "#1e7d4f", "#b26a00", "#b3261e"
+FONTS = ("Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "Helvetica Neue", "Arial")
+KEY_FP = "92C4-D078-D1FC-1C5B"
+
+QSS = """
+QDialog#seranta { background: %(bg)s; }
+QLabel { color: %(ink)s; }
+QFrame#hero { border-radius: 16px;
+              background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #0b5f58, stop:0.6 #0f766e, stop:1 #14a08f); }
+QFrame#hero QLabel { color: white; background: transparent; }
+QLabel#judul { font-size: 22pt; font-weight: 700; }
+QLabel#tagline { color: #d5f0ec; font-size: 10.5pt; }
+QLabel#pil { background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28); border-radius: 11px;
+             padding: 3px 10px; font-size: 9pt; font-weight: 600; }
+QLabel#bagian { color: %(muted)s; font-size: 9pt; font-weight: 700; letter-spacing: 1px; }
+QFrame#kartu { background: %(card)s; border: 1px solid %(line)s; border-radius: 14px; }
+QFrame#kartu:hover { border: 1px solid %(acc)s; background: #fbfefd; }
+QLabel#nomor { background: %(accl)s; color: %(acc)s; border-radius: 16px; font-size: 11pt; font-weight: 700; }
+QLabel#langkah { color: %(muted)s; font-size: 8.5pt; font-weight: 600; letter-spacing: 1px; }
+QLabel#kjudul { font-size: 13pt; font-weight: 700; }
+QLabel#kdesk { color: %(muted)s; font-size: 9.5pt; }
+QLabel#hint { color: %(acc)s; background: %(accl)s; border-radius: 6px; padding: 5px 8px; font-size: 8.5pt; }
+QPushButton#mulai { background: %(acc)s; color: white; border: none; border-radius: 9px; padding: 9px 14px;
+                    font-weight: 600; }
+QPushButton#mulai:hover { background: %(accd)s; }
+QFrame#panel { background: %(card)s; border: 1px solid %(line)s; border-radius: 14px; }
+QLabel#ptitle { font-size: 11pt; font-weight: 700; }
+QLabel#about { color: %(ink)s; }
+QLabel#kecilteks { color: %(muted)s; font-size: 8.5pt; }
+QPushButton#kecil { background: transparent; color: %(acc)s; border: 1px solid %(line)s; border-radius: 7px;
+                    padding: 5px 10px; font-size: 9pt; }
+QPushButton#kecil:hover { border: 1px solid %(acc)s; background: %(accl)s; }
+QLabel#tip { color: %(muted)s; font-size: 9pt; }
+QPushButton#tutup { background: %(card)s; color: %(ink)s; border: 1px solid %(line)s; border-radius: 9px;
+                    padding: 7px 20px; }
+QPushButton#tutup:hover { border: 1px solid %(acc)s; }
+""" % {"bg": BG, "ink": INK, "muted": MUTED, "card": CARD, "line": LINE, "acc": ACC, "accd": ACC_D, "accl": ACC_L}
 
 
-def _ref_status():
-    """(baris HTML status, path folder referensi, path template) dari pengaturan Seranta."""
+def _font():
+    """Huruf dasar Home: Segoe UI Variable/Segoe UI (Windows), jatuh ke huruf sistem bila tidak ada."""
+    f = QFont()
+    try:
+        ada = set(QFontDatabase.families())         # Qt6: statis
+    except TypeError:
+        ada = set(QFontDatabase().families())       # Qt5
+    for fam in FONTS:
+        if fam in ada:
+            f.setFamily(fam)
+            break
+    f.setPointSizeF(10)
+    return f
+
+
+def _keaslian_pendek(integrity):
+    """'DIMODIFIKASI dari rilis resmi 3.15.21 (a.py, b.py ...) - ...' -> 'DIMODIFIKASI dari rilis resmi 3.15.21'."""
+    s = str(integrity)
+    for sep in (" (", " - "):
+        if sep in s:
+            s = s.split(sep)[0]
+    return s
+
+KAJIAN = [
+    ("hpdb", "Cek HPDB",
+     "Cek cepat HPDB tiap cluster tanpa KMZ: kolom dan isian wajib sesuai template HP MANAGEMENT, wilayah "
+     "(kelurahan s/d kab/kota) harus sama persis dengan FINDIM.",
+     "Input: folder cluster, folder induk, atau .zip/.rar/.7z"),
+    ("survey", "Survey QC",
+     "Pemeriksaan lengkap cluster (HPDB, KMZ, BAKP): jarak rumah ke tiang, bentang, batas Funnel/Boundary, data "
+     "ganda, rel/tol dan 1 PIC. Hasil: remarks, laporan Word, input auto-design.",
+     "Input: folder cluster, folder induk, atau .zip/.rar/.7z"),
+    ("nav", "Navigator Temuan",
+     "Telusuri temuan hasil Survey QC per kategori, beri status review, dan perbesar peta langsung ke lokasi "
+     "tiap temuan.",
+     "Dipakai setelah Survey QC selesai"),
+]
+
+
+def _mods():
     try:
         from . import buat_input_desain as _b
         from . import hpdb_alat as _h
@@ -36,173 +121,265 @@ def _ref_status():
         import buat_input_desain as _b
         import hpdb_alat as _h
         import data_jalan_ui as _dj
+    return _b, _h, _dj
+
+
+def _ref_status():
+    """[(label, warna, teks, petunjuk)], path folder referensi, path template."""
+    _b, _h, _dj = _mods()
     st = QgsSettings()
     ref = st.value("seranta/ref_dir", "") or st.value("seranta/funnel_dir", "") or ""
-    ok, warn, bad = "#1e7d4f", "#a15c00", "#b3261e"
     rows = []
-
-    def row(label, color, text, hint=""):
-        rows.append("<tr><td style='padding:2px 10px 2px 0'><b>%s</b></td><td style='color:%s'>&#9679;</td>"
-                    "<td style='padding-left:4px'>%s%s</td></tr>" % (
-                        label, color, text, ("<br><span style='color:#5b6b6c'>%s</span>" % hint) if hint else ""))
     if ref and os.path.isdir(ref):
-        row("Folder referensi", ok, os.path.basename(ref) or ref, ref)
+        rows.append(("Folder referensi", OK, os.path.basename(ref) or ref, ""))
         fp, fd = _h.find_findim(ref)
         if fp:
             age = (_dt.date.today() - fd).days if fd else None
-            row("FINDIM", ok if age is not None and age <= 90 else warn,
-                "%s" % os.path.basename(fp),
-                ("tanggal di nama berkas %s (%d hari)%s" % (fd.strftime("%d-%m-%Y"), age,
-                 "; pastikan isinya FINDIM terbaru" if age > 90 else "")) if age is not None else "")
+            rows.append(("FINDIM", OK if age is not None and age <= 90 else WARN, os.path.basename(fp),
+                         ("%s (%d hari)%s" % (fd.strftime("%d-%m-%Y"), age, " - minta yang terbaru" if age > 90 else ""))
+                         if age is not None else ""))
         else:
-            row("FINDIM", bad, "tidak ada di folder referensi", "cek wilayah HPDB tidak bisa dilakukan")
+            rows.append(("FINDIM", BAD, "tidak ada", "wilayah HPDB tidak bisa dicek"))
+        kp = _b.find_kemendagri(ref)
+        rows.append(("Wilayah Kemendagri", OK if kp else WARN, os.path.basename(kp) if kp else "tidak ada",
+                     "cadangan bila kelurahan belum ada di FINDIM"))
         for kind, label in (("funnel", "Funnel"), ("designlite", "Design Lite")):
             n = len(_b.ref_files(ref, kind))
-            row(label, ok if n else warn, "%d berkas" % n if n else "tidak ditemukan")
+            rows.append((label, OK if n else WARN, "%d berkas" % n if n else "tidak ditemukan", ""))
     else:
-        row("Folder referensi", bad, "belum dipilih", "pilih folder berisi Funnel, Design Lite dan FINDIM")
+        rows.append(("Folder referensi", BAD, "belum dipilih", "berisi Funnel, Design Lite dan FINDIM"))
     tpl = st.value("seranta/hpdb_template", "") or ""
     if not (tpl and os.path.isfile(tpl)):
         tpl = _h.find_template(ref) if ref else None
-    row("Template HPDB", ok if tpl else warn, os.path.basename(tpl) if tpl else "belum dipilih",
-        "acuan header HP MANAGEMENT &amp; tulisan wilayah resmi" if tpl else
-        "pilih HPDB_xxxxIFT_.xlsx agar alat Perbaiki HPDB memakai daftar wilayah resmi template")
+    rows.append(("Template HPDB", OK if tpl else WARN, os.path.basename(tpl) if tpl else "belum dipilih",
+                 "" if tpl else "acuan judul kolom HP MANAGEMENT"))
     try:
         on = _dj.has_offline()
     except Exception as e:
         _log.note(e)
         on = False
-    row("Data jalan offline", ok if on else warn, "terpasang" if on else "belum ada",
-        "" if on else "cek jalan/rel memakai server OSM publik (lebih lambat)")
-    return "<table>%s</table>" % "".join(rows), ref, tpl
+    rows.append(("Data jalan offline", OK if on else WARN, "terpasang" if on else "belum ada",
+                 "" if on else "tanpa ini cek jalan memakai server OSM publik"))
+    return rows, ref, tpl
+
+
+def _label(text, name=None, wrap=False, rich=False):
+    lb = QLabel(text)
+    if name:
+        lb.setObjectName(name)
+    if wrap:
+        lb.setWordWrap(True)
+    if rich:
+        lb.setTextFormat(RICH)
+    return lb
 
 
 class Beranda(QDialog):
-    """actions: dict nama -> fungsi (survey, hpdb, nav, roads, about)."""
+    """actions: dict nama -> fungsi (survey, hpdb, nav, roads, about, verify opsional)."""
 
     def __init__(self, parent, version, integrity, actions):
         super().__init__(parent)
         self.actions = actions
-        self.setWindowTitle("Seranta - Beranda")
+        self.version = version
+        self.integrity = str(integrity)
+        self.setObjectName("seranta")
+        try:
+            self.setFont(_font())
+        except Exception as e:
+            _log.note(e)
+        self.setStyleSheet(QSS)
+        self.setWindowTitle("Seranta Home")
         self.setWindowIcon(QIcon(os.path.join(HERE, "icon.png")))
-        self.setMinimumWidth(640)
         lay = QVBoxLayout(self)
-        head = QHBoxLayout()
-        logo = QLabel()
-        logo.setPixmap(QIcon(os.path.join(HERE, "icon.png")).pixmap(48, 48))
-        head.addWidget(logo)
-        resmi = str(integrity).upper().startswith(("ASLI", "OFFICIAL"))
-        t = QLabel("<div style='font-size:16pt;font-weight:600'>Seranta</div>"
-                   "<div>FTTH Design Assistant v%s</div><div style='color:%s'>Keaslian: %s</div>"
-                   % (version, "#1e7d4f" if resmi else "#a15c00", str(integrity).split(" (")[0]))
-        t.setTextFormat(RICH)
-        t.setWordWrap(True)
-        t.setToolTip(str(integrity))
-        head.addWidget(t, 1)
-        lay.addLayout(head)
-        lay.addWidget(self._line())
-        # langkah kerja
-        cap = QLabel("<b>Langkah kerja QC survey</b> &nbsp;<span style='color:#5b6b6c'>(urut dari kiri; cukup pilih "
-                     "folder)</span>")
-        cap.setTextFormat(RICH)
-        lay.addWidget(cap)
+        lay.setContentsMargins(24, 22, 24, 18)
+        lay.setSpacing(14)
+        lay.addWidget(self._hero())
+
+        lay.addWidget(_label("PILIH KAJIAN", "bagian"))
         g = QGridLayout()
-        steps = [
-            ("hpdb", "icon.png", "1. Cek && Perbaiki HPDB",
-             "Detik per cluster, tanpa KMZ. Header & isian template HP MANAGEMENT, wilayah persis FINDIM, ID di OLT "
-             "CLUSTER. Membuat HPDB sesuai template (berkas asli tidak diubah)."),
-            ("survey", "icon.png", "2. Survey QC lengkap",
-             "Jarak HP-tiang, bentang, batas funnel/boundary, duplikat, BAKP, rel/tol, 1 PIC. Hasil: remarks, "
-             "laporan HTML/Word dan input auto-design."),
-            ("nav", "icon_nav.png", "3. Navigator temuan",
-             "Telusuri temuan per kategori dan zoom ke lokasinya di peta (setelah hasil QC dimuat)."),
-        ]
-        for i, (key, ic, title, desc) in enumerate(steps):
-            g.addWidget(self._card(key, ic, title, desc), 0, i)
+        g.setSpacing(14)
+        for i, (key, title, desc, hint) in enumerate(KAJIAN):
+            g.addWidget(self._kartu(i + 1, key, title, desc, hint), 0, i)
         lay.addLayout(g)
-        lay.addWidget(self._line())
-        # status data
-        cap2 = QLabel("<b>Status data</b>")
-        cap2.setTextFormat(RICH)
-        lay.addWidget(cap2)
-        self.status = QLabel()
-        self.status.setTextFormat(RICH)
-        self.status.setWordWrap(True)
-        lay.addWidget(self.status)
-        b = QHBoxLayout()
-        for text, fn in (("Pilih folder referensi...", self.pick_ref), ("Pilih template HPDB...", self.pick_tpl),
-                         ("Data jalan offline...", lambda: self._go("roads"))):
-            pb = QPushButton(text)
-            pb.clicked.connect(fn)
-            b.addWidget(pb)
-        b.addStretch(1)
-        lay.addLayout(b)
-        lay.addWidget(self._line())
-        # bantuan
+
+        bawah = QHBoxLayout()
+        bawah.setSpacing(14)
+        bawah.addWidget(self._panel_data(), 3)
+        bawah.addWidget(self._panel_about(), 2)
+        lay.addLayout(bawah)
+
         foot = QHBoxLayout()
-        for text, fn in (("Dasar aturan && alasan reject", self.rules), ("Tentang && verifikasi rilis",
-                                                                       lambda: self._go("about"))):
-            pb = QPushButton(text)
-            pb.clicked.connect(fn)
-            foot.addWidget(pb)
-        foot.addStretch(1)
+        foot.addWidget(_label("Tip: di jendela Cek HPDB / Survey QC ada tombol <b>&larr; Seranta Home</b> untuk "
+                              "kembali ke sini dan lanjut ke kajian berikutnya.", "tip", wrap=True, rich=True), 1)
         close = QPushButton("Tutup")
+        close.setObjectName("tutup")
+        close.setCursor(POINTER)
         close.clicked.connect(self.accept)
         foot.addWidget(close)
         lay.addLayout(foot)
-        tip = QLabel("<span style='color:#5b6b6c'>Tip: pilih folder induk untuk memeriksa banyak cluster sekaligus. "
-                     "Laporan & remarks berbahasa Indonesia; batas 50 m HP-tiang dan 60 m bentang mengikuti handbook."
-                     "</span>")
-        tip.setTextFormat(RICH)
-        tip.setWordWrap(True)
-        lay.addWidget(tip)
         self.refresh()
-        self.resize(860, self.sizeHint().height())
+        self.resize(1000, self.sizeHint().height())
 
-    @staticmethod
-    def _line():
+    # ------------------------------------------------------------------ bagian
+    def _hero(self):
         f = QFrame()
-        f.setFrameShape(HLINE)
+        f.setObjectName("hero")
+        h = QHBoxLayout(f)
+        h.setContentsMargins(22, 18, 22, 18)
+        h.setSpacing(16)
+        logo = QLabel()
+        logo.setPixmap(QIcon(os.path.join(HERE, "icon.png")).pixmap(56, 56))
+        h.addWidget(logo)
+        tx = QVBoxLayout()
+        tx.setSpacing(2)
+        tx.addWidget(_label("Seranta", "judul"))
+        tx.addWidget(_label("Asisten QC survey &amp; input desain FTTH &mdash; pilih kajian, pilih data, selesai.",
+                            "tagline", rich=True))
+        h.addLayout(tx, 1)
+        pills = QVBoxLayout()
+        pills.setSpacing(6)
+        resmi = self.integrity.upper().startswith(("ASLI", "OFFICIAL"))
+        v = _label("Versi %s" % self.version, "pil")
+        v.setAlignment(CENTER)
+        r = _label("Rilis resmi" if resmi else "Bukan rilis resmi", "pil")
+        r.setAlignment(CENTER)
+        r.setToolTip(self.integrity)
+        pills.addWidget(v)
+        pills.addWidget(r)
+        h.addLayout(pills)
         return f
 
-    def _card(self, key, icon, title, desc):
-        w = QToolButton()
-        w.setIcon(QIcon(os.path.join(HERE, icon)))
-        w.setIconSize(QSize(28, 28))
-        w.setToolButtonStyle(TB_TEXT_BESIDE)
-        w.setText(title)
-        w.setToolTip(desc)
-        w.setMinimumHeight(44)
-        w.clicked.connect(lambda checked=False, k=key: self._go(k))
+    def _kartu(self, no, key, title, desc, hint):
+        f = QFrame()
+        f.setObjectName("kartu")
+        f.setSizePolicy(EXPAND, PREF)
+        f.setMinimumWidth(270)
+        v = QVBoxLayout(f)
+        v.setContentsMargins(18, 16, 18, 16)
+        v.setSpacing(9)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        n = _label(str(no), "nomor")
+        n.setFixedSize(QSize(32, 32))
+        n.setAlignment(CENTER)
+        top.addWidget(n)
+        tv = QVBoxLayout()
+        tv.setSpacing(0)
+        tv.addWidget(_label("LANGKAH %d" % no, "langkah"))
+        tv.addWidget(_label(title, "kjudul"))
+        top.addLayout(tv, 1)
+        v.addLayout(top)
+        d = _label(desc, "kdesk", wrap=True)
+        d.setMinimumHeight(86)      # QLabel wordWrap di grid sering kurang tinggi -> teks terpotong
+        d.setAlignment(TOP)
+        v.addWidget(d, 1)
+        hl = _label(hint, "hint", wrap=True)
+        v.addWidget(hl)
+        pb = QPushButton("Mulai %s  →" % title)
+        pb.setObjectName("mulai")
+        pb.setCursor(POINTER)
+        pb.clicked.connect(lambda checked=False, k=key: self._go(k))
+        v.addWidget(pb)
+        return f
+
+    def _panel_data(self):
         box = QFrame()
-        v = QVBoxLayout(box)
-        v.setContentsMargins(0, 0, 0, 0)
-        w.setMinimumWidth(190)
-        v.addWidget(w)
-        d = QLabel("<span style='color:#3d4b4c'>%s</span>" % desc)
-        d.setTextFormat(RICH)
-        d.setWordWrap(True)
-        v.addWidget(d)
-        v.addStretch(1)
+        box.setObjectName("panel")
+        bv = QVBoxLayout(box)
+        bv.setContentsMargins(18, 14, 18, 14)
+        bv.setSpacing(8)
+        bv.addWidget(_label("Data rujukan", "ptitle"))
+        self.status = _label("", wrap=True, rich=True)
+        self.status.setAlignment(TOP)
+        bv.addWidget(self.status, 1)
+        b = QHBoxLayout()
+        b.setSpacing(8)
+        for text, fn in (("Ubah folder referensi", self.pick_ref), ("Pilih template HPDB", self.pick_tpl),
+                         ("Data jalan offline", lambda: self._go("roads"))):
+            b.addWidget(self._kecil(text, fn))
+        b.addStretch(1)
+        bv.addLayout(b)
         return box
 
+    def _panel_about(self):
+        try:
+            author = _mods()[0].__author__
+        except Exception as e:
+            _log.note(e)
+            author = "Joseph Edward Timothy Siahaan"
+        box = QFrame()
+        box.setObjectName("panel")
+        bv = QVBoxLayout(box)
+        bv.setContentsMargins(18, 14, 18, 14)
+        bv.setSpacing(8)
+        bv.addWidget(_label("Tentang Seranta", "ptitle"))
+        resmi = self.integrity.upper().startswith(("ASLI", "OFFICIAL"))
+        rows = (("Produk", "Seranta&trade; &ndash; FTTH Design Assistant"),
+                ("Versi", self.version),
+                ("Pembuat", author),
+                ("Keaslian", "<span style='color:%s'>%s</span>" % (OK if resmi else WARN,
+                                                                   _keaslian_pendek(self.integrity))),
+                ("Kunci resmi", "<span style='font-family:Consolas,monospace'>%s</span>" % KEY_FP),
+                ("Lisensi", "GNU GPL v3 atau lebih baru"))
+        html = "<table cellspacing='0'>%s</table>" % "".join(
+            "<tr><td style='padding:2px 12px 2px 0;color:%s'>%s</td><td style='padding:2px 0'>%s</td></tr>"
+            % (MUTED, k, val) for k, val in rows)
+        info = _label(html, "about", wrap=True, rich=True)
+        info.setAlignment(TOP)
+        info.setToolTip(self.integrity)
+        info.setMinimumHeight(25 * len(rows) + 22)     # cadangan bila satu baris terlipat
+        bv.addWidget(info)
+        bv.addWidget(_label("Salinan & modifikasi wajib mencantumkan nama pembuat; versi ubahan harus diberi nama "
+                            "lain. Laporan ditulis dalam Bahasa Indonesia.", "kecilteks", wrap=True))
+        bv.addStretch(1)
+        b = QHBoxLayout()
+        b.setSpacing(8)
+        if self.actions.get("verify"):
+            b.addWidget(self._kecil("Verifikasi online", lambda: self._go("verify")))
+        b.addWidget(self._kecil("Dasar aturan && alasan reject", self.rules))
+        if self.actions.get("about"):
+            b.addWidget(self._kecil("Detail", lambda: self._go("about")))
+        b.addStretch(1)
+        bv.addLayout(b)
+        return box
+
+    def _kecil(self, text, fn):
+        pb = QPushButton(text)
+        pb.setObjectName("kecil")
+        pb.setCursor(POINTER)
+        pb.clicked.connect(fn)
+        return pb
+
+    # ------------------------------------------------------------------ aksi
     def refresh(self):
         try:
-            html, _ref, _tpl = _ref_status()
+            rows, _ref, _tpl = _ref_status()
+            html = "".join(
+                "<tr><td style='color:%s;padding:3px 8px 3px 0'>&#9679;</td>"
+                "<td style='padding:3px 14px 3px 0;color:%s'>%s</td><td style='padding:3px 0'>%s%s</td></tr>" % (
+                    col, MUTED, lab, txt,
+                    (" &nbsp;<span style='color:%s;font-size:8.5pt'>%s</span>" % (MUTED, hint)) if hint else "")
+                for lab, col, txt, hint in rows)
+            html = "<table cellspacing='0'>%s</table>" % html
         except Exception as e:
             _log.note(e)
             html = "status tidak terbaca: %s" % e
         self.status.setText(html)
-        self.status.setMinimumHeight(self.status.sizeHint().height() + 8)   # tabel HTML + wordWrap: tinggi kurang
+        # tabel HTML + wordWrap: sizeHint QLabel kurang tinggi -> tinggi dihitung dari jumlah baris
+        self.status.setMinimumHeight(26 * html.count("<tr>") + 4)
 
     def _go(self, key):
         fn = self.actions.get(key)
         if key in ("survey", "hpdb", "nav"):
             self.accept()
+            if fn:
+                # 3.15.22: dijalankan setelah exec() Home selesai, agar 'Seranta Home' dari jendela kajian tidak
+                # menumpuk dialog bersarang
+                QTimer.singleShot(0, fn)
+            return
         if fn:
             fn()
-        if key not in ("survey", "hpdb", "nav"):
-            self.refresh()
+        self.refresh()
 
     def pick_ref(self):
         st = QgsSettings()

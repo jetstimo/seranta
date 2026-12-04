@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.19"
+__version__ = "3.15.23"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -180,6 +180,9 @@ def _strip(tag):
 def kml_root(path):
     """Kembalikan elemen root KML dari file .kml atau .kmz."""
     if path.lower().endswith(".kmz"):
+        if not zipfile.is_zipfile(path):
+            raise QgsProcessingException("KMZ rusak / bukan KMZ yang sah (tidak bisa dibuka): %s - ekspor ulang KMZ dari "
+                                         "aplikasi survei atau Google Earth" % path)
         with zipfile.ZipFile(path) as z:
             names = [n for n in z.namelist() if n.lower().endswith(".kml")]
             if not names:
@@ -2292,14 +2295,19 @@ QC_LABELS = [
      "template HP MANAGEMENT: C IFORTE SOLUSI INFOTEK, T JALAN/GANG/LORONG, X, AC-AI terisi, AJ HOME/NON-HOME"),
     (r"^HPDB_KODE_POS_BEDA_FINDIM", 3, "Kode pos HPDB beda dengan FINDIM", "S3_KODE_POS_FINDIM",
      "template HP MANAGEMENT: kolom AC-AG sama dengan FINDIM"),
-    (r"^HPDB_WILAYAH_TULISAN_BEDA_FINDIM", 3, "Tulisan wilayah HPDB tidak identik dengan FINDIM", "S3_WILAYAH_TULISAN",
-     "keputusan pengguna 3 Des 2026: kolom AC-AF identik dengan kolom final FINDIM (KOTA/KAB ikut dibedakan)"),
+    (r"^HPDB_WILAYAH_BEDA_FINDIM", 3, "Tulisan wilayah HPDB tidak identik dengan FINDIM", "S3_WILAYAH_TULISAN",
+     "arahan pengguna 4 Des 2026: HPDB tiap cluster identik FINDIM (kolom AC-AF, KOTA/KAB ikut dibedakan); beda = REJECT "
+     "dengan penjelasan per kolom; kelurahan tidak ada di FINDIM -> data resmi Kemendagri sebagai cadangan"),
     (r"^INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", 3, "FINDIM kolom final kosong: tulisan wilayah belum bisa dipastikan",
      "I3_FINDIM_FINAL_KOSONG", "kolom final FINDIM; daftar wilayah template sebagai catatan"),
+    (r"^HPDB_ISI_DI_LUAR_TABEL", 3, "Isian / catatan di luar tabel HPDB (kolom tanpa judul)", "S3_ISI_LUAR_TABEL",
+     "arahan pengguna 4 Des 2026: HPDB hanya berisi tabel template; catatan kerja di samping tabel = REJECT"),
     (r"^WARN_HPDB_KOLOM_TAMBAHAN", 3, "Kolom HPDB tambahan di luar template HP MANAGEMENT", "W3_KOLOM_TAMBAHAN",
      "template HP MANAGEMENT berakhir di kolom AP DWELLING_TYPE"),
     (r"^KMZ_FOLDER_POLE_TIDAK_SESUAI", None, "Subfolder POLE KMZ bukan NP 6M / NP 7M / NP 9M / EP", "T_FOLDER_POLE",
      "standar folder KMZ: POLE > NP 6M / NP 7M / NP 9M / EP (nama persis)"),
+    (r"^HPDB_KOORDINAT_TERGESER", 4, "Koordinat HPDB tergeser: baris memakai koordinat titik KMZ rumah lain",
+     "S4_KOORDINAT_TERGESER", "konsistensi HPDB-KMZ: koordinat tiap HP = titik KMZ berlabel sama (JAYAMEKAR RW 02, 4 Des 2026)"),
     (r"^HP_DUPLIKAT_KOORDINAT", 4, "HP duplikat: koordinat sama", "S4_DUPLIKAT_KOORDINAT", "satu rumah satu homepass"),
     (r"^HP_DUPLIKAT_ID", 4, "HP duplikat: ID operator sama", "S4_DUPLIKAT_ID", "satu rumah satu homepass"),
     (r"^HP_HPDB_TIDAK_ADA_DI_KMZ", 4, "HP di HPDB tidak ada di KMZ", "S4_HPDB_TANPA_KMZ", "konsistensi HPDB-KMZ"),
@@ -2965,6 +2973,144 @@ def city_kind(s):
     if re.match(r"^(KAB|KABUPATEN)\b", s):
         return "KAB"
     return ""
+
+
+_FIN_LEARN = {}
+
+
+def _fin_learn(att):
+    """Tulisan final kota/kecamatan/provinsi yang sudah dipakai operator di baris FINDIM lain (kolom *_final_* terisi),
+    per nama ternormalisasi - acuan format ('KOTA BITUNG', 'KAB. ACEH BARAT') untuk baris yang kolom final-nya kosong."""
+    k = id(att)
+    if k in _FIN_LEARN:
+        return _FIN_LEARN[k]
+    import collections
+    city, kec, prov = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), \
+        collections.defaultdict(collections.Counter)
+    for f in att.get("findim") or []:
+        fin = f.get("fin") or []
+        if len(fin) == 4:
+            if fin[2]:
+                city[(adm_norm(fin[2]), city_kind(fin[2]))][fin[2]] += 1
+            if fin[1] and fin[2]:
+                kec[(adm_norm(fin[2]), city_kind(fin[2]), adm_norm(fin[1]))][fin[1]] += 1
+            if fin[3]:
+                prov[adm_norm(fin[3])][fin[3]] += 1
+    r = {"city": {a: b.most_common(1)[0][0] for a, b in city.items()},
+         "kec": {a: b.most_common(1)[0][0] for a, b in kec.items()},
+         "prov": {a: b.most_common(1)[0][0] for a, b in prov.items()}}
+    _FIN_LEARN.clear()
+    _FIN_LEARN[k] = r
+    return r
+
+
+def _up(s):
+    return re.sub(r"\s+", " ", str(s or "").strip().upper())
+
+
+def jelaskan_beda_tulisan(a, b):
+    """Penjelasan singkat, mudah dimengerti, mengapa tulisan HPDB a tidak identik dengan FINDIM b."""
+    a, b = str(a or ""), str(b or "")
+    if not a:
+        return "kosong"
+    if a.upper() == b.upper():
+        return "beda huruf besar/kecil (tulis huruf besar semua)"
+    if re.match(r"^\d+$", a.strip()) and re.match(r"^\d+$", b.strip()):
+        return "angka berbeda"
+    A, B = re.sub(r"\s+", " ", a.strip().upper()), b.upper()
+    for pre, nama in (("KOTA ", "KOTA"), ("KAB. ", "KAB.")):
+        if B.startswith(pre) and not A.startswith(pre.strip(". ")):
+            if A == B[len(pre):]:
+                return "awalan '%s' tidak ditulis" % nama
+    if A.startswith("KAB ") and B.startswith("KAB. ") and A[4:] == B[5:]:
+        return "titik setelah KAB tidak ditulis (KAB. )"
+    if A.startswith("KABUPATEN ") and B.startswith("KAB. ") and A[10:] == B[5:]:
+        return "KABUPATEN harus disingkat KAB."
+    al, bl = re.sub(r"[^A-Z0-9]", "", A), re.sub(r"[^A-Z0-9]", "", B)
+    if al == bl:
+        ket = []
+        if B.count("-") > A.count("-"):
+            ket.append("tanda hubung '-' tidak ditulis")
+        elif A.count("-") > B.count("-"):
+            ket.append("ada tanda hubung '-' yang tidak ada di FINDIM")
+        if B.count(".") != A.count("."):
+            ket.append("tanda titik '.' berbeda")
+        if B.count(" ") < A.count(" ") and "-" not in A + B:
+            ket.append("ada spasi berlebih (FINDIM ditulis sambung)")
+        elif B.count(" ") > A.count(" ") and "-" not in A + B:
+            ket.append("kurang spasi (FINDIM ditulis terpisah)")
+        return ", ".join(ket) or "tanda baca/spasi berbeda"
+    return "ejaan berbeda"
+
+
+def findim_tulisan(att, best):
+    """3.15.20 (arahan pengguna 4 Des 2026, kasus MANEMBO NEMBO ATAS vs FINDIM 'Manembo-nembo Atas'): tulisan wilayah
+    yang WAJIB identik di HPDB (kolom AC-AF). Kolom final FINDIM bila terisi; bila kosong, diturunkan dari kolom
+    deskriptif FINDIM baris yang sama: awalan Kelurahan/Desa/Kecamatan dibuang, huruf besar, tanda hubung & ejaan TETAP;
+    kota 'Kota X' -> 'KOTA X', 'Kabupaten X' -> 'KAB. X' (format diambil dari baris FINDIM lain yang final-nya terisi
+    bila ada). Hasil: ([kel, kec, city, prov], turunan?)"""
+    fin = list((best or {}).get("fin") or ["", "", "", ""])
+    if len(fin) != 4:
+        fin = ["", "", "", ""]
+    if all(fin) or not best:
+        return fin, False
+    lr = _fin_learn(att)
+    kel = re.sub(r"^(KELURAHAN|KEL\.?|DESA|DS\.?)\s+", "", _up(best.get("kel")))
+    kec = re.sub(r"^(KECAMATAN|KEC\.?)\s+", "", _up(best.get("kec")))
+    c0 = _up(best.get("city"))
+    kind = city_kind(c0)
+    cn = adm_norm(c0)
+    city = lr["city"].get((cn, kind)) or (
+        re.sub(r"^(KOTAMADYA|KOTA)\s+", "KOTA ", c0) if kind == "KOTA" else
+        re.sub(r"^(KABUPATEN|KAB\.?)\s+", "KAB. ", c0) if kind == "KAB" else c0)
+    kec = lr["kec"].get((cn, kind, adm_norm(kec))) or kec
+    prov = lr["prov"].get(adm_norm(best.get("prov"))) or _up(best.get("prov"))
+    out = [fin[0] or kel, fin[1] or kec, fin[2] or city, fin[3] or prov]
+    return out, True
+
+
+_KMD_CACHE = {}
+
+
+def find_kemendagri(ref_dir):
+    """Berkas data wilayah resmi Kemendagri di folder referensi (WILAYAH_KEMENDAGRI_*.sql/.csv, format kode,nama
+    seperti Kepmendagri No 300.2.2-2138 Tahun 2025). None bila tidak ada."""
+    if not ref_dir or not os.path.isdir(ref_dir):
+        return None
+    c = sorted(f for f in os.listdir(ref_dir) if re.search(r"kemendagri.*\.(sql|csv)$|^wilayah\.sql$", f, re.I))
+    return os.path.join(ref_dir, c[-1]) if c else None
+
+
+def load_kemendagri(path, att=None):
+    """3.15.21 (arahan pengguna 4 Des 2026): rujukan resmi cadangan bila kelurahan tidak ada di FINDIM. Hasil berbentuk
+    sama dengan att['findim'] (dipakai check_admin), tulisan resmi 'fin' = format HPDB/FINDIM ('MANEMBO-NEMBO ATAS',
+    'MATUARI', 'KOTA BITUNG', 'SULAWESI UTARA')."""
+    key = (path, os.path.getmtime(path))
+    if key in _KMD_CACHE:
+        return _KMD_CACHE[key]
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        txt = fh.read()
+    nm = {}
+    for k, v in re.findall(r"['\"]?(\d{2}(?:\.\d{2}(?:\.\d{2}(?:\.\d{4})?)?)?)['\"]?\s*,\s*['\"]([^'\"\n]+)['\"]", txt):
+        nm[k] = v.replace("''", "'").strip()
+    rows = []
+    for k, v in nm.items():
+        if k.count(".") != 3:
+            continue
+        p, kb, kc = k[:2], k[:5], k[:8]
+        if p not in nm or kb not in nm or kc not in nm:
+            continue
+        r = {"id": "Kemendagri %s" % k, "kel": v, "kec": nm[kc], "city": nm[kb], "prov": nm[p],
+             "pos": "", "reg": "", "fid": "", "inkons": "", "fin": ["", "", "", ""],
+             "jenis": "Kelurahan" if k[9] == "1" else "Desa", "sumber": "Kemendagri"}
+        r["kv"], r["cv"], r["tv"] = {adm_norm(v)}, {adm_norm(nm[kc])}, {adm_norm(nm[kb])}
+        r["n_kel"], r["n_kec"], r["n_city"], r["n_prov"] = adm_norm(v), adm_norm(nm[kc]), adm_norm(nm[kb]), adm_norm(nm[p])
+        r["fin"] = findim_tulisan(att or {"findim": []}, r)[0]
+        rows.append(r)
+    out = {"findim": rows, "olt": {}, "sheets": [os.path.basename(path)]}
+    _KMD_CACHE.clear()
+    _KMD_CACHE[key] = out
+    return out
 
 
 def check_admin(att, kel, kec, city, prov):
@@ -4842,9 +4988,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
 
         data, skipped = [], 0
         meta = []          # per HP: (nomor baris spreadsheet, ID asli sebelum diisi ulang)
+        korsaja_ = []      # 3.15.23: baris yang hanya berisi koordinat (sisa tempelan kolom lat/long di bawah tabel)
         for j, r in enumerate(rows[h + 1:], start=h + 2):
             r = (r + [""] * len(headers))[:len(headers)]
             if not any(r):
+                continue
+            # 3.15.23 (JAYAMEKAR RW 02, 4 Des 2026): kolom koordinat ditempel ganda dan berlanjut ke baris 145-282 tanpa
+            # data HP lain. Baris seperti itu bukan HP (dulu terhitung: 'HPDB 277 baris valid') -> dilaporkan di luar tabel.
+            if not kmz_only and ilat is not None and ilon is not None and not any(
+                    str(c_ or "").strip() not in ("", "-") for k_, c_ in enumerate(r) if k_ not in (ilat, ilon)):
+                if str(r[ilat] or "").strip() or str(r[ilon] or "").strip():
+                    korsaja_.append((j, str(r[ilat] or "").strip(), str(r[ilon] or "").strip()))
                 continue
             lat, lon = self._num(r[ilat]), self._num(r[ilon])
             if lat is None or lon is None:
@@ -4886,6 +5040,39 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             f.setGeometry(QgsGeometry.fromPointXY(p))
             feats.append(f)
         hp.dataProvider().addFeatures(feats)
+        # ---- 3.15.23 (arahan pengguna 4 Des 2026, HPDB DUSUN DARUSSALAM): catatan kerja di kolom tanpa judul di samping
+        # tabel HPDB ('ok' / 'Nooook', label rumah) = REJECT. Selalu aktif (tidak bergantung TEMPLATE_STD). ----
+        if not kmz_only:
+            try:
+                luar_ = _tpl.isi_tanpa_judul(rows[h], rows[h + 1:], h + 2)
+            except Exception as e:
+                _log.note(e)
+                luar_ = []
+            if luar_ or korsaja_:
+                lpt_ = QgsPointXY(sum(p_.x() for _r, p_ in data) / len(data), sum(p_.y() for _r, p_ in data) / len(data))
+                bag_ = []
+                nsel_ = sum(len(c_) for _l, c_ in luar_)
+                if luar_:
+                    bag_.append("%d sel berisi di kolom tanpa judul %s: %s%s" % (
+                        nsel_, ", ".join(l_ for l_, _c in luar_), "; ".join(
+                            "kolom %s %d sel (baris %s; isi %s)" % (
+                                l_, len(c_), _tambah.rows_compact([b_[0] for b_ in c_], 4),
+                                ", ".join("'%s'" % s_ for s_ in list(dict.fromkeys(b_[1][:30] for b_ in c_))[:3]))
+                            for l_, c_ in luar_[:4]), " dst" if len(luar_) > 4 else ""))
+                if korsaja_:
+                    bag_.append("%d baris hanya berisi koordinat tanpa data HP (baris %s, mis. %s): sisa tempelan kolom "
+                                "%s/%s, tidak dihitung sebagai HP" % (
+                                    len(korsaja_), _tambah.rows_compact([k_[0] for k_ in korsaja_], 4),
+                                    "; ".join("%s, %s" % (a_, b_) for _j, a_, b_ in korsaja_[:2]),
+                                    headers[ilat], headers[ilon]))
+                rep.append("")
+                rep.append("  ! Isian di luar tabel HPDB: %s" % " | ".join(bag_))
+                qc.append((lpt_, "HPDB_ISI_DI_LUAR_TABEL",
+                           "%d sel berisi di luar tabel HPDB (kolom tanpa judul %s): %s. Hapus catatan/coretan kerja; "
+                           "HPDB hanya boleh berisi tabel template" % (
+                               nsel_ + 2 * len(korsaja_), ", ".join(l_ for l_, _c in luar_) or
+                               "-; baris koordinat saja di bawah tabel", " | ".join(bag_)),
+                           None, nsel_ + 2 * len(korsaja_), 0))
         # ---- 3.15.18: template HPDB HP MANAGEMENT & folder POLE KMZ (arahan pengguna 2 Des 2026, keputusan reject) ----
         tpl_on_ = bool(o.get("template_std", True))
         if tpl_on_:
@@ -6183,6 +6370,43 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 v = re.sub(r"\s+", "", str(v or "")).upper().lstrip("?-").lstrip("0")
                 return v
 
+            # 3.15.23 (JAYAMEKAR RW 02, 4 Des 2026): kolom koordinat HPDB tergeser / ditempel ganda - baris 7 'HOUSE'
+            # memakai koordinat titik KMZ 'COUNTER', padahal titik KMZ 'HOUSE' ada di tempat lain. Dulu hanya terbaca
+            # sebagai 'HP duplikat koordinat sama' sehingga di Google Earth (KMZ) tampak tidak ada duplikat.
+            # Syarat ketat: titik KMZ berlabel sama jauh (> hp_shift_max) DAN koordinat HPDB tepat di titik KMZ berlabel lain.
+            geser_ = []
+            if hn_i is not None:
+                kall_ = {}
+                for j, (g, nm) in enumerate(kmz_hp[:kmz_ev0]):
+                    if j not in kmz_dupf and _norm_no(nm):
+                        kall_.setdefault(_norm_no(nm), []).append(j)
+                for i, (r, p) in enumerate(data):
+                    key = _norm_no(r[hn_i]) if hn_i < len(r) else ""
+                    if not key or key not in kall_:
+                        continue
+                    dl_, jl_ = min((da.measureLine(p, kmz_hp[j][0]), j) for j in kall_[key])
+                    if dl_ <= shift_max:
+                        continue
+                    jn_ = kidx.nearestNeighbor(p, 1)[0]
+                    if da.measureLine(p, kmz_hp[jn_][0]) <= hp_tol and _norm_no(kmz_hp[jn_][1]) not in ("", key):
+                        geser_.append((i, jn_, jl_, dl_))
+            if geser_:
+                ex_ = "; ".join("%s '%s' memakai koordinat titik KMZ '%s' (titik KMZ '%s' sendiri di %.6f, %.6f, %.0f m)" % (
+                    _hpname(i), str(data[i][0][hn_i]).strip(), kmz_hp[jn_][1], kmz_hp[jl_][1], kmz_hp[jl_][0].y(),
+                    kmz_hp[jl_][0].x(), dl_) for i, jn_, jl_, dl_ in geser_[:3])
+                ganda_ = sum(1 for i in range(1, len(data)) if data[i][1] == data[i - 1][1])
+                pola_ = []
+                if ganda_ >= 3:
+                    pola_.append("%d pasang baris berurutan berkoordinat sama (kolom koordinat ditempel ganda)" % ganda_)
+                if korsaja_:
+                    pola_.append("kolom koordinat berlanjut di bawah tabel sampai baris %d" % korsaja_[-1][0])
+                txt_g_ = ("%d baris HPDB memakai koordinat titik KMZ rumah lain - kolom %s/%s tergeser%s: %s%s. Isi ulang "
+                          "koordinat HPDB dari KMZ, satu koordinat per HP sesuai label" % (
+                              len(geser_), headers[ilat], headers[ilon],
+                              (" (" + "; ".join(pola_) + ")") if pola_ else "", ex_, " dst" if len(geser_) > 3 else ""))
+                rep.append("  ! Koordinat HPDB tergeser: " + txt_g_)
+                qc.append((data[geser_[0][0]][1], "HPDB_KOORDINAT_TERGESER", txt_g_,
+                           [data[geser_[0][0]][1], kmz_hp[geser_[0][2]][0]], len(geser_), 0))
             kname = {}
             for j, (g, nm) in enumerate(kmz_hp):
                 if j not in pair_k and j < kmz_ev0 and j not in kmz_dupf and _norm_no(nm):
@@ -6308,6 +6532,21 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 i = hidx.nearestNeighbor(g, 1)[0]
                 d = da.measureLine(g, data[i][1])
                 qc.append((g, "HP_KMZ_TIDAK_ADA_DI_HPDB", "%s: HP HPDB terdekat %.1f m" % (nm or "HP KMZ", d)))
+            if geser_:
+                # 3.15.23: satu akar masalah = satu temuan. Duplikat koordinat HPDB dan HP tanpa pasangan HPDB-KMZ adalah
+                # akibat langsung kolom koordinat yang tergeser; dicatat di HPDB_KOORDINAT_TERGESER, tidak terpisah.
+                aki_ = {id(q_) for q_ in qc if q_[1] in ("HP_KMZ_TIDAK_ADA_DI_HPDB", "HP_HPDB_TIDAK_ADA_DI_KMZ") or (
+                    q_[1] == "HP_DUPLIKAT_KOORDINAT" and not str(q_[2]).startswith("KMZ:"))}
+                if aki_:
+                    cnt_ = Counter(q_[1] for q_ in qc if id(q_) in aki_)
+                    qc[:] = [q_ for q_ in qc if id(q_) not in aki_]
+                    for q_, it_ in enumerate(qc):
+                        if it_[1] == "HPDB_KOORDINAT_TERGESER":
+                            qc[q_] = (it_[0], it_[1], it_[2] + " | akibatnya (tidak dilaporkan terpisah): %d temuan HP "
+                                      "duplikat koordinat di HPDB, %d titik KMZ tanpa pasangan HPDB, %d baris HPDB tanpa "
+                                      "pasangan KMZ" % (cnt_["HP_DUPLIKAT_KOORDINAT"], cnt_["HP_KMZ_TIDAK_ADA_DI_HPDB"],
+                                                        cnt_["HP_HPDB_TIDAK_ADA_DI_KMZ"])) + tuple(it_[3:])
+                            break
             kmz_dup = kmz_ev0 - len({(round(g.x(), 6), round(g.y(), 6)) for g, _n in kmz_hp[:kmz_ev0]})
             rep.append("  Jumlah HP          : HPDB %d, KMZ %d (selisih %+d)%s" % (
                 len(data), n_kmz, n_kmz - len(data),
@@ -6557,6 +6796,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             bad_admin = 0
             ok_admin = 0
             unv_admin = 0     # 3.15.8: baris yang pembanding FINDIM-nya tidak konsisten (belum terverifikasi)
+            tulis_beda_, tulis_txt_ = 0, []   # 3.15.20: wilayah sama, tulisan tidak identik FINDIM (3.15.21: reject)
+            kmd_ = None
+            kp_ = find_kemendagri(funnel_dir)   # dimuat hanya bila ada kelurahan yang tidak ada di FINDIM
+            if kp_:
+                rep.append("  Rujukan cadangan  : %s (data resmi Kemendagri; dipakai hanya bila kelurahan tidak ada "
+                           "di FINDIM)" % os.path.basename(kp_))
             hp_diffs = []     # ringkasan isian HP yang beda: "kota (tertulis X, FINDIM Y)"
             other_bad = []    # (nama sheet, jumlah baris, beda kolom apa)
             for (kel, kec, city, prov), n in sorted(combos([r for r, _ in data], ixk).items(), key=lambda kv: -kv[1]):
@@ -6571,11 +6816,39 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     if g_f_:
                         geser_ = (g_f_, g_ev_)
                         stt, best, diff, sug = "KOLOM_BERGESER", g_f_, ["kelurahan"], []
-                rep.append("  HP  %3d baris: %s / %s / %s / %s -> %s" % (n, kel or "-", kec or "-", city or "-", prov or "-", stt))
+                kmd_hit_ = None
+                if stt == "KELURAHAN_TIDAK_ADA" and kp_ and kmd_ is None:
+                    try:
+                        kmd_ = load_kemendagri(kp_, att)
+                    except Exception as e_k:
+                        _log.note(e_k)
+                        kmd_ = {}
+                if stt == "KELURAHAN_TIDAK_ADA" and kmd_:
+                    # 3.15.21: kelurahan tidak ada di FINDIM -> rujukan resmi cadangan Kemendagri (patokan tetap FINDIM)
+                    s2_, b2_, d2_, g2_ = check_admin(kmd_, kel, kec, city, prov)
+                    if b2_ is not None:
+                        stt, best, diff, sug, kmd_hit_ = s2_, b2_, d2_, g2_, b2_
+                    elif g2_ and not sug:
+                        sug = ["%s [Kemendagri]" % x for x in g2_]
+                rep.append("  HP  %3d baris: %s / %s / %s / %s -> %s%s" % (
+                    n, kel or "-", kec or "-", city or "-", prov or "-", stt,
+                    " (kelurahan tidak ada di FINDIM; dibandingkan dengan data resmi Kemendagri)" if kmd_hit_ else ""))
+                if kmd_hit_ is not None:
+                    pts_k_ = [p for r, p in data if tuple((r[i].strip() if i is not None and i < len(r) else "")
+                                                          for i in ixk) == (kel, kec, city, prov)]
+                    qc.append((QgsPointXY(sum(q.x() for q in pts_k_) / len(pts_k_), sum(q.y() for q in pts_k_) / len(pts_k_)),
+                               "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM",
+                               "%d HP: %s %s belum ada di FINDIM; terdaftar di data resmi Kemendagri (%s: %s %s, Kec. %s, "
+                               "%s). Minta FINDIM terbaru; sementara dinilai terhadap Kemendagri" % (
+                                   n, kmd_hit_["jenis"].lower(), kel, kmd_hit_["id"], kmd_hit_["jenis"], kmd_hit_["kel"],
+                                   kmd_hit_["kec"], kmd_hit_["city"])))
                 if geser_:
                     rep.append("      ! kolom wilayah HPDB bergeser satu tingkat: seharusnya Kel. %s, Kec. %s, %s (%s)" % (
                         geser_[0]["kel"], geser_[0]["kec"], geser_[0]["city"], "; ".join(geser_[1])))
-                if best:
+                if best and best.get("sumber") == "Kemendagri":
+                    rep.append("      KEMENDAGRI: %s %s %s, Kec. %s, %s, %s" % (
+                        best["id"], best["jenis"], best["kel"], best["kec"], best["city"], best["prov"]))
+                elif best:
                     findim_ids.add(best["id"])
                     rep.append("      FINDIM: %s %s, Kec. %s, %s, %s (kode pos %s, region %s)" % (
                         best["id"], best["kel"], best["kec"], best["city"], best["prov"], best["pos"] or "-", best["reg"] or "-"))
@@ -6636,27 +6909,49 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                len(pb_), _tambah.rows_compact([a_ for a_, _b, _q in pb_], 8),
                                                ", ".join(sorted({b_ for _a, b_, _q in pb_})), best["kel"], best["pos"]),
                                            None, len(pb_), 0))
-                if tpl_on_ and best and stt == "OK":
+                if best and stt == "OK":
+                    # 3.15.20 (arahan pengguna 4 Des 2026: "cek HPDB dan FINDIM jadi satu, sekali jalan"): cek tulisan
+                    # ini bagian dari standar 3 Wilayah HPDB vs FINDIM, selalu aktif (tidak lagi menunggu TEMPLATE_STD),
+                    # dan baris yang tulisannya beda dihitung 'beda dengan FINDIM' di status standar 3.
                     # 3.15.19 (keputusan pengguna 3 Des 2026: "utamanya harus identik dengan FINDIM"): tulisan
                     # AC-AF harus IDENTIK dengan kolom final FINDIM (bukan hanya wilayah yang sama: 'BITUNG' vs
                     # 'KOTA BITUNG', 'ACEH BESAR' vs 'KAB. ACEH BESAR' = reject). Kolom final kosong (ID baru) ->
                     # bukan reject; daftar wilayah template hanya sebagai catatan.
-                    fin_ = best.get("fin") or []
+                    # 3.15.20: kolom final kosong -> acuan diturunkan dari kolom deskriptif FINDIM (cek ketat
+                    # kelurahan s/d kota: 'MANEMBO NEMBO ATAS' vs FINDIM 'Manembo-nembo Atas' = reject)
+                    fin_, turunan_ = findim_tulisan(att, best)
                     tulis_ = (kel, kec, city, prov)
                     rows_k_ = [(meta[k_][0], p_) for k_, (r_, p_) in enumerate(data)
                                if tuple((r_[i].strip() if i is not None and i < len(r_) else "") for i in ixk) == tulis_]
                     cpk_ = QgsPointXY(sum(q_.x() for _a, q_ in rows_k_) / max(1, len(rows_k_)),
                                       sum(q_.y() for _a, q_ in rows_k_) / max(1, len(rows_k_)))
                     lab4_ = ("SUBDISTRICT (AC)", "DISTRICT (AD)", "CITY (AE)", "PROVINCE (AF)")
+                    lab4i_ = ("Kelurahan (kolom AC)", "Kecamatan (kolom AD)", "Kota/Kabupaten (kolom AE)",
+                              "Provinsi (kolom AF)")
                     if len(fin_) == 4 and all(fin_):
-                        beda_ = ["%s tertulis '%s', FINDIM '%s'" % (l_, a_ or "-", b_)
-                                 for l_, a_, b_ in zip(lab4_, tulis_, fin_) if a_ != b_]
+                        # 3.15.20: penjelasan per kolom yang mudah dimengerti (arahan pengguna 4 Des 2026)
+                        acu_ = "Kemendagri" if best.get("sumber") == "Kemendagri" else "FINDIM"
+                        beda_ = ["%s tertulis '%s', %s '%s' -> %s" % (l_, a_ or "-", acu_, b_, jelaskan_beda_tulisan(a_, b_))
+                                 for l_, a_, b_ in zip(lab4i_, tulis_, fin_) if a_ != b_]
+                        if best.get("sumber") == "Kemendagri":
+                            src_ = "data resmi %s (kelurahan belum ada di FINDIM)" % best["id"]
+                        else:
+                            src_ = "FINDIM %s%s" % (best["id"], " kolom deskriptif '%s / %s / %s', kolom final kosong" % (
+                                best["kel"], best["kec"], best["city"]) if turunan_ else "")
                         if beda_ and rows_k_:
-                            rep.append("      ! tulisan wilayah tidak identik dengan FINDIM %s: %s" % (best["id"], "; ".join(beda_)))
-                            qc.append((cpk_, "HPDB_WILAYAH_TULISAN_BEDA_FINDIM",
-                                       "%d HP (baris %s): %s (FINDIM %s)" % (
+                            ok_admin -= n
+                            tulis_beda_ += n
+                            tulis_txt_.append("%d baris: %s" % (n, "; ".join(beda_)))
+                            rep.append("      ! REJECT tulisan wilayah HPDB tidak identik dengan %s:" % src_)
+                            for b_ in beda_:
+                                rep.append("          - %s" % b_)
+                            rep.append("          seharusnya ditulis: %s / %s / %s / %s" % tuple(fin_))
+                            qc.append((cpk_, "HPDB_WILAYAH_BEDA_FINDIM",
+                                       "%d HP (baris %s): %s. Seharusnya ditulis persis %s: %s (%s)" % (
                                            len(rows_k_), _tambah.rows_compact([a_ for a_, _q in rows_k_], 8),
-                                           "; ".join(beda_), best["id"]), None, len(rows_k_), 0))
+                                           "; ".join(beda_), acu_, " / ".join(fin_), src_), None, len(rows_k_), 0))
+                        elif rows_k_:
+                            rep.append("      tulisan wilayah identik dengan %s: %s" % (src_, " / ".join(fin_)))
                     else:
                         try:
                             from . import hpdb_alat as _hal
@@ -6770,12 +7065,18 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             elif unv_admin:
                 t3 = ("sheet HP: %d baris BELUM TERVERIFIKASI - data FINDIM tidak konsisten (%s)%s"
                       % (unv_admin, "; ".join(hp_diffs[:2]), ("; %d baris sesuai FINDIM" % ok_admin) if ok_admin else ""))
-            else:
+            elif not tulis_beda_:
                 t3 = "sheet HP: %d baris sesuai FINDIM" % ok_admin
+            else:
+                t3 = "sheet HP: %d baris wilayah sesuai FINDIM" % ok_admin if ok_admin else "sheet HP:"
+            if tulis_beda_:
+                # 3.15.20: satu cek HPDB = FINDIM; tulisan tidak identik = WARNING (bukan reject)
+                t3 += ("%s%d baris tulisan TIDAK IDENTIK FINDIM (reject): %s" % (
+                    " " if t3.endswith(":") else "; ", tulis_beda_, " | ".join(tulis_txt_[:2])))
             if other_bad:
                 t3 += "; info sheet %s" % "; sheet ".join("'%s' %d baris %s" % x for x in other_bad[:2])
                 rep.append("  Catatan: status standar 3 dihitung dari sheet homepass. Sheet lain hanya info, tetap rapikan.")
-            std[3] = (bad_admin == 0 and unv_admin == 0, t3)     # tidak konsisten -> [CEK] (tinjau manual)
+            std[3] = (bad_admin == 0 and unv_admin == 0 and tulis_beda_ == 0, t3)   # tidak konsisten/tulisan beda -> [CEK]
         elif kmz_only:
             std[3] = (None, "tidak dicek: HPDB tidak ada")
         else:
@@ -7423,8 +7724,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         if j_ < len(onr_) and not onr_[j_]:
                                             continue        # tiang saudara yang tidak dilewati jalur kabel tidak bisa melayani drop
                                         d_ = _lintas.dist_m(px_, py_, x_, y_)
-                                        if lintas_ and (d_ > hp_max or not (mrg_ or _on_own_(x_, y_))):
-                                            continue        # beda funnel: hanya tiang yang juga dilintasi kabel cluster ini
+                                        # 3.15.20 (arahan pengguna 4 Des 2026: "HP > 50 m yang bisa dibackup cluster lain
+                                        # bukan reject"): tiang cluster lain BEDA funnel yang dilewati jalur kabel cluster itu
+                                        # sendiri dan <= hp_max dari HP juga melayani drop (menggantikan keputusan 3.14.0
+                                        # Kakaskasen yang mensyaratkan tiang itu dilintasi kabel cluster ini).
+                                        if lintas_ and d_ > hp_max:
+                                            continue
                                         if best_ is None or d_ < best_[0]:
                                             best_ = (d_, n_, g_["label"], kd_[j_] if j_ < len(kd_) else "", x_, y_, lintas_)
                                 if best_ is None:
@@ -7451,9 +7756,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                    ket_, jn_, best_[1] or "-", best_[2], best_[0], hp_max,
                                                    "HP milik funnel cluster lain yang digabung ke data ini; dilayani "
                                                    "jaringan 1 PIC" if mrg_ and best_[6] and not _on_own_(best_[4], best_[5])
-                                                   else "tiang bersama 1 PIC: kabel cluster ini melintas tiang itu" if best_[6]
+                                                   else "tiang bersama 1 PIC: kabel cluster ini melintas tiang itu"
+                                                   if best_[6] and _on_own_(best_[4], best_[5])
+                                                   else "DIBACKUP cluster lain (beda funnel): tiang di jalur kabel cluster "
+                                                        "itu; koordinasikan FAT/drop dengan cluster tersebut" if best_[6]
                                                    else "1 PIC/berdampingan, satu funnel/wilayah induk",
-                                                   "ini" if best_[6] else best_[2], best_[2]),
+                                                   "ini" if best_[6] and _on_own_(best_[4], best_[5]) else best_[2], best_[2]),
                                                [it_[0], QgsPointXY(best_[4], best_[5])],
                                                round(best_[0], 1), hp_max)
                                 elif it_[1] == "HP_JAUH_DARI_TIANG" and it_[4] is not None and best_[0] < it_[4]:
@@ -7474,11 +7782,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         for j_, (x_, y_, n_) in enumerate(g_["poles"]):
                                             if j_ < len(onr_) and not onr_[j_]:
                                                 continue
-                                            if g_.get("tolerated") or _on_own_(x_, y_):
-                                                extra_.append(("%s (%s)" % (n_ or "-", g_["label"]), (x_, y_)))
-                                            elif merged_set_:
-                                                # 3.15.14: hanya untuk HP milik funnel lain (data digabung); ditandai [m]
-                                                extra_.append(("%s (%s) [m]" % (n_ or "-", g_["label"]), (x_, y_)))
+                                            # 3.15.20: tiang cluster lain beda funnel di jalur kabelnya sendiri juga
+                                            # boleh melayani drop (backup cluster lain, arahan pengguna 4 Des 2026)
+                                            extra_.append(("%s (%s)" % (n_ or "-", g_["label"]), (x_, y_)))
                                     if extra_:
                                         try:
                                             from . import akses_drop as _adrop2

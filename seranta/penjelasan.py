@@ -669,15 +669,28 @@ TOOL1_KIND = [
      "dan kode pos sesuai FINDIM, kolom AH-AI koordinat, kolom AJ HOME atau NON-HOME (dengan tanda hubung).",
      "Perbaiki isian di baris yang disebut, atau jalankan Seranta > HPDB Check & Fix (NON HOME, JL/GG dan wilayah "
      "FINDIM dibakukan otomatis; sel yang perlu manusia ditandai merah)."),
-    ("HPDB_WILAYAH_TULISAN_BEDA_FINDIM", "Tulisan kelurahan, kecamatan, kota atau provinsi (kolom AC-AF) tidak identik "
-     "dengan kolom final FINDIM, walaupun wilayahnya sama. Contoh: 'BITUNG' seharusnya 'KOTA BITUNG', 'ACEH BESAR' "
-     "seharusnya 'KAB. ACEH BESAR'. KOTA dan KAB. dibedakan (Kota Bogor bukan Kabupaten Bogor).",
+    ("HPDB_WILAYAH_BEDA_FINDIM", "REJECT: tulisan kelurahan, kecamatan, kota/kabupaten atau provinsi (kolom AC-AF) "
+     "tidak identik dengan FINDIM, walaupun wilayahnya sama. Laporan menyebut tiap kolom: tertulis apa, FINDIM apa, dan "
+     "letak bedanya (tanda hubung, spasi, titik, awalan KOTA/KAB., huruf, ejaan). Contoh: 'MANEMBO NEMBO ATAS' "
+     "seharusnya 'MANEMBO-NEMBO ATAS' (tanda hubung tidak ditulis), 'BITUNG' seharusnya 'KOTA BITUNG' (awalan KOTA "
+     "tidak ditulis). Bila kolom final FINDIM kosong, acuan diambil dari kolom deskriptif FINDIM. Bila kelurahan tidak "
+     "ada di FINDIM, acuan cadangan = data resmi Kemendagri (berkas WILAYAH_KEMENDAGRI_*.sql di folder referensi).",
      "Salin tulisan persis dari FINDIM, atau jalankan Seranta > HPDB Check & Fix (disamakan otomatis dengan FINDIM)."),
     ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
      "baru), jadi tulisan wilayah belum bisa dipastikan identik. Bukan alasan reject; daftar wilayah di template HPDB "
      "ditampilkan sebagai pembanding.", "Minta FINDIM terbaru bila perlu kepastian."),
     ("HPDB_KODE_POS_BEDA_FINDIM", "Kode pos (kolom AG) berbeda dengan kode pos kelurahan itu di FINDIM.",
      "Isi kode pos sesuai FINDIM."),
+    ("HPDB_ISI_DI_LUAR_TABEL", "Ada isian di kolom yang tidak berjudul, biasanya di samping kanan tabel HPDB: catatan "
+     "kerja, tanda cek ('ok', 'Nooook'), label rumah atau rumus bantu yang tertinggal. HPDB yang dikirim hanya boleh "
+     "berisi tabel template. Keputusan REJECT (arahan 4 Des 2026).",
+     "Hapus semua isian di kolom tanpa judul (kanan kolom terakhir), simpan, lalu kirim ulang."),
+    ("HPDB_KOORDINAT_TERGESER", "Koordinat di HPDB tidak sesuai labelnya: baris HPDB memakai koordinat titik KMZ rumah "
+     "lain, sedangkan titik KMZ berlabel sama ada di tempat lain. Biasanya kolom koordinat ditempel bergeser atau ganda "
+     "(tiap koordinat muncul dua kali), sehingga di HPDB terlihat 'koordinat sama' padahal di KMZ / Google Earth tidak ada "
+     "duplikat. Keputusan REJECT.",
+     "Isi ulang kolom latitude/longitude HPDB dari titik KMZ, satu koordinat per HP sesuai label; hapus sisa koordinat di "
+     "bawah tabel."),
     ("WARN_HPDB_KOLOM_TAMBAHAN", "Ada kolom setelah DWELLING_TYPE (kolom AP) yang tidak ada di template HP MANAGEMENT. "
      "Bukan alasan reject, tetapi sebaiknya dihapus.", "Hapus kolom tambahan bila tidak diminta."),
     ("KMZ_FOLDER_POLE_TIDAK_SESUAI", "Isi folder POLE di KMZ harus memakai subfolder bernama persis NP 6M, NP 7M, NP 9M "

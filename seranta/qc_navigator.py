@@ -52,13 +52,19 @@ def is_qc_layer(layer):
 
 
 class QcNavigator(QDockWidget):
-    def __init__(self, iface, parent=None):
+    def __init__(self, iface, parent=None, home=None):
         super().__init__("Seranta QC Findings Navigator", parent or iface.mainWindow())
         self.iface = iface
         self.setObjectName("SerantaQcNavigator")
         self.setMinimumWidth(340)
         w = QWidget()
         lay = QVBoxLayout(w)
+        if home is not None:
+            # 3.15.22 (arahan pengguna 4 Des 2026): dari Navigator bisa kembali ke Seranta Home
+            hb = QPushButton("←  Kembali ke Seranta Home")
+            hb.setToolTip("Buka Seranta Home untuk memilih kajian lain (Cek HPDB / Survey QC)")
+            hb.clicked.connect(home)
+            lay.addWidget(hb)
         top = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search (e.g. H00172, NP6-145, span)")

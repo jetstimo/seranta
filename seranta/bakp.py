@@ -478,8 +478,8 @@ def decode_image(b):
             try:
                 ptr.setsize(h * bpl)
                 buf = bytes(ptr)
-            except AttributeError:
-                buf = bytes(ptr.asstring(h * bpl))
+            except AttributeError:      # PySide6 (aplikasi Simpul): memoryview langsung
+                buf = bytes(ptr.asstring(h * bpl)) if hasattr(ptr, "asstring") else bytes(ptr)[:h * bpl]
             return np.frombuffer(buf, np.uint8).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3).copy()
     try:
         from PIL import Image

@@ -27,11 +27,13 @@ try:
     from . import hpdb_template as _tpl
     from . import xlsx_writer as _xw
     from . import buat_input_desain as _b
+    from . import arsip as _arsip
 except ImportError:      # uji lepas
     import _log
     import hpdb_template as _tpl
     import xlsx_writer as _xw
     import buat_input_desain as _b
+    import arsip as _arsip
 
 SKIP_DIR_RX = re.compile(r"^(INPUT|HASIL|_|\.)|HPDB_SESUAI_TEMPLATE", re.IGNORECASE)
 HP_IN_NAME_RX = re.compile(r"(?<![\d.])(\d{2,5})\s*-?\s*HP\b", re.IGNORECASE)
@@ -167,10 +169,10 @@ def load_master(path):
     return m
 
 
-def wilayah_fn(att, master=None):
+def wilayah_fn(att, master=None, kmd=None):
     """Fungsi wilayah() untuk hpdb_template.convert. Acuan TULISAN PERSIS: kolom *_final_* FINDIM; bila kosong (ID
-    baru), acuan wilayah resmi di template (FINAL-KELURAHAN ...). Kolom deskriptif FINDIM ('Kelurahan Girian Atas')
-    tidak pernah dipakai sebagai tulisan. Kelurahan harus cocok; kota/provinsi beda nyata = cek manual."""
+    baru), diturunkan dari kolom deskriptif FINDIM (3.15.20: 'Kelurahan Manembo-nembo Atas' -> 'MANEMBO-NEMBO ATAS',
+    'Kota Bitung' -> 'KOTA BITUNG'); template hanya cadangan. Kelurahan harus cocok; kota/provinsi beda nyata = cek manual."""
     def from_master(kel, kec, city):
         if not master:
             return None
@@ -188,18 +190,26 @@ def wilayah_fn(att, master=None):
         best, stt, diff = None, "", []
         if att and att.get("findim"):
             stt, best, diff, sug = _b.check_admin(att, kel, kec, city, prov)
+            if best is None and kmd and kmd.get("findim"):
+                # 3.15.21: kelurahan tidak ada di FINDIM -> data resmi Kemendagri sebagai rujukan cadangan
+                stt, best, diff, sug2 = _b.check_admin(kmd, kel, kec, city, prov)
+                sug = sug or sug2
             if best is None:
-                return {"ket": "kelurahan '%s' tidak ada di FINDIM%s" % (kel, ("; mirip: " + sug[0]) if sug else "")}
+                return {"ket": "kelurahan '%s' tidak ada di FINDIM%s%s" % (
+                    kel, " maupun data Kemendagri" if kmd else "", ("; mirip: " + sug[0]) if sug else "")}
             if stt == "FINDIM_TIDAK_KONSISTEN":
                 return {"ket": "baris FINDIM %s tidak konsisten (%s); cek manual" % (best["id"], best["inkons"])}
             if set(diff) - {"kecamatan"}:
                 return {"ket": "%s beda dengan FINDIM %s (%s, %s); cek manual" % (
                     "/".join(diff), best["id"], best["city"], best["prov"])}
-        fin = (best or {}).get("fin") or ["", "", "", ""]
+        # 3.15.20: kolom final kosong -> tulisan diturunkan dari kolom deskriptif FINDIM (findim_tulisan), sama
+        # dengan acuan Survey QC (HPDB_WILAYAH_TULISAN_BEDA_FINDIM)
+        fin, turunan = _b.findim_tulisan(att, best) if best else (["", "", "", ""], False)
         src, w = "", None
         if all(fin):
             w = {"kel": fin[0], "kec": fin[1], "city": fin[2], "prov": fin[3], "pos": best["pos"]}
-            src = "FINDIM %s" % best["id"]
+            src = ("data resmi %s (kelurahan belum ada di FINDIM)" % best["id"]) if best.get("sumber") == "Kemendagri" \
+                else "FINDIM %s%s" % (best["id"], " (kolom deskriptif)" if turunan else "")
         else:
             mr = from_master(kel, kec, city)
             if mr:
@@ -225,7 +235,7 @@ def wilayah_fn(att, master=None):
     return f
 
 
-def check_cluster(folder, att, fix_dir=None, feedback=None, master=None):
+def check_cluster(folder, att, fix_dir=None, feedback=None, master=None, kmd=None):
     """Cek satu cluster; bila fix_dir diisi, tulis HPDB sesuai template. -> dict hasil."""
     res = {"folder": folder, "nama": os.path.basename(folder), "hpdb": "", "id": "", "status": "",
            "temuan": [], "ubah": [], "manual": [], "buang": [], "out": "", "n": 0}
@@ -264,6 +274,32 @@ def check_cluster(folder, att, fix_dir=None, feedback=None, master=None):
     if hext:
         T.append(("WARNING", "Header", "%d kolom tambahan setelah AP (%s ...)" % (
             len(hext), ", ".join(n_ for _l, n_ in hext[:3]))))
+    # 1b. 3.15.23 (arahan pengguna 4 Des 2026, DUSUN DARUSSALAM): catatan kerja di kolom tanpa judul = reject
+    luar = _tpl.isi_tanpa_judul(header, body, h + 2)
+    if luar:
+        T.append(("ERROR", "Di luar tabel", "%d sel berisi di kolom tanpa judul (%s) - catatan/coretan kerja, hapus: %s" % (
+            sum(len(c_) for _l, c_ in luar), ", ".join(l_ for l_, _c in luar),
+            "; ".join("kolom %s %d sel, mis. %s" % (l_, len(c_), ", ".join(
+                "'%s'" % s_ for s_ in list(dict.fromkeys(b_[1][:30] for b_ in c_))[:3])) for l_, c_ in luar[:4]))))
+    # 1c. 3.15.23 (JAYAMEKAR RW 02): kolom koordinat ditempel ganda / berlanjut di bawah tabel tanpa data HP
+    hn_ = [_tpl._t(c).upper() for c in header]
+    ila = next((k for k, c in enumerate(hn_) if c in ("HOMEPASS_LATITUDE", "LATITUDE")), None)
+    ilo = next((k for k, c in enumerate(hn_) if c in ("HOMEPASS_LONGITUDE", "LONGITUDE")), None)
+    if ila is not None and ilo is not None:
+        def _ko(r):
+            return (_tpl._t(r[ila]) if ila < len(r) else "", _tpl._t(r[ilo]) if ilo < len(r) else "")
+        sisa = [h + 2 + k for k, r in enumerate(body) if any(_ko(r)) and not any(
+            _tpl._t(c) not in _tpl.KOSONG for i_, c in enumerate(r) if i_ not in (ila, ilo))]
+        if sisa:
+            T.append(("ERROR", "Di luar tabel", "%d baris hanya berisi koordinat tanpa data HP (baris %d-%d): sisa "
+                      "tempelan kolom koordinat, hapus" % (len(sisa), sisa[0], sisa[-1])))
+        nos = [h + 2 + k for k, r in enumerate(body) if _tpl.is_hp_row(r)]
+        kembar = [(nos[k - 1], nos[k]) for k in range(1, len(data))
+                  if all(_ko(data[k])) and _ko(data[k]) == _ko(data[k - 1])]
+        if len(kembar) >= 3:
+            T.append(("ERROR", "Koordinat", "%d pasang baris berurutan berkoordinat sama (mis. baris %s): kolom koordinat "
+                      "kemungkinan ditempel ganda/tergeser - cocokkan dengan titik KMZ per label" % (
+                          len(kembar), ", ".join("%d & %d" % kv for kv in kembar[:3]))))
     # 2. isian wajib (pada posisi/nama template)
     for l_, n_, ru_, bad_ in _tpl.check_rows(header, body, h + 2):
         isi = sorted({b_[1] or "(kosong)" for b_ in bad_})[:3]
@@ -282,17 +318,20 @@ def check_cluster(folder, att, fix_dir=None, feedback=None, master=None):
             k = tuple(val(r, n) for n in ("SUBDISTRICT", "DISTRICT", "CITY", "PROVINCE", "POSTAL_CODE",
                                           "IOH_BUSINESS_AREA"))
             combos[k] = combos.get(k, 0) + 1
-        wf = wilayah_fn(att, master)
+        wf = wilayah_fn(att, master, kmd)
         for (kel, kec, city, prov, pos, reg), n in sorted(combos.items(), key=lambda kv: -kv[1]):
             w = wf(kel, kec, city, prov)
             if not w.get("kel"):
                 T.append(("INFO" if w.get("skip") else "ERROR", "FINDIM", "%d baris %s/%s/%s/%s: %s" % (
                     n, kel, kec, city, prov, w.get("ket"))))
                 continue
-            beda = ["%s '%s' -> '%s'" % (lab, a or "-", b_) for lab, a, b_ in (
-                ("SUBDISTRICT", kel, w["kel"]), ("DISTRICT", kec, w["kec"]), ("CITY", city, w["city"]),
-                ("PROVINCE", prov, w["prov"]), ("POSTAL_CODE", _b._clean_number(pos) if pos else pos, w["pos"]))
-                if b_ and a != b_]
+            # 3.15.21: penjelasan yang mudah dimengerti per kolom (tanda hubung, spasi, awalan KOTA/KAB., ejaan)
+            beda = ["%s tertulis '%s', seharusnya '%s' (%s)" % (lab, a or "-", b_, _b.jelaskan_beda_tulisan(a, b_))
+                    for lab, a, b_ in (
+                        ("Kelurahan (AC)", kel, w["kel"]), ("Kecamatan (AD)", kec, w["kec"]),
+                        ("Kota/Kab (AE)", city, w["city"]), ("Provinsi (AF)", prov, w["prov"]),
+                        ("Kode pos (AG)", _b._clean_number(pos) if pos else pos, w["pos"]))
+                    if b_ and a != b_]
             if beda:
                 T.append(("WARNING" if w.get("lemah") else "ERROR", "FINDIM",
                           "%d baris tulisan beda dengan %s: %s%s" % (n, w["id"], "; ".join(beda),
@@ -344,16 +383,37 @@ def check_cluster(folder, att, fix_dir=None, feedback=None, master=None):
     res["status"] = "TIDAK SESUAI" if any(t[0] == "ERROR" for t in T) else "SESUAI"
     # 5. HPDB perbaikan
     if fix_dir is not None:
-        cv = _tpl.convert(header, body, h + 2, wilayah_fn(att, master) if (att or master) else None)
+        cv = _tpl.convert(header, body, h + 2, wilayah_fn(att, master, kmd) if (att or master) else None)
         res["ubah"], res["manual"], res["buang"] = cv["ubah"], cv["manual"], cv["buang"]
-        od = os.path.join(fix_dir, res["nama"])
-        os.makedirs(od, exist_ok=True)
+        # 3.15.21 (KERTAJAYA RW 01, 4 Des 2026): nama folder unduhan Drive panjang + nama HPDB panjang melewati batas
+        # 260 karakter Windows -> 'No such file or directory'. Subfolder hasil memakai nama pendek (tanpa akhiran
+        # unduhan '-20261204T071641Z-1-001') dan penulisan memakai path panjang Windows (\\?\).
+        od = os.path.join(fix_dir, _nama_pendek(res["nama"]))
+        _makedirs_lp(od)
         out = os.path.join(od, os.path.splitext(os.path.basename(hp))[0] + ".xlsx")
-        write_template(out, cv, others)
+        write_template(_lp(out), cv, others)
         res["out"] = out
         sisa = {(m_[1], m_[2]) for m_ in cv["manual"]}
         res["siap"] = not sisa
     return res
+
+
+def _nama_pendek(nama):
+    """'X_174HP_RPS-20261204T071641Z-1-001' -> 'X_174HP_RPS' (akhiran unduhan Google Drive dibuang), maks 80 karakter."""
+    n = re.sub(r"-\d{8}T\d{6}Z-\d+-\d+$", "", str(nama or "").strip()) or "cluster"
+    return n[:80].rstrip(" .")
+
+
+def _lp(p):
+    """Path panjang Windows: awalan \\\\?\\ bila path >= 240 karakter (batas MAX_PATH 260)."""
+    p = os.path.abspath(p)
+    if os.name == "nt" and len(p) >= 240 and not p.startswith("\\\\?\\"):
+        return "\\\\?\\UNC\\" + p[2:] if p.startswith("\\\\") else "\\\\?\\" + p
+    return p
+
+
+def _makedirs_lp(d):
+    os.makedirs(_lp(d), exist_ok=True)
 
 
 def _cellv(v):
@@ -486,6 +546,7 @@ def write_reports(out_dir, results, ref_info):
 
 class CekPerbaikiHpdb(QgsProcessingAlgorithm):
     FOLDER, REF, TPL, FIX, OUT, OPEN = "FOLDER", "REF", "TEMPLATE", "FIX", "OUT", "OPEN"
+    ARCHIVE = "ARCHIVE"
 
     def tr(self, s):
         return QCoreApplication.translate("CekPerbaikiHpdb", s)
@@ -520,9 +581,15 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
             "changed. Report: HTML and Excel (every changed cell).</p>")
 
     def initAlgorithm(self, config=None):
+        # 3.15.21 (arahan pengguna 4 Des 2026): sama dengan Survey QC - folder satu cluster, folder induk banyak cluster
+        # (juga berisi .zip/.rar/.7z), atau SATU arsip berisi satu/banyak cluster; arsip diekstrak otomatis
         self.addParameter(QgsProcessingParameterFile(
-            self.FOLDER, self.tr("Cluster folder, or a parent folder with many clusters"),
-            behavior=_b.FOLDER_BEHAVIOR))
+            self.FOLDER, self.tr("Cluster folder, or a parent folder with many clusters (archives inside are extracted)"),
+            behavior=_b.FOLDER_BEHAVIOR, optional=True))
+        self.addParameter(QgsProcessingParameterFile(
+            self.ARCHIVE, self.tr("OR one archive (.zip / .rar / .7z) with one or many clusters - extracted "
+                                  "automatically next to the archive"),
+            behavior=_b.FILE_BEHAVIOR, optional=True, fileFilter="Archive (*.zip *.rar *.7z *.ZIP *.RAR *.7Z)"))
         try:
             last = QgsSettings().value("seranta/ref_dir", "") or ""
             last = last if last and os.path.isdir(last) else None
@@ -553,9 +620,30 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
 
     def processAlgorithm(self, parameters, context, feedback):
         root = self.parameterAsFile(parameters, self.FOLDER, context)
+        arc = self.parameterAsFile(parameters, self.ARCHIVE, context) if self.ARCHIVE in parameters else ""
+        if not arc and root and os.path.isfile(root) and root.lower().endswith(_arsip.ARC_EXT):
+            arc = root          # path arsip ditempel / diseret ke isian folder
+        has_ = lambda d_: bool(_b.hpdb_candidates(d_))   # noqa: E731
+        if arc:
+            if root and os.path.isdir(root):
+                feedback.pushInfo("Both a folder and an archive were given: the archive is used.")
+            try:
+                root = _arsip.open_archive(arc, has_, _b.HPDB_NAME_RX, feedback)
+            except _arsip.ArsipError as e:
+                raise QgsProcessingException("ARCHIVE NOT OPENED: %s. Extract it manually, then pick the extracted "
+                                             "folder." % e)
+            if root.startswith("\\\\?\\") and len(root) < 250:
+                root = root[4:]
+            feedback.pushInfo("Archive %s -> checking folder %s" % (os.path.basename(arc), root))
         if not root or not os.path.isdir(root):
-            raise QgsProcessingException("Pick a folder.")
+            raise QgsProcessingException("Pick a cluster folder (or parent folder), or an archive (.zip / .rar / .7z).")
         root = os.path.abspath(root)
+        # arsip di dalam folder (satu atau banyak cluster, juga bertingkat) diekstrak dulu - sama dengan Survey QC
+        try:
+            _arsip.prepare(root, has_, _b.HPDB_NAME_RX, feedback)
+        except Exception as e:
+            _log.note(e)
+            feedback.reportError("Archives in the folder could not be checked: %s" % e, fatalError=False)
         ref = self.parameterAsFile(parameters, self.REF, context) or ""
         if not ref or not os.path.isdir(ref):
             ref = _b.find_ref_dir(root) or ""
@@ -580,7 +668,15 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
             except Exception as e:
                 feedback.reportError("HPDB template not readable: %s" % e, fatalError=False)
         ref_info += "; template: %s" % (os.path.basename(tpl) if master else "tidak ditemukan (acuan tulisan "
-                                        "wilayah hanya dari kolom final FINDIM)")
+                                        "wilayah dari FINDIM)")
+        kmd = None
+        kp = _b.find_kemendagri(ref) if ref else None
+        if kp:
+            try:
+                kmd = _b.load_kemendagri(kp, att)
+                ref_info += "; cadangan: %s" % os.path.basename(kp)
+            except Exception as e:
+                feedback.reportError("Kemendagri data not readable: %s" % e, fatalError=False)
         feedback.pushInfo("FINDIM: %s" % ref_info)
         dirs = cluster_dirs(root)
         if not dirs:
@@ -596,7 +692,7 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
             feedback.setProgress(100.0 * k / len(dirs))
             feedback.pushInfo("[%d/%d] %s" % (k + 1, len(dirs), os.path.basename(d)))
             try:
-                r = check_cluster(d, att, out_dir if fix else None, feedback, master)
+                r = check_cluster(d, att, out_dir if fix else None, feedback, master, kmd)
             except Exception as e:
                 _log.note(e)
                 r = {"folder": d, "nama": os.path.basename(d), "hpdb": "", "id": "", "status": "GAGAL", "n": 0,

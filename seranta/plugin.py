@@ -15,7 +15,7 @@ try:                                    # Qt6 / QGIS 4
 except ImportError:                     # Qt5 / QGIS 3
     from qgis.PyQt.QtWidgets import QAction
 
-from .provider import SerantaProvider, SHOW_TOOLS_2_4
+from .provider import SerantaProvider
 
 MENU = "&Seranta"
 HERE = os.path.dirname(__file__)
@@ -58,44 +58,43 @@ class SerantaPlugin:
         self._build_actions()
         try:
             from .qc_navigator import QcNavigator, RIGHT_DOCK
-            self.nav = QcNavigator(self.iface)
+            self.nav = QcNavigator(self.iface, home=self.home)
             self.iface.addDockWidget(RIGHT_DOCK, self.nav)
             self._tabify()
             self.nav.hide()
         except Exception:
             self.nav = None
         self._welcome()
-        try:        # 3.15.10: tawarkan data jalan offline sekali, setelah QGIS selesai terbuka
-            from qgis.PyQt.QtCore import QTimer
-            from . import data_jalan_ui
-            QTimer.singleShot(6000, lambda: data_jalan_ui.maybe_ask(self.iface))
-        except Exception as _e:
-            _log.note(_e)
+        # 3.15.21 (arahan pengguna 4 Des 2026): tidak ada jendela yang muncul sendiri saat QGIS dibuka; tawaran data
+        # jalan offline ada di Seranta Home (Data rujukan > Data jalan offline).
 
     def _build_actions(self):
-        """Menu & toolbar. 3.15.0: Seranta hanya melayani Survey QC & Design Input; alat 2-4 tidak ditampilkan
-        (provider.SHOW_TOOLS_2_4 = False). Bila kelak ditampilkan lagi, label alat kembali bernomor.
-        3.15.19: Beranda (status data referensi + urutan kerja) di urutan pertama menu dan toolbar, lalu alat cepat
-        HPDB Check & Fix sebelum Survey QC."""
-        self._add("Seranta Home", "Start here: QC steps in order, reference data status (FINDIM age, HPDB template, "
-                  "offline roads) and every Seranta tool in one window", self.home, toolbar=True)
-        self._add("HPDB Check && Fix (template + FINDIM)",
-                  "Seconds per cluster, no KMZ needed: HPDB headers and mandatory cells against template HP MANAGEMENT, "
-                  "area names exactly as FINDIM, cluster ID in OLT CLUSTER; writes corrected HPDB files",
-                  lambda checked=False: self.run("seranta:cek_perbaiki_hpdb"))
-        for i, (alg, label, tip) in enumerate(TOOLS):
-            if i > 0 and not SHOW_TOOLS_2_4:
-                continue
-            if SHOW_TOOLS_2_4 and i == 0:
-                label = "1. " + label
-            self._add(label, tip, lambda checked=False, a=alg: self.run(a), toolbar=(i == 0))
-        self._add("QC Findings Navigator",
-                  "Browse findings by category and zoom to each one on the map", self.show_nav,
-                  toolbar=True, icon=QIcon(os.path.join(HERE, "icon_nav.png")))
-        # 3.15.10: data jalan OSM offline (unduh/perbarui per pulau atau seluruh Indonesia)
-        self._add("Offline road data...", "Download or update OpenStreetMap road data to this laptop so the street "
-                  "and crossing checks work without the public servers", self.offline_roads)
-        self._add("About Seranta", "Version, author and licence", self.about)
+        """3.15.21 (arahan pengguna 4 Des 2026: 'hanya Seranta Home dengan 3 pilihan kajian, sederhana'): satu menu
+        dan satu tombol toolbar, Seranta Home. Cek HPDB, Survey QC, Navigator Temuan, data jalan offline, dasar aturan
+        dan Tentang dibuka dari Home. Algoritma tetap terdaftar di Processing Toolbox."""
+        self._add("Seranta", "Seranta Home: Cek HPDB, Survey QC dan Navigator Temuan dalam satu jendela", self.home,
+                  toolbar=True)
+
+    def install_app(self):
+        from qgis.PyQt.QtWidgets import QMessageBox
+        from .app import install
+        yes = getattr(getattr(QMessageBox, "StandardButton", QMessageBox), "Yes")
+        no = getattr(getattr(QMessageBox, "StandardButton", QMessageBox), "No")
+        msg = ("Pasang <b>aplikasi Seranta</b> (mandiri)?<br><br>Seranta terbuka di jendelanya sendiri, tanpa "
+               "antarmuka QGIS: Beranda, Cek &amp; Perbaiki HPDB, Survey QC, Peta &amp; Temuan, Riwayat. Mesin "
+               "analisisnya sama dengan plugin ini (hasil identik). Pembaruan otomatis dari rilis resmi bertanda "
+               "tangan. Pustaka GIS memakai QGIS yang terpasang; pengaturan QGIS Anda tidak berubah.<br><br>"
+               "Lokasi: %s" % install.default_home())
+        if QMessageBox.question(self.iface.mainWindow(), "Seranta", msg, yes | no) != yes:
+            return
+        try:
+            meta = install.install(copy_from=HERE)
+        except Exception as e:
+            QMessageBox.warning(self.iface.mainWindow(), "Seranta", "Gagal memasang aplikasi: %s" % e)
+            return
+        QMessageBox.information(self.iface.mainWindow(), "Seranta",
+                                "Aplikasi Seranta %s terpasang. Buka lewat ikon <b>Seranta</b> di Desktop / menu "
+                                "aplikasi.<br><br>%s" % (meta["versi"], "<br>".join(meta["berkas"])))
 
     def home(self):
         from .beranda import Beranda
@@ -103,7 +102,7 @@ class SerantaPlugin:
         dlg = Beranda(self.iface.mainWindow(), __version__, integrity_status(en=False), {
             "survey": lambda: self.run("seranta:buat_input_desain_apd"),
             "hpdb": lambda: self.run("seranta:cek_perbaiki_hpdb"),
-            "nav": self.show_nav, "roads": self.offline_roads, "about": self.about})
+            "nav": self.show_nav, "roads": self.offline_roads, "about": self.about, "verify": self._verify_online})
         (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
 
     def offline_roads(self):
@@ -128,7 +127,7 @@ class SerantaPlugin:
         try:
             self.iface.messageBar().pushInfo(
                 "Seranta",
-                "Installed. Open Vector > Seranta > Seranta Home (or the Seranta toolbar button) to start.")
+                "Terpasang. Buka lewat tombol Seranta di toolbar (atau menu Vector > Seranta > Seranta).")
         except Exception as _e:
             _log.note(_e)
 
@@ -146,7 +145,7 @@ class SerantaPlugin:
     def show_nav(self):
         if self.nav is None:
             from .qc_navigator import QcNavigator, RIGHT_DOCK
-            self.nav = QcNavigator(self.iface)
+            self.nav = QcNavigator(self.iface, home=self.home)
             self.iface.addDockWidget(RIGHT_DOCK, self.nav)
         self.nav.refresh()
         try:
@@ -176,8 +175,35 @@ class SerantaPlugin:
             self.provider = None
 
     def run(self, alg):
+        """3.15.22 (arahan pengguna 4 Des 2026: 'sudah cek HPDB, ingin lanjut ke QC'): jendela kajian diberi tombol
+        'Seranta Home' di samping Run/Close. Home tidak dibuka sendiri saat jendela ditutup."""
         import processing
-        processing.execAlgorithmDialog(alg, {})
+        from qgis.PyQt.QtCore import QTimer
+        from qgis.PyQt.QtWidgets import QDialogButtonBox, QPushButton
+        try:
+            dlg = processing.createAlgorithmDialog(alg, {})
+        except Exception as e:
+            _log.note(e)
+            dlg = None
+        if dlg is None:
+            processing.execAlgorithmDialog(alg, {})
+            return
+        try:
+            bb = dlg.findChild(QDialogButtonBox)
+            if bb is not None:
+                hb = QPushButton("←  Seranta Home")
+                hb.setToolTip("Tutup jendela ini dan kembali ke Seranta Home untuk memilih kajian lain")
+                bb.addButton(hb, getattr(getattr(QDialogButtonBox, "ButtonRole", QDialogButtonBox), "ResetRole"))
+
+                def back():
+                    dlg.close()
+                    if not dlg.isVisible():     # proses masih berjalan & pengguna batal menutup -> tetap di sini
+                        QTimer.singleShot(0, self.home)
+                hb.clicked.connect(back)
+        except Exception as e:
+            _log.note(e)
+        dlg.show()
+        (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
 
     def about(self):
         from qgis.PyQt.QtWidgets import QMessageBox

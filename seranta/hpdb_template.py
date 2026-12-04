@@ -70,6 +70,22 @@ def check_header(header):
     return diff, extra
 
 
+def isi_tanpa_judul(header, rows, first_row):
+    """3.15.23 (arahan pengguna 4 Des 2026, HPDB DUSUN DARUSSALAM: catatan 'ok' / 'Nooook' dan label rumah di kolom BM-BN
+    di samping tabel): sel berisi di kolom yang tidak berjudul (di kanan kolom terakhir atau kolom kosong di tengah)
+    = coretan/catatan kerja yang tertinggal di HPDB -> REJECT.
+    rows: baris setelah judul; first_row: nomor baris spreadsheet baris pertama.
+    -> [(huruf kolom, [(nomor baris, isi)])] urut kolom."""
+    h = [_t(c) for c in header]
+    per = {}
+    for k, r in enumerate(rows):
+        for i, c in enumerate(r):
+            v = _t(c)
+            if v and (i >= len(h) or not h[i]):
+                per.setdefault(i, []).append((first_row + k, v))
+    return [(col_letter(i), per[i]) for i in sorted(per)]
+
+
 def _index(header, name, pos):
     """Kolom menurut nama persis; bila tidak ada, posisi template (vendor sering hanya salah judul)."""
     h = [_t(c) for c in header]

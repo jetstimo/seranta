@@ -57,12 +57,14 @@ PRIORITY = [
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "WARN_HP_IRISAN_FUNNEL_LAIN",                                 # 3.15.14/17
     "JALUR_MELINTAS_TOL", "JALUR_MELINTAS_REL", "JALUR_MELINTAS_OBSTACLE",                                                          # 3.15.0 standar 10
+    "HPDB_KOORDINAT_TERGESER",                                                                     # 3.15.23 akar masalah
     "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID", "HP_DUPLIKAT_LABEL", "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_KMZ_TIDAK_ADA_DI_HPDB",
     "HP_SUDAH_ADA_DI_DESIGN_LITE", "TIANG_BARU_SUDAH_ADA", "WARN_TIANG_GANDA_LINTAS_CLUSTER", "WARN_ID_CLUSTER_GANDA",
     "BOUNDARY_TIDAK_ADA", "TIANG_BARU_GANDA_SAUDARA", "WARN_CLUSTER_GANDA_DESAIN", "WARN_TIANG_BARU_DEKAT_SAUDARA",          # 3.15.8
     "HPDB_HEADER_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH", "HPDB_KODE_POS_BEDA_FINDIM", "KMZ_FOLDER_POLE_TIDAK_SESUAI",  # 3.15.18
-    "HPDB_WILAYAH_TULISAN_BEDA_FINDIM",                                                                 # 3.15.19
+    "HPDB_WILAYAH_BEDA_FINDIM",                                                                    # 3.15.21 reject
+    "HPDB_ISI_DI_LUAR_TABEL",                                                                      # 3.15.23 reject
     "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
     "WARN_POLE_SHEET_BEDA_KMZ", "WARN_CLUSTER_NAME_KOSONG",
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
@@ -773,12 +775,34 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             nn = sum(int(re.match(r"^(\d+) HP", f["ket"]).group(1)) for f in L if re.match(r"^(\d+) HP", f["ket"] or ""))
             add(key, "kode pos HPDB beda FINDIM (%d baris; FINDIM %s)" % (nn, m.group(1) if m else "-"),
                 "kode pos HPDB beda FINDIM", blocking=True)
-        elif key == "HPDB_WILAYAH_TULISAN_BEDA_FINDIM":
-            m = re.search(r"\): (\S+ \(A[C-F]\)) tertulis '([^']*)', FINDIM '([^']*)'", L[0]["ket"] or "")
+        elif key == "HPDB_WILAYAH_BEDA_FINDIM":
+            # 3.15.21 (arahan pengguna 4 Des 2026): HPDB tiap cluster harus identik FINDIM (cadangan: Kemendagri);
+            # beda = REJECT dengan penjelasan per kolom ('MANEMBO NEMBO ATAS' -> 'MANEMBO-NEMBO ATAS')
+            ms = re.findall(r"(Kelurahan|Kecamatan|Kota/Kabupaten|Provinsi) \(kolom A[C-F]\) tertulis '([^']*)', "
+                            r"(?:FINDIM|Kemendagri) '([^']*)'", L[0]["ket"] or "")
             nn = sum(int(re.match(r"^(\d+) HP", f["ket"]).group(1)) for f in L if re.match(r"^(\d+) HP", f["ket"] or ""))
-            add(key, "tulisan wilayah HPDB tidak identik FINDIM (%d baris; %s)" % (
-                nn, ("%s '%s' -> '%s'" % (m.group(1).split()[0], m.group(2), m.group(3))) if m else "kolom AC-AF"),
+            add(key, "wilayah HPDB tidak identik FINDIM (%d baris): %s" % (
+                nn, ", ".join("%s '%s' seharusnya '%s'" % (k_.lower(), a_, b_) for k_, a_, b_ in ms[:3]) or "kolom AC-AF"),
                 "wilayah HPDB tidak identik FINDIM", blocking=True)
+        elif key == "HPDB_ISI_DI_LUAR_TABEL":
+            # 3.15.23 (arahan pengguna 4 Des 2026, DUSUN DARUSSALAM): catatan kerja di samping tabel HPDB = reject
+            ket_ = L[0]["ket"] or ""
+            m = re.search(r"(\d+) sel berisi di kolom tanpa judul ([A-Z, ]+?):", ket_)
+            mk = re.search(r"(\d+) baris hanya berisi koordinat tanpa data HP \(baris ([^,;]+)", ket_)
+            bag = []
+            if m:
+                bag.append("%s sel di kolom %s" % (m.group(1), m.group(2)))
+            if mk:
+                bag.append("%s baris koordinat saja di bawah tabel (baris %s)" % (mk.group(1), mk.group(2)))
+            add(key, "ada catatan/isian di luar tabel HPDB (%s): hapus" % ("; ".join(bag) or "kolom tanpa judul"),
+                "isian di luar tabel HPDB", blocking=True)
+        elif key == "HPDB_KOORDINAT_TERGESER":
+            # 3.15.23 (JAYAMEKAR RW 02, 4 Des 2026): kolom koordinat HPDB tergeser / ditempel ganda
+            m = re.match(r"^(\d+) baris HPDB", L[0]["ket"] or "")
+            ex = re.search(r"(baris \d+ \([^)]*\) '[^']*' memakai koordinat titik KMZ '[^']*')", L[0]["ket"] or "")
+            add(key, "koordinat HPDB tergeser (%s baris memakai koordinat rumah lain, mis. %s): isi ulang dari KMZ" % (
+                m.group(1) if m else "-", ex.group(1) if ex else "-"),
+                "koordinat HPDB tergeser", blocking=True)
         elif key == "KMZ_FOLDER_POLE_TIDAK_SESUAI":
             nm = []
             for f in L:
@@ -953,7 +977,9 @@ SIMPLE = {
     "HPDB_HEADER_TIDAK_SESUAI": "header HPDB tidak sesuai template HP MANAGEMENT",
     "HPDB_ISIAN_WAJIB_SALAH": "isian wajib HPDB (kolom merah template) kosong atau salah",
     "HPDB_KODE_POS_BEDA_FINDIM": "kode pos HPDB berbeda dengan FINDIM",
-    "HPDB_WILAYAH_TULISAN_BEDA_FINDIM": "tulisan wilayah HPDB (kolom AC-AF) tidak identik dengan FINDIM",
+    "HPDB_WILAYAH_BEDA_FINDIM": "tulisan wilayah HPDB (kelurahan s/d provinsi) tidak identik dengan FINDIM: samakan persis",
+    "HPDB_ISI_DI_LUAR_TABEL": "ada catatan/coretan atau sisa isian di luar tabel HPDB: hapus",
+    "HPDB_KOORDINAT_TERGESER": "koordinat HPDB tergeser (memakai koordinat rumah lain): isi ulang dari titik KMZ",
     "KMZ_FOLDER_POLE_TIDAK_SESUAI": "nama subfolder POLE di KMZ harus NP 6M, NP 7M, NP 9M atau EP",
     "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN": "wilayah belum bisa diverifikasi karena data FINDIM tidak konsisten",
     "BOUNDARY_TIDAK_ADA": "KMZ belum memuat boundary cluster",
