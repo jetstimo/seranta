@@ -356,7 +356,7 @@ class MapPage(QMainWindow):
             from qgis.core import QgsCoordinateReferenceSystem
             proj.setCrs(QgsCoordinateReferenceSystem("EPSG:3857"))
         self.canvas.setDestinationCrs(proj.crs())
-        self.zoom_to([l for l in layers if l.isValid()])
+        self.zoom_to([lyr for lyr in layers if lyr.isValid()])
         self.ensure_basemap()
         if self.nav is not None:
             try:

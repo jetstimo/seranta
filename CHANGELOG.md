@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.24
+
+Code quality - renamed an ambiguous one-letter variable in the map window (flake8 E741); no change in behaviour.
+
 ## 3.15.23
 
 New REJECT rule HPDB_ISI_DI_LUAR_TABEL in Survey QC and the HPDB check: any filled cell in a column without a header (working notes such as "ok" / "Nooook" or house labels left next to the HPDB table) is reported with its columns, rows and examples; rows that hold only coordinates below the table are reported there too and are no longer counted as homepasses. New REJECT rule HPDB_KOORDINAT_TERGESER: an HPDB row whose coordinate sits on the KMZ point of another house while its own labelled KMZ point is elsewhere (coordinate column pasted shifted or doubled) - explains "duplicate coordinates" that do not show in Google Earth. The HPDB check also flags coordinate-only rows and consecutive rows with identical coordinates.
