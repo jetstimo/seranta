@@ -628,6 +628,8 @@ TOOL1_KIND = [
      "Samakan koordinat HPDB dengan titik survei KMZ (atau sebaliknya bila survei yang salah)."),
     ("HP_KMZ_TIDAK_ADA_DI_HPDB", "HP tergambar di KMZ tetapi tidak ada di HPDB.", "Tambahkan baris di HPDB atau hapus titik di KMZ."),
     ("LAT_LONG_TERTUKAR", "Kolom latitude dan longitude tampaknya tertukar.", "Tukar nilai kedua kolom pada baris tersebut."),
+    ("HP_LUAR_FUNNEL_HPDB", "Rumahnya di dalam Funnel (titik KMZ di dalam), tetapi koordinat di HPDB bergeser sehingga "
+     "keluar dari batas Funnel.", "Samakan koordinat HPDB dengan titik KMZ rumah yang sama; rumah tidak perlu dikeluarkan."),
     ("HP_LUAR_FUNNEL", "Rumah di luar batas Funnel.", "Keluarkan HP atau ajukan perubahan batas."),
     ("HP_LUAR_BOUNDARY", "Rumah jelas di luar BOUNDARY KMZ (lebih jauh dari toleransi GPS).",
      "Pastikan rumah memang masuk cluster: bila ya, lebarkan BOUNDARY; bila tidak, keluarkan HP."),

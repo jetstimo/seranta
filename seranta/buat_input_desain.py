@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.30"
+__version__ = "3.15.31"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -2323,6 +2323,8 @@ QC_LABELS = [
     (r"^HP_KMZ_TIDAK_ADA_DI_HPDB", 4, "HP di KMZ tidak ada di HPDB", "S4_KMZ_TANPA_HPDB", "konsistensi HPDB-KMZ"),
     (r"^HP_BERGESER", 4, "HP sama (no. rumah) tetapi koordinat bergeser", "S4_HP_BERGESER", "konsistensi HPDB-KMZ"),
     (r"^LAT_LONG_TERTUKAR", 4, "Latitude/longitude tertukar", "S4_LATLONG_TERTUKAR", "validasi koordinat"),
+    (r"^HP_LUAR_FUNNEL_HPDB", 5, "Koordinat HPDB keluar Funnel (titik KMZ rumah yang sama di dalam)",
+     "S5_HPDB_LUAR_FUNNEL", "koordinat HPDB = titik KMZ rumah yang sama (JERUKSARI RW 07, 7 Des 2026)"),
     (r"^HP_LUAR_FUNNEL", 5, "HP di luar boundary Funnel", "S5_HP_LUAR_FUNNEL",
      "toleransi GPS ponsel 4,9 m terbuka / 7-13 m urban (GPS.gov; PLOS ONE 2019)"),
     (r"^HP_LUAR_BOUNDARY", 5, "HP di luar BOUNDARY KMZ", "S5_HP_LUAR_BOUNDARY",
@@ -2460,7 +2462,7 @@ def qc_source(kind):
 
 QC_DASAR = [  # (pola kode, kategori dasar) untuk kolom dasar_src
     (r"^(RENTANG|WARN_RENTANG|INFO_RENTANG)", "INTERNAL+REGULASI"), (r"^INFO_KABEL_RENDAH", "REGULASI"),
-    (r"^(HP_DUPLIKAT_LINTAS|HP_DI_BOUNDARY_CLUSTER)", "INTERNAL+RISET"),
+    (r"^(HP_DUPLIKAT_LINTAS|HP_DI_BOUNDARY_CLUSTER)", "INTERNAL+RISET"), (r"^HP_LUAR_FUNNEL_HPDB", "INTERNAL"),
     (r"^(INFO_HP_MUNGKIN|INFO_HP_TEPI|HP_LUAR_FUNNEL|INFO_TIANG_BARU_DEKAT)", "RISET"),
     (r"^HP_LUAR_BOUNDARY", "INTERNAL+RISET"), (r"BELOKAN", "STANDAR"),
     (r"^(JALUR_TANPA_TIANG|JALUR_TERPUTUS|WARN_JALUR_TERPUTUS|WARN_JALUR_BERSILANG)", "STANDAR"),
@@ -6437,6 +6439,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         rep.append("")
         rep.append("HPDB vs KMZ (HOMEPASS)")
         n_kmz = len(kmz_hp)
+        kmz_pair_ = {}      # 3.15.31: indeks baris HPDB -> (titik, nama) titik KMZ rumah yang sama (untuk cek Funnel)
         if kmz_only:
             n_kmz = len(data)
             rep.append("  DILEWATI: tidak ada HPDB (mode QC KMZ saja). HP duplikat di KMZ: %d koordinat sama, "
@@ -6640,6 +6643,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     continue
                 qc.append((p, "HP_HPDB_TIDAK_ADA_DI_KMZ", "%s: HP KMZ terdekat %.1f m, tidak ada titik KMZ dengan no. rumah sama"
                            % (_hpname(i), d)))
+            kmz_pair_ = {i_: kmz_hp[j_] for i_, j_ in pair_h.items() if j_ < kmz_ev0}
             n_ev = len(kmz_hp) - kmz_ev0
             ev_used = sum(1 for j in pair_k if j >= kmz_ev0)
             n_kmz = kmz_ev0 + ev_used          # HP KMZ efektif: folder HP + titik evidence yang berpasangan HPDB
@@ -7385,6 +7389,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 rep.append("  Lahan kosong (NO SPACE)      : %d poligon: HP di dalam %d (dicek), tiang %d (boleh, bukan "
                            "alasan reject)" % (len(kosong_), len(hp_kosong_), n_pole_kosong_))
         near, mine, out_fun, edge_fun, mine_status = [], None, [], [], ""
+        out_fun_h = []      # 3.15.31: koordinat HPDB di luar Funnel, titik KMZ rumah yang sama di dalam
         # standar 2 dan 5 ditulis per bagian (seg_text): Funnel/RFS terpisah dari BOUNDARY KMZ dan dari cek lintas cluster
         s2 = {"funnel": (None, "tidak dicek, data Funnel belum diisi"), "lintas": [], "notes": []}
         seg5_kmz = (("HP di luar BOUNDARY KMZ", (len(out_own) == 0 and not hp_excl),
@@ -7500,7 +7505,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 mb = _base(mine[1])
                 own_f = [f for f in near if _base(f["name"]) == mb and not f["grp"].upper().startswith("RFS DONE")]
                 n_merged_out = 0
-                for x, y, hid in hp_xy:
+
+                def _in_own(px_, py_):
+                    return any(f["bb"][0] <= px_ <= f["bb"][2] and f["bb"][1] <= py_ <= f["bb"][3]
+                               and in_poly(px_, py_, f["poly"]) for f in own_f)
+                for k_h_, (x, y, hid) in enumerate(hp_xy):
                     if not any(f["bb"][0] <= x <= f["bb"][2] and f["bb"][1] <= y <= f["bb"][3]
                                and in_poly(x, y, f["poly"]) for f in own_f):
                         if hid in merged_hp:
@@ -7515,6 +7524,19 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             qc.append((QgsPointXY(x, y), "INFO_HP_TEPI_FUNNEL",
                                        "%s (baris %s) %.1f m %s %s" % (hid, hid_row.get(hid, "-"), d, where_, mine[1]),
                                        None, round(d, 1), fun_tol))
+                        elif kmz_pair_.get(k_h_) and _in_own(kmz_pair_[k_h_][0].x(), kmz_pair_[k_h_][0].y()):
+                            # 3.15.31 (PEKALONGAN JERUKSARI RW 07, 7 Des 2026): 8 'HP di luar funnel' 0,5-3 m, padahal
+                            # titik KMZ rumah yang sama di dalam Funnel; yang keluar hanya koordinat HPDB (bergeser 5-6 m
+                            # dari KMZ). Satu akar masalah: koordinat HPDB, bukan rumah yang harus dikeluarkan.
+                            kp_, kn_ = kmz_pair_[k_h_]
+                            out_fun_h.append((x, y, hid))
+                            qc.append((QgsPointXY(x, y), "HP_LUAR_FUNNEL_HPDB",
+                                       "%s (baris %s): koordinat HPDB %.1f m %s %s, padahal titik KMZ '%s' rumah yang sama "
+                                       "di dalam Funnel (koordinat HPDB bergeser %.1f m dari titik KMZ); samakan koordinat "
+                                       "HPDB dengan titik KMZ" % (
+                                           hid, hid_row.get(hid, "-"), d, where_.replace("di luar tepi", "di luar"), mine[1],
+                                           kn_, da.measureLine(QgsPointXY(x, y), kp_)),
+                                       [QgsPointXY(x, y), kp_], round(d, 1), fun_tol))
                         else:
                             out_fun.append((x, y, hid))
                             qc.append((QgsPointXY(x, y), "HP_LUAR_FUNNEL",
@@ -7525,6 +7547,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     len(out_fun), fun_tol, (", tidak termasuk %d HP cluster lain yang digabung" % n_merged_out)
                     if n_merged_out else ""))
                 rep.append("  HP di tepi luar Funnel (info): %d (<= %g m dari tepi)" % (len(edge_fun), fun_tol))
+                if out_fun_h:
+                    rep.append("  Koordinat HPDB keluar Funnel : %d HP (titik KMZ rumah yang sama di dalam Funnel; samakan "
+                               "koordinat HPDB dengan KMZ)" % len(out_fun_h))
+                    # temuan 'HP bergeser' untuk baris yang sama sudah tercakup di temuan ini (satu akar masalah)
+                    pts_h_ = {(round(x_, 7), round(y_, 7)) for x_, y_, _h in out_fun_h}
+                    qc[:] = [it_ for it_ in qc if not (it_[1] == "HP_BERGESER" and
+                                                       (round(it_[0].x(), 7), round(it_[0].y(), 7)) in pts_h_)]
                 if INACTIVE_RX.search(mine_status):
                     rep.append("  ! STATUS FUNNEL CLUSTER INI: %s -> konfirmasi sebelum desain" % mine_status)
                     qc.append((QgsPointXY(hp_xy[0][0], hp_xy[0][1]), "FUNNEL_SENDIRI_REJECT",
@@ -7532,10 +7561,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             else:
                 rep.append("  Funnel cluster ini           : tidak ditemukan (tidak ada HP di dalam Boundary Funnel)")
             if mine:
-                std[5] = (not out_own and not out_fun and not merged_hp and not hp_excl,
-                          seg_text([("HP di luar Funnel", not out_fun and not merged_hp,
-                                     "%d HP lebih dari %g m di luar Funnel cluster ini%s%s" % (
-                                         len(out_fun), fun_tol,
+                std[5] = (not out_own and not out_fun and not out_fun_h and not merged_hp and not hp_excl,
+                          seg_text([("HP di luar Funnel", not out_fun and not out_fun_h and not merged_hp,
+                                     "%s%s%s%s" % (
+                                         ("%d HP lebih dari %g m di luar Funnel cluster ini" % (len(out_fun), fun_tol))
+                                         if out_fun or not out_fun_h else "titik KMZ semua HP di dalam Funnel",
+                                         ("; %d HP koordinat HPDB-nya keluar Funnel (titik KMZ rumah yang sama di dalam; "
+                                          "samakan dengan KMZ)" % len(out_fun_h)) if out_fun_h else "",
                                          ("; %d di tepi (<= %g m, info)" % (len(edge_fun), fun_tol)) if edge_fun else "",
                                          ("; %d HP milik cluster lain yang digabung (rincian di standar 2)" % len(merged_hp))
                                          if merged_hp else "")), seg5_kmz]))
@@ -8326,7 +8358,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 # ditampilkan, tetapi diberi akar masalahnya agar tidak dibaca sebagai 87 masalah terpisah.
                 salinan_ = cres.get("copied") or []
                 if salinan_:
-                    akibat_kinds_ = ("HP_JAUH_DARI_TIANG", "HP_LUAR_BOUNDARY", "HP_LUAR_FUNNEL", "HP_DI_FUNNEL_LAIN",
+                    akibat_kinds_ = ("HP_JAUH_DARI_TIANG", "HP_LUAR_BOUNDARY", "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB",
+                                     "HP_DI_FUNNEL_LAIN",
                                      "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_BERGESER", "WARN_HP_KOORDINAT_BEDA_KMZ",
                                      "WARN_HP_JAUH_LEWAT_JALUR", "HP_DROP_LEWAT_JALAN_DEPAN", "WARN_HP_DROP_LEWAT_JALAN_DEPAN",
                                      "INFO_HP_AKSES_DALAM")

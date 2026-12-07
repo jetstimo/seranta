@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.31
+
+HP outside the Funnel because only the HPDB coordinate moved - when the KMZ point of the same house (same house number) is inside the Funnel and only the HPDB coordinate falls outside, the finding is now HP_LUAR_FUNNEL_HPDB ('HPDB coordinate outside the Funnel, KMZ point inside: copy the KMZ coordinate into the HPDB') instead of 'homepass outside the funnel', with a line from the HPDB point to the KMZ point on the map. It is still a reject, but the fix is the HPDB coordinate, not moving the house. The separate 'HP shifted' finding for the same row is folded into it (one root cause, one finding).
+
 ## 3.15.30
 
 Helpful tools are back in the reports - page 1 of the Word report stays the one-page list of reject reasons, now with the coordinates and a Google Maps link of each mapped reason; from page 2 an appendix again holds the full QC as before 3.15.29 (summary per rule, every finding with lat/lon, Google Maps link, map picture and a reviewer note field). In the HTML report each reject reason has its coordinates with a Copy coordinates button, satellite / Earth 3D links and a link to the finding, and the full detail (Coordinates, Copy link, Copy picture, Source data buttons) is open by default. The interactive findings map (satellite / street map / offline) shows again right in the report, and the report header again has the severity filter buttons, the rule track and the design profile.

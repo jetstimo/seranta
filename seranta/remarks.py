@@ -55,7 +55,7 @@ PRIORITY = [
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
     "BAKP_ADA_GAMBAR_TEMPELAN", "BAKP_NAMA_FILE_ID_BEDA", "WARN_BAKP_ID_METADATA_BEDA", "BAKP_DIEDIT_APLIKASI_GRAFIS", "FUNNEL_SENDIRI_REJECT",
-    "HP_LUAR_FUNNEL", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG", "HP_DROP_LEWAT_JALAN_DEPAN",
+    "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG", "HP_DROP_LEWAT_JALAN_DEPAN",
     "WARN_GANG_PERLU_TIANG",                                                                            # 3.15.14 warning penting
     "RENTANG_NP_NP", "RENTANG_NP_EP",
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
@@ -227,7 +227,8 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                     del by[k]
         if akibat:
             word = {"HP_LUAR_BOUNDARY": "di luar boundary", "HP_JAUH_DARI_TIANG": "jauh dari tiang",
-                    "HP_LUAR_FUNNEL": "di luar funnel", "HP_DI_FUNNEL_LAIN": "di funnel lain"}
+                    "HP_LUAR_FUNNEL": "di luar funnel", "HP_LUAR_FUNNEL_HPDB": "koordinat HPDB di luar funnel",
+                    "HP_DI_FUNNEL_LAIN": "di funnel lain"}
             notes.append("akibat koordinat HPDB salinan (dinilai ulang setelah koordinat diperbaiki): %s" % ", ".join(
                 "%d HP %s" % (v, word.get(k, k.lower().replace("_", " "))) for k, v in akibat.items()))
     # HP yang sudah disebut sebagai 'HP >50 m ke tiang' tidak disebut lagi sebagai 'jauh dari jalur, akses ...' (satu
@@ -318,6 +319,10 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             mx = max((f.get("val") or 0) for f in L)
             add(key, "%d HP di luar funnel (baris %s; s/d %s m)" % (n, rows_compact(rows, 4), num(mx, 0)),
                 "%d HP di luar funnel (s/d %s m)" % (n, num(mx, 0)))
+        elif key == "HP_LUAR_FUNNEL_HPDB":
+            # 3.15.31 (JERUKSARI RW 07): rumah (titik KMZ) di dalam Funnel, hanya koordinat HPDB yang keluar
+            add(key, "koordinat HPDB %d HP keluar funnel (baris %s), titik KMZ di dalam: samakan koordinat HPDB dgn KMZ" % (
+                n, rows_compact(rows, 4)), "koordinat HPDB %d HP keluar funnel (KMZ di dalam)" % n)
         elif key == "HP_LUAR_BOUNDARY":
             mx = max((f.get("val") or 0) for f in L)
             add(key, "%d HP di luar boundary KMZ (baris %s; s/d %s m)" % (n, rows_compact(rows, 4), num(mx, 0)),
@@ -999,6 +1004,7 @@ SIMPLE = {
     "BAKP_DIEDIT_APLIKASI_GRAFIS": "BAKP terdeteksi diedit dengan aplikasi grafis",
     "FUNNEL_SENDIRI_REJECT": "funnel cluster ini berstatus reject/batal",
     "HP_LUAR_FUNNEL": "ada homepass di luar funnel",
+    "HP_LUAR_FUNNEL_HPDB": "koordinat HPDB ada yang keluar funnel (titik KMZ di dalam), samakan dengan KMZ",
     "HP_LUAR_BOUNDARY": "ada homepass di luar boundary",
     "HP_DI_AREA_TANPA_IZIN": "ada homepass di area tanpa izin",
     "TIANG_DI_AREA_TANPA_IZIN": "ada tiang di area tanpa izin",

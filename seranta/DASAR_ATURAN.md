@@ -604,3 +604,14 @@ Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard
   meriam_boundarry, meriam_boundary_isi.
 - HPDB perbaikan ditulis penulis XML murni Seranta (tanpa openpyxl): openpyxl.Workbook() membuat QGIS crash (access
   violation) setelah pipeline Survey QC penuh (uji MINAHASA). Hasil identik sel per sel dengan versi openpyxl pada 6 cluster.
+
+## Tambahan 3.15.31 - koordinat HPDB keluar Funnel, titik KMZ di dalam (PEKALONGAN JERUKSARI RW 07, 7 Des 2026)
+- Kasus: 8 'HP di luar funnel' 0,5-3,0 m (baris 25, 29, 39, 61, 105, 108, 133, 134). Dicek ulang independen (OGR, UTM 49S):
+  jarak koordinat HPDB ke tepi Funnel 'RW 007 JERUKSARI' sama dengan Seranta, TETAPI titik KMZ rumah yang sama (no. rumah
+  '?-19', '?-23', ... = nama titik KMZ) semuanya DI DALAM Funnel (1,8-4,9 m dari tepi). Yang keluar hanya koordinat HPDB,
+  bergeser 4,8-6,4 m dari titik KMZ. Desainer yang membuka KMZ di Google Earth tidak menemukan HP di luar Funnel.
+- Aturan: bila koordinat HPDB > toleransi tepi di luar Funnel sendiri DAN titik KMZ pasangannya (pasangan HPDB-KMZ standar 4,
+  folder HP, bukan titik evidence) di dalam Funnel sendiri -> HP_LUAR_FUNNEL_HPDB (ERROR, standar 5, layer S5_HPDB_LUAR_FUNNEL)
+  dengan garis HPDB->KMZ di peta. Tetap REJECT (koordinat HPDB adalah data yang diserahkan), tetapi perbaikannya 'samakan
+  koordinat HPDB dengan titik KMZ', bukan 'keluarkan HP'. Temuan HP_BERGESER baris yang sama dilebur (satu akar masalah).
+- HP tanpa pasangan KMZ, atau yang titik KMZ-nya juga di luar Funnel, tetap HP_LUAR_FUNNEL seperti sebelumnya.
