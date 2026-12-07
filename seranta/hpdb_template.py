@@ -56,6 +56,15 @@ def _t(v):
     return str(v if v is not None else "").strip()
 
 
+# 3.15.28 (arahan atasan pengguna, 7 Des 2026): nama sheet data HP wajib 'HP MANAGEMENT' atau 'HPDB'; selain itu reject.
+# Huruf besar/kecil dan spasi di awal/akhir/ganda diabaikan; ejaan lain ('ROW to COLUMN', 'Sheet1', 'HP_MANAGEMENT') = salah.
+SHEET_SAH = ("HP MANAGEMENT", "HPDB")
+
+
+def sheet_ok(name):
+    return re.sub(r"\s+", " ", _t(name)).upper() in SHEET_SAH
+
+
 def check_header(header):
     """header: daftar teks sel baris judul. -> (beda [(huruf, tertulis, seharusnya)], tambahan [(huruf, nama)])."""
     h = [_t(c) for c in header]

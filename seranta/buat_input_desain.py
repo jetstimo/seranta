@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.25"
+__version__ = "3.15.30"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -932,7 +932,10 @@ def read_xlsx(path, max_empty=200, max_scan=20000, want=None):
 
 
 # ---------- Cek boundary terhadap Funnel ----------
-BOUNDARY_RX = re.compile(r"\b(b(?:o?u|o)nd[ae]?r(?:y|i|ie)?|batas)\b", re.IGNORECASE)   # juga salah ketik vendor (3.15.8: + BUNDARY, BOUNDRI)
+# juga salah ketik vendor (3.15.8: + BUNDARY, BOUNDRI; 3.15.29: huruf dobel/hilang - 'Boundarry' LHOKSEUMAWE DUSUN MERIAM,
+# BOUNDRY, BOUDARY, BOUNDARIES). Tidak menangkap 'Border', 'Boundless', 'Bond'.
+BOUNDARY_RX = re.compile(r"(?<![a-z])(b(?:o?u|o)u?n*d+(?:[ao]?r+(?:y+|i|ie|ies|ys)?|er+(?:y+|i|ie|ies|ys))|batas)(?![a-z])",
+                         re.IGNORECASE)
 INACTIVE_RX = re.compile(r"reject|drop|ny macro|cancel|batal", re.IGNORECASE)
 # 3.9.5: pola area tanpa izin & karakter tak terlihat ada di qc_tambahan (murni Python, diuji otomatis)
 EXCL_AREA_RX = _tambah.EXCL_AREA_RX
@@ -2229,6 +2232,8 @@ QC_LABELS = [
      "W3_FINDIM_TIDAK_KONSISTEN", "FINDIM (baris referensi yang isinya saling bertentangan tidak bisa jadi pembanding)"),
     (r"^BOUNDARY_TIDAK_ADA", 5, "KMZ tanpa poligon BOUNDARY", "S5_BOUNDARY_TIDAK_ADA",
      "Standar Review Strand: KMZ memuat BOUNDARY cluster"),
+    (r"^INFO_BOUNDARY_NAMA_FOLDER", 5, "Folder BOUNDARY KMZ bernama tidak baku (poligon dikenali dari isinya)",
+     "I5_BOUNDARY_NAMA_FOLDER", "Standar Review Strand: KMZ memuat BOUNDARY cluster (sebaiknya di folder BOUNDARY)"),
     (r"^TIANG_BARU_GANDA_SAUDARA", 2, "Tiang baru yang sama dicatat di dua cluster (BOQ ganda)", "S2_TIANG_BARU_GANDA",
      "satu tiang fisik satu catatan BOQ; jaringan 1 PIC desain"),
     (r"^WARN_TIANG_BARU_DEKAT_SAUDARA", 2, "Tiang baru berdekatan dgn tiang baru cluster saudara di jalur yang sama",
@@ -2291,6 +2296,8 @@ QC_LABELS = [
     # --- 3.15.18: arahan pengguna 'UPDATE SERANTA 2 DES 2026' (template HPDB_202505IFT_ sheet HP MANAGEMENT) ---
     (r"^HPDB_HEADER_TIDAK_SESUAI", 3, "Header HPDB beda template HP MANAGEMENT", "S3_HEADER_HPDB",
      "template HPDB_202505IFT_ (HP MANAGEMENT): judul kolom A-AP sama persis"),
+    (r"^HPDB_SHEET_TIDAK_SESUAI", 3, "Nama sheet HPDB bukan HP MANAGEMENT / HPDB", "S3_SHEET_HPDB",
+     "arahan atasan pengguna 7 Des 2026: nama sheet data HP 'HP MANAGEMENT' atau 'HPDB'; selain itu reject"),
     (r"^HPDB_ISIAN_WAJIB_SALAH", 3, "Isian wajib HPDB kosong / salah (kolom merah template)", "S3_ISIAN_WAJIB_HPDB",
      "template HP MANAGEMENT: C IFORTE SOLUSI INFOTEK, T JALAN/GANG/LORONG, X, AC-AI terisi, AJ HOME/NON-HOME"),
     (r"^HPDB_KODE_POS_BEDA_FINDIM", 3, "Kode pos HPDB beda dengan FINDIM", "S3_KODE_POS_FINDIM",
@@ -2308,6 +2315,8 @@ QC_LABELS = [
      "standar folder KMZ: POLE > NP 6M / NP 7M / NP 9M / EP (nama persis)"),
     (r"^HPDB_KOORDINAT_TERGESER", 4, "Koordinat HPDB tergeser: baris memakai koordinat titik KMZ rumah lain",
      "S4_KOORDINAT_TERGESER", "konsistensi HPDB-KMZ: koordinat tiap HP = titik KMZ berlabel sama (JAYAMEKAR RW 02, 4 Des 2026)"),
+    (r"^HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN", 4, "Koordinat HPDB disalin dari HPDB cluster lain (label diganti)",
+     "S4_KOORDINAT_SALINAN", "satu rumah satu homepass; koordinat HP = titik survei cluster ini (TEGAL JATIRAWA RW 02, 7 Des 2026)"),
     (r"^HP_DUPLIKAT_KOORDINAT", 4, "HP duplikat: koordinat sama", "S4_DUPLIKAT_KOORDINAT", "satu rumah satu homepass"),
     (r"^HP_DUPLIKAT_ID", 4, "HP duplikat: ID operator sama", "S4_DUPLIKAT_ID", "satu rumah satu homepass"),
     (r"^HP_HPDB_TIDAK_ADA_DI_KMZ", 4, "HP di HPDB tidak ada di KMZ", "S4_HPDB_TANPA_KMZ", "konsistensi HPDB-KMZ"),
@@ -2505,6 +2514,49 @@ def qc_item(it):
     val = it[4] if len(it) > 4 else None
     lim = it[5] if len(it) > 5 else None
     return p, kind, ket, (pts if pts and len(pts) >= 2 else None), val, lim
+
+
+# 3.15.29: temuan tanpa lokasi bermakna (isi tabel / berkas): bukti berupa data, tanpa peta dan tanpa koordinat
+_TANPA_PETA = ("HPDB_HEADER", "HPDB_SHEET", "HPDB_ISIAN", "HPDB_KODE_POS", "HPDB_WILAYAH", "HPDB_ISI_DI_LUAR", "ADMIN_",
+               "INFO_ADMIN", "WARN_ADMIN", "KMZ_FOLDER", "UNV_", "BAKP", "WARN_BAKP", "TSSR", "WARN_TSSR", "ID_CLUSTER",
+               "WARN_ID_CLUSTER", "WARN_HPDB_CLUSTER_NAME", "WARN_CLUSTER_NAME")
+
+
+def _ringkas_reject(alasan, recs, imgs, X):
+    """Alasan reject (remarks.alasan_reject) -> butir ringkasan 1 halaman: judul, rincian, bukti (ID temuan + isi data +
+    koordinat), perbaikan, ID gambar peta. Bukti diambil dari temuan yang SAMA dengan alasan remarks (kode + keterangan)."""
+    by_kk = {}
+    for r in recs:
+        by_kk.setdefault((r["kind"], r["arti"]), r)
+    out = []
+    for a in alasan or []:
+        tm = a.get("temuan") or []
+        rs = []
+        for f in tm:
+            r = by_kk.get((f.get("kind"), f.get("ket")))
+            if r is not None and r not in rs:
+                rs.append(r)
+        sp = [r for r in rs if not r["kind"].startswith(_TANPA_PETA)]
+        bukti = []
+        for r in (sp or rs)[:2]:
+            t = "%s: %s" % (r["fid"], r["arti"])
+            if r in sp and r.get("lat") is not None and r.get("lon") is not None and "tikor" not in str(r["arti"]).lower():
+                try:
+                    t += " [%.6f, %.6f]" % (float(r["lat"]), float(r["lon"]))
+                except (TypeError, ValueError):
+                    pass
+            bukti.append(t)
+        if not rs:
+            bukti = [str(f.get("ket")) for f in tm[:2] if f.get("ket")]
+        try:
+            aksi = X.tool1_kind_text(tm[0].get("kind") or "")[1] if tm else ""
+        except Exception:
+            aksi = ""
+        out.append({"key": a.get("key"), "judul": a.get("judul"), "rincian": a.get("rincian"), "bukti": bukti,
+                    "aksi": aksi, "fids": [r["fid"] for r in rs], "fid_sp": sp[0]["fid"] if sp else None,
+                    "fid_img": next((r["fid"] for r in sp if r["fid"] in (imgs or {})), None),
+                    "n_lain": max(0, max(len(rs), len(tm)) - len(bukti))})
+    return out
 
 
 def _short(t, n):
@@ -3864,6 +3916,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             raise QgsProcessingException(
                 "No header row with LATITUDE and LONGITUDE columns in the homepass spreadsheet.")
         self._hp_sheet = best[1]
+        self._hp_ext = ext                 # 3.15.28: nama sheet hanya dinilai untuk berkas Excel (CSV tidak bersheet)
         feedback.pushInfo("Homepass sheet: %s, header on row %d" % (best[1], best[3] + 1))
         return best[2], best[3]
 
@@ -4127,8 +4180,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                          "fix": aksi, "value": val, "limit": lim, "unit": qc_unit(kind) if val is not None else "",
                          "lat": p.y(), "lon": p.x(), "dasar": qc_source(kind), "source": "",
                          "line": [(q.x(), q.y()) for q in pts] if pts else None, "label": arti})
-        pick = [r for r in recs if r["sev"] in ("ERROR", "WARNING")]
-        pick += [r for r in recs if r["sev"] not in ("ERROR", "WARNING") and r["kind"] not in noisy]
+        # 3.15.29: temuan pertama tiap ALASAN REJECT selalu digambar dulu (peta bukti ringkasan 1 halaman), walau temuannya
+        # banyak (JATIRAWA: 87 HP jauh + 87 HP luar boundary -> dulu peta 'luar boundary' tidak sempat dibuat)
+        want_ = {r_["fid_sp"] for r_ in _ringkas_reject((remarks or {}).get("alasan") or [], recs, {}, X) if r_.get("fid_sp")}
+        pick = [r for r in recs if r["fid"] in want_]
+        pick += [r for r in recs if r["sev"] in ("ERROR", "WARNING") and r["fid"] not in want_]
+        pick += [r for r in recs if r["sev"] not in ("ERROR", "WARNING") and r["kind"] not in noisy and r["fid"] not in want_]
         shots = []
         for r in pick[:max_img]:
             shots.append(dict(r, title="%s: %s" % (r["title"], r["arti"])))
@@ -4151,20 +4208,37 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             lst = by_no[0]
             rows.append(("Jalur kabel dan tiang", min((r["sev"] for r in lst), key=lambda v: sev_rank.get(v, 9)), len(lst),
                          "pemeriksaan tambahan jalur & tiang"))
-        word = recs      # 3.15.0: semua temuan masuk Word (dulu INFO_HP_ALAMAT_SAMA dilewati -> daftar Word != HTML/SHP)
+        # 3.15.29 (arahan pengguna 7 Des 2026): Word = SATU HALAMAN untuk desainer/vendor, hanya ALASAN REJECT yang sama
+        # persis dengan keputusan remarks (tidak ada penilaian baru), tiap alasan spesifik + bukti (ID temuan, isi data,
+        # koordinat, peta kecil). Rincian semua temuan tetap di HTML (bagian detail), QC_TEMUAN.shp/.kmz dan Navigator QC.
+        ringkas = _ringkas_reject((remarks or {}).get("alasan") or [], recs, imgs, X)
+        if not ringkas and (remarks or {}).get("status") == "REJECT":
+            # pengaman: status REJECT tanpa butir alasan (mis. penyusunan alasan gagal) -> jangan tertulis 'tidak ada reject'
+            ringkas = [{"key": "", "judul": "Alasan reject", "rincian": remarks.get("rinci") or remarks.get("text") or "-",
+                        "bukti": [], "aksi": "", "fids": [], "fid_sp": None, "fid_img": None, "n_lain": 0}]
+        by_fid_ = {r_["fid"]: r_ for r_ in recs}
+        for r_ in ringkas:      # 3.15.30: koordinat temuan bukti tiap alasan (Word hal. 1 + ringkasan HTML)
+            s_ = by_fid_.get(r_.get("fid_img") or r_.get("fid_sp") or "")
+            if s_ and s_.get("lat") is not None:
+                r_["lat"], r_["lon"] = s_["lat"], s_["lon"]
+        if remarks is not None:
+            remarks["ringkas"] = ringkas
         path = outp("LAPORAN_QC.docx")
-        _docx.qc_report(path, "Laporan QC Survei - %s" % cluster.replace("_", " "),
-                        "QC data survei sebelum desain - %s v%s" % (__product__, __version__),
-                        # 3.15.3: keputusan & remarks yang sama persis dengan REMARKS.txt / HTML / laporan gabungan
-                        ([("Keputusan review (otomatis)", remarks.get("status")), ("Remarks", remarks.get("text"))]
-                         if remarks and remarks.get("status") else []) +
-                        [("Cluster", cluster), ("Kode", kode), ("Dibuat", _dt.datetime.now().strftime("%d-%m-%Y %H:%M")),
-                         ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs))),
-                         ("Berkas pendukung", "RINGKASAN_QC.html, QC_TEMUAN.shp/.kmz, folder QC_GAMBAR")],
-                        rows, word, {k: v[0] for k, v in imgs.items()},
-                        footer="%s v%s - hasil QC adalah alat bantu; keputusan tetap pada desainer dan reviewer" % (
-                            __product__, __version__))
-        feedback.pushInfo("Word report: %s" % path)
+        # 3.15.30 (arahan pengguna 7 Des 2026: 'copy koordinat dan lain-lain yang tadinya ada ... jangan hilang'):
+        # halaman 1 tetap ringkasan reject untuk desainer (+ koordinat & Google Maps tiap alasan berpeta); mulai halaman 2
+        # lampiran lengkap seperti sebelum 3.15.29: ringkasan per aturan dan SEMUA temuan dengan lokasi, tautan Maps, peta.
+        _docx.ringkasan_reject(
+            path, cluster.replace("_", " "), (remarks or {}).get("status") or "", (remarks or {}).get("text") or "",
+            "Kode %s  ·  dicek %s  ·  %s v%s" % (kode, _dt.datetime.now().strftime("%d-%m-%Y %H:%M"), __product__,
+                                                   __version__),
+            [dict(r_, img=(imgs.get(r_["fid_img"]) or (None,))[0] if r_.get("fid_img") else None) for r_ in ringkas],
+            footer="%s v%s - halaman 1: alasan reject; lampiran: semua temuan" % (__product__, __version__),
+            lampiran={"meta_rows": [("Cluster", cluster), ("Kode", kode),
+                                    ("Dibuat", _dt.datetime.now().strftime("%d-%m-%Y %H:%M")),
+                                    ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs))),
+                                    ("Berkas pendukung", "RINGKASAN_QC.html, QC_TEMUAN.shp/.kmz, folder QC_GAMBAR")],
+                      "summary_rows": rows, "findings": recs, "images": {k: v[0] for k, v in imgs.items()}})
+        feedback.pushInfo("Word report (page 1: reject reasons; appendix: all findings): %s" % path)
         from . import mapview as _mv
         map_data = _mv.data_from_scene(sc, recs)
         map_data["EV"] = _qc_evidence(recs, hp_rows or {}, poles, names, kinds, heights or [], src or {})
@@ -5092,6 +5166,15 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        len(hdiff_), txt_, " dst" if len(hdiff_) > 6 else ""), None, len(hdiff_), 0))
                     else:
                         rep.append("  Header HPDB kolom A-AP: sama persis dengan template")
+                    # 3.15.28 (arahan atasan pengguna 7 Des 2026): nama sheet wajib HP MANAGEMENT / HPDB, selain itu reject
+                    shn_ = getattr(self, "_hp_sheet", None)
+                    if shn_ is not None and getattr(self, "_hp_ext", "") in (".xlsx", ".xlsm", ".xls"):
+                        if _tpl.sheet_ok(shn_):
+                            rep.append("  Nama sheet HPDB '%s': sesuai template" % shn_)
+                        else:
+                            rep.append("  ! Nama sheet HPDB '%s' (template: 'HP MANAGEMENT / HPDB')" % shn_)
+                            qc.append((cpt_, "HPDB_SHEET_TIDAK_SESUAI",
+                                       "Nama sheet HPDB '%s' (template: 'HP MANAGEMENT / HPDB')" % shn_, None, 1, 0))
                     if hext_:
                         rep.append("  ! Kolom tambahan setelah AP: %s" % ", ".join("%s %s" % e_ for e_ in hext_[:6]))
                         qc.append((cpt_, "WARN_HPDB_KOLOM_TAMBAHAN",
@@ -5377,6 +5460,36 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 return any(EXCL_AREA_RX.search(t_ or "") for t_ in list(folders[ib_ + 1:]) + [nm])
             bnd_all = [(geom, nm, _excl(folders, nm)) for folders, nm, kind, geom in feats
                        if kind == "polygon" and any(BOUNDARY_RX.search(f) for f in folders)]
+            # 3.15.29 (LHOKSEUMAWE DUSUN MERIAM, 7 Des 2026): folder BOUNDARY bernama lain/salah ketik yang tidak dikenali
+            # -> dulu 'KMZ tanpa poligon BOUNDARY' (reject) padahal poligonnya ada. Jaring pengaman: bila TIDAK ada folder
+            # BOUNDARY yang dikenali, poligon dipilih MENURUT ISI (bukan nama): poligon (bukan Funnel/RFS, bukan area
+            # larangan, bukan di folder tiang/jalur) yang melingkupi titik homepass KMZ (atau titik tiang bila tanpa HP).
+            # Syarat: memuat >= 60% titik acuan dan >= 3 titik, dan jelas paling banyak (poligon kedua < separuhnya).
+            # Satu-satunya poligon tanpa titik acuan juga diterima. Selalu dicatat (folder, nama, isi) untuk reviewer.
+            bnd_tebak = None
+            if not bnd_all:
+                cand_ = [(folders, nm, geom) for folders, nm, kind, geom in feats if kind == "polygon"
+                         and not any(FUNNEL_GRP_RX.search(f) for f in folders) and classify(folders) is None
+                         and not any(EXCL_AREA_RX.search(t_ or "") for t_ in list(folders) + [nm])]
+                ref_ = [g_ for g_, _n in kmz_hp] or [geom for folders, nm, kind, geom in feats
+                                                     if kind == "point" and classify(folders) == "pole"]
+                pilih_ = None
+                if cand_ and ref_:
+                    isi_ = sorted(((sum(1 for p_ in ref_ if in_poly(p_[0], p_[1], c_[2])), k_)
+                                   for k_, c_ in enumerate(cand_)), reverse=True)
+                    n1, k1 = isi_[0]
+                    n2 = isi_[1][0] if len(isi_) > 1 else 0
+                    if n1 >= 3 and n1 >= 0.6 * len(ref_) and n2 < 0.5 * n1:
+                        pilih_ = (cand_[k1], "memuat %d dari %d titik %s KMZ" % (
+                            n1, len(ref_), "homepass" if kmz_hp else "tiang"))
+                elif len(cand_) == 1 and not ref_:
+                    pilih_ = (cand_[0], "satu-satunya poligon di KMZ")
+                if pilih_:
+                    (f_, n_, g_), why_ = pilih_
+                    bnd_all = [(g_, n_, False)]
+                    bnd_tebak = (" / ".join(f_) or "(akar KMZ)", n_ or "-", why_)
+                    feedback.pushInfo("BOUNDARY folder not recognised; polygon '%s' in '%s' used (%s)"
+                                      % (bnd_tebak[1], bnd_tebak[0], why_))
             excl_bnd = [(g_, n_) for g_, n_, x_ in bnd_all if x_]
             own_bnd = [g_ for g_, n_, x_ in bnd_all if not x_]
             if not own_bnd and excl_bnd:
@@ -5407,6 +5520,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         else:
             own_bnd, kmz_hp = [], []
             excl_bnd = []
+            bnd_tebak = None
             own_bnd_name = ""
             kmz_ev0 = 0
             ev_misc = {}
@@ -6375,11 +6489,19 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             # sebagai 'HP duplikat koordinat sama' sehingga di Google Earth (KMZ) tampak tidak ada duplikat.
             # Syarat ketat: titik KMZ berlabel sama jauh (> hp_shift_max) DAN koordinat HPDB tepat di titik KMZ berlabel lain.
             geser_ = []
+            blk_i_ = i_adr[2]
+
+            def _blkno(v):
+                # 'A-18' / 'A 18' / 'a18' -> 'A18'; 'B-05' -> 'B5' (nol di depan angka diabaikan)
+                s_ = re.sub(r"[^0-9A-Z]", "", str(v or "").upper())
+                return re.sub(r"(?<![0-9])0+(?=[0-9])", "", s_)
             if hn_i is not None:
                 kall_ = {}
+                kblk_ = {}
                 for j, (g, nm) in enumerate(kmz_hp[:kmz_ev0]):
                     if j not in kmz_dupf and _norm_no(nm):
                         kall_.setdefault(_norm_no(nm), []).append(j)
+                        kblk_.setdefault(_blkno(nm), []).append(j)
                 for i, (r, p) in enumerate(data):
                     key = _norm_no(r[hn_i]) if hn_i < len(r) else ""
                     if not key or key not in kall_:
@@ -6387,6 +6509,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     dl_, jl_ = min((da.measureLine(p, kmz_hp[j][0]), j) for j in kall_[key])
                     if dl_ <= shift_max:
                         continue
+                    # 3.15.27 (BITUNG MANEMBO NEMBO ATAS Ling. 02, 7 Des 2026): nomor rumah berblok. HPDB baris 52 blok 'A'
+                    # no. '18' tepat di titik KMZ 'A-18', tetapi dulu dibandingkan dengan titik survei '?-18' (210 m) dan
+                    # dilaporkan tergeser (19 baris blok A/B, false positive). Blok + nomor = label KMZ -> rumah yang sama.
+                    blk_ = str(r[blk_i_]).strip() if blk_i_ is not None and blk_i_ < len(r) and r[blk_i_] is not None else ""
+                    if blk_ and blk_ not in ("-", "0") and not re.match(r"^-+$", blk_):
+                        bk_ = _blkno(blk_ + str(r[hn_i]))
+                        if any(da.measureLine(p, kmz_hp[j][0]) <= shift_max for j in kblk_.get(bk_, [])):
+                            continue
                     jn_ = kidx.nearestNeighbor(p, 1)[0]
                     if da.measureLine(p, kmz_hp[jn_][0]) <= hp_tol and _norm_no(kmz_hp[jn_][1]) not in ("", key):
                         geser_.append((i, jn_, jl_, dl_))
@@ -7126,6 +7256,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     qc.append((QgsPointXY(x, y), "HP_LUAR_BOUNDARY",
                                "%s %.1f m di luar BOUNDARY cluster (> %.0f m)" % (hid, d, bnd_tol), None, round(d, 1), bnd_tol))
             rep.append("  BOUNDARY di KMZ cluster      : %d poligon" % len(own_bnd))
+            if bnd_tebak and hp_xy:
+                rep.append("  ! folder BOUNDARY tidak dikenali: poligon '%s' (folder '%s', %s) dipakai sebagai BOUNDARY"
+                           % (bnd_tebak[1], bnd_tebak[0], bnd_tebak[2]))
+                qc.append((QgsPointXY(hp_xy[0][0], hp_xy[0][1]), "INFO_BOUNDARY_NAMA_FOLDER",
+                           "Folder BOUNDARY KMZ bernama '%s' (tidak baku); poligon '%s' (%s) dikenali dari isinya dan dipakai "
+                           "sebagai BOUNDARY cluster. Sebaiknya ganti nama folder menjadi BOUNDARY" % bnd_tebak))
             rep.append("  HP di luar BOUNDARY sendiri  : %d (> %.0f m dari garis)" % (len(out_own), bnd_tol))
             rep.append("  HP di tepi BOUNDARY (info)   : %d (<= %.0f m dari garis; galat GPS ponsel)" % (len(edge_own), bnd_tol))
         else:
@@ -8185,6 +8321,22 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 for f_ in cres["findings"]:
                     ln_ = [QgsPointXY(a_, b_) for a_, b_ in f_["line"]] if f_.get("line") else None
                     qc.append((QgsPointXY(f_["x"], f_["y"]), f_["kind"], f_["ket"], ln_, f_.get("val"), f_.get("lim")))
+                # 3.15.26 (TEGAL JATIRAWA RW 02): koordinat HPDB disalin dari cluster lain. Temuan per HP yang lahir dari
+                # koordinat salinan itu (di luar boundary, jauh dari tiang, di luar/di funnel lain, tanpa pasangan KMZ) tetap
+                # ditampilkan, tetapi diberi akar masalahnya agar tidak dibaca sebagai 87 masalah terpisah.
+                salinan_ = cres.get("copied") or []
+                if salinan_:
+                    akibat_kinds_ = ("HP_JAUH_DARI_TIANG", "HP_LUAR_BOUNDARY", "HP_LUAR_FUNNEL", "HP_DI_FUNNEL_LAIN",
+                                     "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_BERGESER", "WARN_HP_KOORDINAT_BEDA_KMZ",
+                                     "WARN_HP_JAUH_LEWAT_JALUR", "HP_DROP_LEWAT_JALAN_DEPAN", "WARN_HP_DROP_LEWAT_JALAN_DEPAN",
+                                     "INFO_HP_AKSES_DALAM")
+                    for c_ in salinan_:
+                        pts_c_ = {(round(x_, 7), round(y_, 7)) for x_, y_ in c_.get("pts") or []}
+                        tag_c_ = " | akar masalah: koordinat HPDB disalin dari cluster %s (perbaiki koordinatnya dulu)" % c_["sib"]
+                        for i_q_, it_ in enumerate(qc):
+                            if it_[1] in akibat_kinds_ and tag_c_ not in (it_[2] or "") and \
+                                    (round(it_[0].x(), 7), round(it_[0].y(), 7)) in pts_c_:
+                                qc[i_q_] = (it_[0], it_[1], (it_[2] or "") + tag_c_) + tuple(it_[3:])
                 cross_scene = cres["scene"]
                 cn = cres["counts"]
                 n_err4 = cn["dup"] + sum(1 for f_ in cres["findings"] if f_["kind"] == "WARN_ID_CLUSTER_GANDA")
@@ -8234,6 +8386,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             "ATTENTION: some houses are also recorded in / inside the boundary of a neighbouring cluster. See LINTAS CLUSTER in the report.")
                 else:
                     feedback.pushInfo("Cross-cluster: no neighbouring cluster folders near this cluster")
+                if salinan_:
+                    # standar 4 (kecocokan HPDB-KMZ): koordinat HPDB salinan cluster lain = ERROR (dinilai setelah blok
+                    # cluster saudara di atas, yang menyusun ulang teks standar 4)
+                    ok4_s_, t4_s_ = std.get(4, (None, ""))
+                    std[4] = (False, (t4_s_ + "; " if t4_s_ else "") + "; ".join(
+                        "koordinat %d HP HPDB disalin dari HPDB cluster %s (label diganti)" % (c_["n"], c_["sib"])
+                        for c_ in salinan_))
+                    getattr(feedback, "pushWarning", feedback.pushInfo)(
+                        "ATTENTION: the HPDB coordinates were copied from another cluster's HPDB (labels changed). "
+                        "See HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN in the report.")
             except Exception as e:
                 rep.append("LINTAS CLUSTER")
                 rep.append("  ! Cek lintas cluster gagal: %s" % str(e)[:200])
@@ -9134,6 +9296,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 rows_ = [meta[k_][0] for k_ in range(len(data))]
                 # pembanding resmi: nama Funnel cluster ini; bila tidak memuat nomor wilayah, nama folder cluster
                 mine_ = locals().get("mine")
+                if locals().get("salinan_"):
+                    # 3.15.26: Funnel 'cluster ini' dipilih dari letak HP; bila koordinat HPDB disalin dari cluster lain,
+                    # funnel itu milik cluster sumber salinan (JATIRAWA RW 02 -> 'RW 003 JATIRAWA'), jadi bukan pembanding RT/RW
+                    catat_rtrw_ = ("  Catatan: Funnel '%s' (letak HP) tidak dipakai sebagai pembanding - koordinat HPDB disalin "
+                                   "dari cluster lain" % (mine_[1] if mine_ else "-"))
+                    mine_ = None
+                else:
+                    catat_rtrw_ = ""
                 refs_ = ([("Funnel cluster ini", mine_[1])] if mine_ else []) + [("nama folder cluster",
                                                                                   cluster_label(outdir, hpdb))]
                 ref_src_, ref_lab_ = next(((a_, b_) for a_, b_ in refs_ if any(_kons.area_ref(b_).values())), refs_[-1])
@@ -9160,6 +9330,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 if mm_ or odd_:
                     rep.append("")
                     rep.append("RT / RW-LINGKUNGAN DI HPDB (pembanding: %s '%s' dan tetangga terdekat)" % (ref_src_, ref_lab_))
+                    if catat_rtrw_:
+                        rep.append(catat_rtrw_)
                 for m_ in mm_:
                     txt_ = m_["text"] + ": cek lokasi rumah; perbaiki kolomnya di HPDB, atau keluarkan HP bila memang " \
                                         "milik wilayah/cluster lain"
@@ -9186,8 +9358,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     if not (mm_ or odd_):
                         rep.append("")
                         rep.append("RT / RW-LINGKUNGAN (pembanding: %s '%s')" % (ref_src_, ref_lab_))
+                        if catat_rtrw_:
+                            rep.append(catat_rtrw_)
                     rep.append("  [CEK] " + txt_)
                     qc.append((data[0][1], "WARN_NAMA_BERKAS_WILAYAH_BEDA", txt_, None, len(fm_), None))
+                elif catat_rtrw_ and not (mm_ or odd_):
+                    rep.append("")
+                    rep.append("RT / RW-LINGKUNGAN (pembanding: %s '%s')" % (ref_src_, ref_lab_))
+                    rep.append(catat_rtrw_)
                 n_bad_ = sum(m_["n"] for m_ in mm_) + sum(len(o_[3]) for o_ in odd_)
                 if fm_ and not (mm_ or odd_):
                     rtrw_seg = ("RT/RW di HPDB & nama berkas", "WARNING", "; ".join(
@@ -9361,6 +9539,29 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if kmz_only:
             summ.insert(1, "  !! PERINGATAN: TANPA HPDB - hanya QC KMZ. Standar 3, 4 (HPDB vs KMZ) dan 8 tidak dicek; "
                            "bukan review lengkap.")
+        # ===== 3.15.29: HPDB perbaikan (dulu alat terpisah 'Cek & Perbaiki HPDB') - satu paket dengan Survey QC =====
+        # Hanya bila ada temuan template/wilayah HPDB. Berkas asli vendor tidak diubah; perbaikan yang PASTI benar saja
+        # (susunan 42 kolom, nama sheet HP MANAGEMENT, tulisan wilayah FINDIM); sisanya dicatat sebagai perlu manual.
+        tpl_kinds_ = ("HPDB_HEADER_TIDAK_SESUAI", "HPDB_SHEET_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH",
+                      "HPDB_WILAYAH_BEDA_FINDIM", "HPDB_KODE_POS_BEDA_FINDIM", "HPDB_ISI_DI_LUAR_TABEL")
+        if not kmz_only and hpdb and str(hpdb).lower().endswith((".xlsx", ".xlsm")) and \
+                any(it_[1] in tpl_kinds_ for it_ in qc):
+            try:
+                from . import hpdb_alat as _hal
+                att_h_ = locals().get("att") or {}
+                mst_ = _hal.load_master(_hal.find_template(funnel_dir)) if funnel_dir else None
+                fx_ = _hal.check_cluster(os.path.dirname(hpdb), att_h_, fix_dir=os.path.join(inp, "HPDB_PERBAIKAN"),
+                                         master=mst_)
+                if fx_.get("out"):
+                    rep.append("")
+                    rep.append("HPDB PERBAIKAN (otomatis, berkas asli vendor tidak diubah): %s" % fx_["out"])
+                    rep.append("  diubah otomatis: %d hal; perlu diperbaiki manual: %d hal%s" % (
+                        len(fx_.get("ubah") or []), len(fx_.get("manual") or []),
+                        "" if fx_.get("siap") else " (lihat sheet catatan di berkas itu)"))
+                    feedback.pushInfo("Corrected HPDB written: %s" % fx_["out"])
+            except Exception as e:
+                _log.note(e)
+                rep.append("  ! HPDB perbaikan tidak dibuat: %s" % str(e)[:160])
         # ===== Remarks review otomatis (<= 255 karakter, nomor baris HPDB asli) =====
         rmk = None
         try:
@@ -9384,6 +9585,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     fl_, hid_row, findim_stale_, route_int)[0] if p_[1]} - {""})
             except Exception as _e:
                 _log.note(_e)
+            alasan_ = []
+            try:      # 3.15.29: alasan reject terstruktur untuk ringkasan reject 1 halaman (Word & HTML)
+                alasan_ = _remarks.alasan_reject(fl_, hid_row, findim_stale_, route_int)
+            except Exception as _e:
+                _log.note(_e)
             if kmz_only:
                 rmk["text"] = _kt(rmk["text"])
                 rmk["length"] = len(rmk["text"])
@@ -9399,6 +9605,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 rs_["rinci"] = rmk["text"]
                 rs_["blocking"] = rmk.get("blocking") or rs_.get("blocking") or []
                 rmk = rs_
+            if kmz_only:
+                for a_ in alasan_:
+                    a_["judul"], a_["rincian"] = _kt(a_["judul"]), _kt(a_["rincian"])
+            rmk["alasan"] = alasan_ if rmk.get("status") == "REJECT" else []
             # 3.14.0: jenis data dinilai otomatis - 1 PIC/berdampingan atau cluster mandiri
             if pic_group:
                 rmk["jenis"] = "1 PIC / berdampingan dengan %s" % ", ".join(

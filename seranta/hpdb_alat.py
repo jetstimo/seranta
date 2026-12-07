@@ -263,14 +263,15 @@ def check_cluster(folder, att, fix_dir=None, feedback=None, master=None, kmd=Non
     res["sheet"] = sname
     T = res["temuan"]
     # 1. struktur sheet & header
-    if sname != "HP MANAGEMENT":
-        T.append(("INFO", "Sheet", "nama sheet '%s' (template: 'HP MANAGEMENT')" % sname))
+    # 3.15.28 (arahan atasan pengguna 7 Des 2026): nama sheet selain HP MANAGEMENT / HPDB = reject
+    if not _tpl.sheet_ok(sname):
+        T.append(("ERROR", "Sheet", "nama sheet '%s' (template: 'HP MANAGEMENT / HPDB')" % sname))
     if h != 1:
         T.append(("INFO", "Sheet", "judul di baris %d (template: baris 2)" % (h + 1)))
     hdiff, hext = _tpl.check_header(header)
     if hdiff:
         T.append(("ERROR", "Header", "%d kolom beda template: %s" % (len(hdiff), "; ".join(
-            "%s '%s' -> '%s'" % (l_, g_ or "(kosong)", w_) for l_, g_, w_ in hdiff[:8]))))
+            "%s '%s' seharusnya '%s'" % (l_, g_ or "(kosong)", w_) for l_, g_, w_ in hdiff[:8]))))
     if hext:
         T.append(("WARNING", "Header", "%d kolom tambahan setelah AP (%s ...)" % (
             len(hext), ", ".join(n_ for _l, n_ in hext[:3]))))
@@ -422,51 +423,122 @@ def _cellv(v):
     return v
 
 
-def write_template(path, cv, others):
-    """HPDB berformat template persis. openpyxl (ada di QGIS Windows) agar judul berwarna seperti template; tanpa
-    openpyxl ditulis dengan penulis xlsx Seranta (judul di baris 1)."""
-    manual = {(r, l) for r, l, _n, _v, _p in cv["manual"]}
-    try:
-        import openpyxl
-        from openpyxl.styles import Font, PatternFill
-    except ImportError:
-        sh = _xw.Sheet("HP MANAGEMENT", _tpl.TEMPLATE_EXACT)
-        for v in cv["rows"]:
-            sh.add(v)
-        sheets = [sh]
-        for n, rws in others:
-            if rws:
-                o = _xw.Sheet(n, [str(c) for c in rws[0]])
-                for r in rws[1:]:
-                    o.add([_cellv(c) for c in r])
-                sheets.append(o)
-        _xw.write(path, sheets, title="HPDB", author="Seranta")
-        return path
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "HP MANAGEMENT"
-    bold = Font(bold=True)
-    red = PatternFill("solid", fgColor="FFFFC7CE")
-    for i, name in enumerate(_tpl.TEMPLATE_EXACT, start=1):
-        c = ws.cell(row=2, column=i, value=name)
-        c.font = bold
-        c.fill = PatternFill("solid", fgColor=_tpl.HEADER_FILL[i - 1])
-        ws.column_dimensions[_tpl.col_letter(i - 1)].width = max(12, min(34, len(name) + 2))
+def _xv(ref, v, s):
+    """Sel xlsx (XML murni). Angka tetap angka, teks tetap teks (tidak ditebak ulang), kosong = sel bergaya saja."""
+    if v is None or v == "":
+        return '<c r="%s" s="%d"/>' % (ref, s) if s else ""
+    if isinstance(v, bool):
+        v = str(v)
+    if isinstance(v, (int, float)) and v == v and v not in (float("inf"), float("-inf")):
+        return '<c r="%s" s="%d"><v>%r</v></c>' % (ref, s, v)
+    t = _xw.escape(str(v)).replace("\r", "")
+    t = re.sub(u"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", t)
+    return '<c r="%s" s="%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>' % (ref, s, t[:32000])
+
+
+def _tulis_xlsx_template(path, cv, others, manual):
+    """3.15.29: HPDB template persis TANPA openpyxl (zip + XML murni): judul baris 2 berwarna seperti template, data mulai
+    baris 3, sel yang perlu diisi manusia merah, sheet lain disalin. Dulu openpyxl.Workbook(); di QGIS, setelah pipeline
+    Survey QC penuh, pemanggilan itu bisa membuat QGIS crash (access violation, uji MINAHASA 7 Des 2026)."""
+    import zipfile
+    fills = []
+    for i in range(len(_tpl.TEMPLATE_EXACT)):
+        c = _tpl.HEADER_FILL.get(i, "FF92D050")
+        if c not in fills:
+            fills.append(c)
+    red = "FFFFC7CE"
+    st_fill = {c: 2 + k for k, c in enumerate(fills)}           # cellXfs: 0 biasa, 1 merah, 2.. judul per warna
+    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+              '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/>'
+              '</font></fonts><fills count="%d"><fill><patternFill patternType="none"/></fill><fill><patternFill '
+              'patternType="gray125"/></fill>%s</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf '
+              'numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="%d"><xf numFmtId="0" '
+              'fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" '
+              'applyFill="1"/>%s</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/>'
+              '</cellStyles></styleSheet>') % (
+        3 + len(fills),
+        "".join('<fill><patternFill patternType="solid"><fgColor rgb="%s"/><bgColor indexed="64"/></patternFill></fill>'
+                % c for c in [red] + fills),
+        2 + len(fills),
+        "".join('<xf numFmtId="0" fontId="1" fillId="%d" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' % (3 + k)
+                for k in range(len(fills))))
+    ns = ('xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+    hd = _tpl.TEMPLATE_EXACT
+    o = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet %s><sheetViews><sheetView tabSelected="1" '
+         'workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView>'
+         '</sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' % ns]
+    for i, name in enumerate(hd):
+        o.append('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, max(12, min(34, len(name) + 2))))
+    o.append('</cols><sheetData><row r="2">')
+    o.append("".join(_xv("%s2" % _tpl.col_letter(i), name, st_fill[_tpl.HEADER_FILL.get(i, "FF92D050")])
+                     for i, name in enumerate(hd)))
+    o.append("</row>")
     for k, v in enumerate(cv["rows"]):
         rn = 3 + k
-        for i, x in enumerate(v, start=1):
-            c = ws.cell(row=rn, column=i, value=x if x != "" else None)
-            if (rn, _tpl.col_letter(i - 1)) in manual:
-                c.fill = red
-    ws.freeze_panes = "A3"
+        cs = "".join(_xv("%s%d" % (_tpl.col_letter(i), rn), x, 1 if (rn, _tpl.col_letter(i)) in manual else 0)
+                     for i, x in enumerate(v))
+        o.append('<row r="%d">%s</row>' % (rn, cs))
+    o.append("</sheetData></worksheet>")
+    sheets = [("HP MANAGEMENT", "".join(o))]
+    used = {"HP MANAGEMENT"}
     for n, rws in others:
-        o = wb.create_sheet(title=n[:31])
-        for r in rws:
-            o.append([_cellv(c) if c != "" else None for c in r])
+        nm = re.sub(r"[\[\]:*?/\\]", "_", str(n or "Sheet"))[:31] or "Sheet"
+        b, j = nm, 2
+        while nm.upper() in {u.upper() for u in used}:
+            nm = ("%s_%d" % (b[:28], j))
+            j += 1
+        used.add(nm)
+        x = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet %s><sheetData>' % ns]
+        for ri, r in enumerate(rws or [], start=1):
+            x.append('<row r="%d">%s</row>' % (ri, "".join(_xv("%s%d" % (_tpl.col_letter(ci), ri), _cellv(c), 0)
+                                                          for ci, c in enumerate(r))))
+        x.append("</sheetData></worksheet>")
+        sheets.append((nm, "".join(x)))
+    wb = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook %s><bookViews><workbookView activeTab="0"/>'
+          '</bookViews><sheets>' % ns]
+    rels = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">']
+    ct = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="xml" ContentType="application/xml"/>'
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+          'spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/'
+          'vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>']
+    for i, (nm, _x) in enumerate(sheets, start=1):
+        wb.append('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (_xw.escape(nm), i, i))
+        rels.append('<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+                    'worksheet" Target="worksheets/sheet%d.xml"/>' % (i, i))
+        ct.append('<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-'
+                  'officedocument.spreadsheetml.worksheet+xml"/>' % i)
+    wb.append("</sheets></workbook>")
+    rels.append('<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+                'styles" Target="styles.xml"/></Relationships>' % (len(sheets) + 1))
+    ct.append("</Types>")
+    root = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+            'Target="xl/workbook.xml"/></Relationships>')
     tmp = path + ".tmp.xlsx"
-    wb.save(tmp)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "".join(ct))
+        z.writestr("_rels/.rels", root)
+        z.writestr("xl/workbook.xml", "".join(wb))
+        z.writestr("xl/_rels/workbook.xml.rels", "".join(rels))
+        z.writestr("xl/styles.xml", styles)
+        for i, (_nm, x) in enumerate(sheets, start=1):
+            z.writestr("xl/worksheets/sheet%d.xml" % i, x)
     os.replace(tmp, path)
     return path
+
+
+def write_template(path, cv, others):
+    """HPDB berformat template persis (judul baris 2 berwarna seperti template, data baris 3, sel isian manual merah).
+    3.15.29: selalu penulis XML murni Seranta (hasil sama di QGIS dan Simpul, tanpa openpyxl)."""
+    manual = {(r, l) for r, l, _n, _v, _p in cv["manual"]}
+    return _tulis_xlsx_template(path, cv, others, manual)
 
 
 def _h(s):

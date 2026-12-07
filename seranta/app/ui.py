@@ -568,8 +568,9 @@ class AboutPage(QWidget):
 
 # ------------------------------------------------------------------ jendela utama
 class MainWindow(QMainWindow):
-    PAGES = [("home", "Beranda"), ("hpdb", "1. Cek HPDB"), ("qc", "2. Survey QC"),
-             ("map", "3. Peta & Temuan"), ("hist", "Riwayat"), ("upd", "Pembaruan"), ("about", "Tentang")]
+    # 3.15.29: Cek HPDB sudah satu paket di Survey QC (halaman terpisah tidak ditampilkan lagi)
+    PAGES = [("home", "Beranda"), ("qc", "1. Survey QC"),
+             ("map", "2. Peta & Temuan"), ("hist", "Riwayat"), ("upd", "Pembaruan"), ("about", "Tentang")]
 
     def __init__(self, update_check=True, imported=None):
         super().__init__()

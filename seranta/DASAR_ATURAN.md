@@ -535,9 +535,11 @@ persilangan" bukan jaminan bila ruas baru belum terpetakan di OSM.
 ## Tambahan 3.15.18 - Standar template HPDB & folder POLE KMZ (arahan pengguna "UPDATE SERANTA 2 DES 2026", keputusan REJECT)
 Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard ..." (TEMPLATE_STD, bawaan aktif) untuk mematikan saat memeriksa data lama.
 1. HPDB_HEADER_TIDAK_SESUAI (reject): judul kolom A-AP (42 kolom) harus sama persis dengan template - urutan, huruf besar/kecil, ejaan. Spasi di awal/akhir sel diabaikan (template sendiri menulis 'HOMEPASS_BUSINESS_SEGMENT '). Kolom setelah AP = WARN_HPDB_KOLOM_TAMBAHAN (warning). Per 3 Des 2026 seluruh 52 HPDB data uji/RESUBMIT memakai template lama 63 kolom (HOMEPASS_HOUSE_NUMBER, CUSTOMER_ACTIVATION_DATE, CUSTOMER_BILLING_CYCLE, NNI1_HOSTNAME di AP).
+1b. HPDB_SHEET_TIDAK_SESUAI (reject, 3.15.28, arahan atasan pengguna 7 Des 2026): nama sheet data HP harus 'HP MANAGEMENT' atau 'HPDB'. Huruf besar/kecil dan spasi di awal/akhir/ganda diabaikan; ejaan lain ('ROW to COLUMN', 'Sheet1', 'HP_MANAGEMENT') = reject. Hanya untuk HPDB Excel (CSV tidak bersheet). Berlaku juga di HPDB Check & Fix (dulu INFO).
 2. HPDB_ISIAN_WAJIB_SALAH (reject; sel merah template): C = 'IFORTE SOLUSI INFOTEK'; T = JALAN / GANG / LORONG (JL, GG salah); X terisi (nomor apa pun, '?-24' sah; kosong/'-' salah); AC-AG terisi; AH-AI koordinat terisi; AJ = HOME / NON-HOME ('NON HOME' tanpa tanda hubung salah). Baris dinilai bila >= 3 sel terisi.
 2b. HPDB_ISI_DI_LUAR_TABEL (reject; tambahan 3.15.23, arahan pengguna 4 Des 2026, HPDB DUSUN DARUSSALAM): sel berisi pada baris di bawah judul di kolom yang tidak berjudul (kanan kolom terakhir atau kolom kosong di tengah) = catatan/coretan kerja yang tertinggal (contoh: label rumah dan 'ok' / 'Nooook' di kolom BM-BN). HPDB hanya boleh berisi tabel template. Berlaku di Survey QC dan Cek HPDB. Baris yang hanya berisi koordinat tanpa data HP lain (sisa tempelan kolom lat/long di bawah tabel, contoh JAYAMEKAR RW 02 baris 145-282) juga termasuk di sini dan TIDAK dihitung sebagai HP.
-2c. HPDB_KOORDINAT_TERGESER (reject; 3.15.23, JAYAMEKAR RW 02): baris HPDB yang koordinatnya tepat (<= toleransi pasangan) di titik KMZ berlabel lain, sedangkan titik KMZ berlabel sama dengan baris itu berjarak > hp_shift_max (30 m). Penyebab umum: kolom koordinat ditempel bergeser/ganda, sehingga HPDB tampak 'koordinat sama' padahal KMZ (Google Earth) tidak punya duplikat. Pola tempel ganda dan baris koordinat sisa disebut di temuan.
+2c. HPDB_KOORDINAT_TERGESER (reject; 3.15.23, JAYAMEKAR RW 02): baris HPDB yang koordinatnya tepat (<= toleransi pasangan) di titik KMZ berlabel lain, sedangkan titik KMZ berlabel sama dengan baris itu berjarak > hp_shift_max (30 m). Penyebab umum: kolom koordinat ditempel bergeser/ganda, sehingga HPDB tampak 'koordinat sama' padahal KMZ (Google Earth) tidak punya duplikat. Pola tempel ganda dan baris koordinat sisa disebut di temuan. Sejak 3.15.27 (BITUNG MANEMBO NEMBO ATAS Ling. 02): bila kolom HOMEPASS_ADDRESS_BLOCK terisi, blok + nomor rumah (A + 18 = 'A-18', 'B-05' = B + 5) yang cocok dengan label titik KMZ dalam hp_shift_max adalah rumah yang sama, bukan koordinat tergeser walau ada titik survei '?-18' di tempat lain.
+2d. HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN (reject; 3.15.26, TEGAL JATIRAWA RW 02, 7 Des 2026): >= 60% HP (min. 5) berkoordinat sama persis (<= 0,5 m) dengan HP cluster saudara berkode lain, label pasangan <= 20% sama, dan >= 80% titik itu di luar BOUNDARY cluster ini (> 10 m) serta di dalam BOUNDARY cluster saudara = kolom koordinat HPDB disalin dari HPDB cluster lain (label diganti). Satu temuan untuk satu akar masalah: temuan per HP akibat koordinat salinan (di luar boundary, jauh dari tiang, di luar/di funnel lain, tanpa pasangan KMZ) tetap ditampilkan dengan keterangan akar masalahnya, tetapi tidak menjadi alasan reject terpisah; Funnel yang dipilih dari letak HP tidak dipakai sebagai pembanding RT/RW. Arah kebalikannya (cluster saudara yang menyalin) hanya dicatat di laporan cluster ini. Label sama = versi lain cluster yang sama (aturan lama, dilewati).
 3. Kolom AC-AF dibandingkan FINDIM seperti sebelumnya (ADMIN_*); kolom AG kode pos yang beda FINDIM = HPDB_KODE_POS_BEDA_FINDIM (reject; dulu hanya info).
 4. KMZ_FOLDER_POLE_TIDAK_SESUAI (reject): subfolder langsung di folder POLE hanya 'NP 6M', 'NP 7M', 'NP 9M', 'EP' (nama persis, boleh tidak lengkap). Nama lain (NP6, NP 7, 6M, T6, NEW POLE, EXT POLE, NP_6M), titik tiang langsung di POLE, atau KMZ tanpa folder POLE = reject. Isi di dalam subfolder baku tidak dinilai.
 
@@ -570,3 +572,35 @@ Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard
   harus sama dengan baris FINDIM (Pondok Rajeg Kec. Cibinong ditulis KOTA BOGOR -> BEDA_KOTA; dulu lolos), dan 'BOGOR'
   tanpa jenis untuk kelurahan yang ada di keduanya (kecamatan tidak membedakan) -> BEDA_KOTA dengan dua saran.
 - Perbaikan bug: sebagian besar temuan ID "belum di OLT CLUSTER" itu salah baca. Baris baru di sheet FINDIM 'OLT CLUSTER IOH' sering hanya berisi Cluster ID + nama, tanpa kolom OLT, dan baris berkolom < 3 dilewati. Kini baris ini dibaca, dengan OLT "(OLT belum diisi di FINDIM)", dan cache FINDIM versi 4. Contoh: Girian Atas L01-L06, Slawi Kulon, Lampermai (cek HPDB 3 Des 2026), serta 23 cluster uji.
+
+## Tambahan 3.15.29 - satu paket Survey QC & ringkasan reject 1 halaman (arahan pengguna 7 Des 2026)
+- Cek HPDB tidak lagi alat terpisah: Survey QC sudah memuat semua cek HPDB (sheet, header, isian wajib, wilayah, kode pos,
+  isi di luar tabel, pasangan HPDB-KMZ menurut lat-long). Bila ada temuan HPDB, Survey QC sekaligus menyusun HPDB perbaikan
+  ke template persis di INPUT_<cluster>\HPDB_PERBAIKAN (mesin yang sama dengan HPDB Check & Fix; data asli tidak diubah).
+- LAPORAN_QC.docx = 1 halaman untuk desainer awal: hanya alasan REJECT (status, remarks, tabel alasan). Tiap alasan berisi
+  judul, rincian, maks. 2 bukti spesifik (ID temuan, baris HPDB/label, nilai vs aturan, koordinat), '+N lokasi lain',
+  perbaikan, dan peta bukti untuk temuan berlokasi. Catatan/peringatan/info tidak masuk. Tanpa reject: satu kalimat.
+- Sumber alasan = remarks.alasan_reject: hanya frasa remarks yang blocking (sama dengan keputusan REJECT), satu baris per
+  akar masalah. Tidak ada aturan baru dan tidak ada temuan yang dinaikkan menjadi reject; ringkasan hanya menyajikan ulang.
+- RINGKASAN_QC.html: bagian atas = ringkasan yang sama dengan Word; detail lengkap (peta, semua standar, semua temuan)
+  dilipat di balik tombol untuk reviewer.
+- 3.15.30 (arahan pengguna 7 Des 2026: 'copy koordinat dan lain-lain yang tadinya ada ... jangan hilang'): halaman 1
+  Word tetap ringkasan reject, ditambah koordinat + tautan Google Maps per alasan berpeta; mulai halaman 2 lampiran
+  lengkap seperti sebelum 3.15.29 (ringkasan per aturan, SEMUA temuan dengan lokasi lat/lon, tautan Maps, gambar peta,
+  kolom catatan reviewer). HTML: tiap alasan diberi koordinat + tombol 'Salin koordinat', Satelit/Earth 3D dan tautan
+  ke temuannya; detail lengkap (tombol Koordinat, Salin tautan, Salin gambar, Data sumber) TERBUKA bawaan. Peta temuan
+  interaktif (Citra satelit / Peta jalan OSM / tanpa peta dasar) kembali langsung tampil (3.15.29 menaruhnya di luar
+  layar); kepala laporan kembali memuat tombol saring tingkat, 'Jalur aturan' dan profil desain.
+- Verifikasi data nyata (7 Des 2026): MANEMBO NEMBO ATAS L02 - rentang NP-63/NP-05 309 m dan NP-02/NP-03 125 m dicek ulang
+  independen dari KMZ; label '?-47' dan '?-55' memang tertulis dua kali di HPDB (baris 40/41, 49/50). JATIRAWA RW 02 - Funnel
+  ID 2292637189 = 'RW 003 JATIRAWA' dan 87 HP berjarak s/d 979 m dari tiang KMZ (koordinat HPDB tidak sesuai KMZ).
+- BOUNDARY dikenali walau salah ketik / bernama lain (LHOKSEUMAWE DUSUN MERIAM, 7 Des 2026: folder 'Boundarry' ->
+  dulu reject palsu 'KMZ tanpa poligon BOUNDARY'). (1) Pola nama menerima huruf dobel/hilang (Boundarry, Boundry, Boudary,
+  Boundery, Boundaries, Boundary_1) dan tidak menangkap Border/Bonder/Boundless; diuji pada 5403 nama folder dari 622 KMZ/KML
+  nyata: satu-satunya perubahan = 'Boundarry'. (2) Bila tetap tidak ada folder BOUNDARY, poligon dipilih MENURUT ISI: poligon
+  bukan Funnel/RFS/area larangan/folder tiang-jalur yang memuat >= 60% (min. 3) titik homepass KMZ (tiang bila tanpa HP) dan
+  jelas terbanyak (poligon kedua < separuhnya); satu-satunya poligon tanpa titik acuan juga diterima. Dicatat sebagai
+  INFO_BOUNDARY_NAMA_FOLDER (bukan alasan reject) dengan nama folder, nama poligon dan isinya. Kasus regresi:
+  meriam_boundarry, meriam_boundary_isi.
+- HPDB perbaikan ditulis penulis XML murni Seranta (tanpa openpyxl): openpyxl.Workbook() membuat QGIS crash (access
+  violation) setelah pipeline Survey QC penuh (uji MINAHASA). Hasil identik sel per sel dengan versi openpyxl pada 6 cluster.

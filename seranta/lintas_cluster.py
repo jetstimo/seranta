@@ -977,6 +977,68 @@ def seq_labels_restart(own_hp, sib_hp, min_common=5, frac=0.5, far_m=100.0):
     return ds[len(ds) // 2] > far_m
 
 
+def copied_from(own, sib, pairs, bnd_tol=10.0, max_same_label=0.2, min_share=0.8):
+    """3.15.26: koordinat HPDB DISALIN dari HPDB cluster lain (TEGAL JATIRAWA RW 02, 7 Des 2026: 87 HP = baris 4-90 HPDB
+    RW 03 dengan label diganti). pairs = [(hp cluster ini, hp cluster saudara)] berkoordinat sama persis.
+    Syarat ketat: label pasangan hampir semua berbeda (label sama = versi lain cluster yang sama, aturan lama), lalu arah
+    salinan dari BOUNDARY: titik itu di luar BOUNDARY cluster ini dan di dalam BOUNDARY cluster saudara -> cluster INI yang
+    menyalin ('ini', ERROR di sini). Kebalikannya -> cluster saudara yang menyalin ('itu', catatan saja di sini).
+    Tanpa BOUNDARY / tidak tegas -> '?' (catatan, tidak ada temuan). None bila bukan pola salinan."""
+    n = len(pairs)
+    if n < 5:
+        return None
+    same = sum(1 for h, q in pairs if norm_name(h.get("hn")) and norm_name(h.get("hn")) == norm_name(q.get("hn")))
+    if same > max_same_label * n:
+        return None
+    ob, sb = own.get("bnd") or [], sib.get("bnd") or []
+    own_out = own_in = sib_in = sib_out = 0
+    for h, _q in pairs:
+        do = depth_m(h["x"], h["y"], ob) if ob else None
+        ds = depth_m(h["x"], h["y"], sb) if sb else None
+        if do is not None:
+            own_out += do < -bnd_tol
+            own_in += do >= -bnd_tol
+        if ds is not None:
+            sib_in += ds >= -bnd_tol
+            sib_out += ds < -bnd_tol
+    k = min_share * n
+    if ob and own_out >= k and (not sb or sib_in >= k):
+        arah = "ini"            # titik di wilayah cluster saudara, bukan di wilayah sendiri: cluster ini yang menyalin
+    elif sb and sib_out >= k and (not ob or own_in >= k):
+        arah = "itu"            # titik di wilayah sendiri, bukan di wilayah cluster saudara: cluster itu yang menyalin
+    else:
+        arah = "?"
+    h0, q0 = pairs[0]
+    own_rows = _rows_txt([h for h, _q in pairs], 40)
+    sib_rows = _rows_txt([q for _h, q in pairs], 40)
+    contoh = "%s '%s' = '%s'%s" % (h0.get("hid") or "-", h0.get("hn") or "-", q0.get("hn") or "-",
+                                   (" baris %d HPDB %s" % (q0["row"], sib["label"])) if q0.get("row") else "")
+    if arah == "ini":
+        ket = ("%d dari %d HP HPDB cluster ini%s berkoordinat sama persis dengan HP cluster %s%s, tetapi labelnya berbeda "
+               "(mis. %s): kolom koordinat HPDB disalin dari HPDB cluster lain. %d titik itu di luar BOUNDARY KMZ cluster ini%s. "
+               "Isi ulang koordinat HPDB dari titik KMZ cluster ini; HP di luar boundary, jarak ke tiang dan RT/RW dinilai "
+               "ulang setelah koordinat benar" % (
+                   n, len(own["hp"]), own_rows, sib["label"], sib_rows.replace(" (baris", " (HPDB baris"), contoh,
+                   own_out, (", di dalam BOUNDARY cluster %s" % sib["label"]) if sb else ""))
+        return {"arah": arah, "n": n, "rows": [h.get("row") for h, _q in pairs if h.get("row")],
+                "pts": [(h["x"], h["y"]) for h, _q in pairs],
+                "sib": sib["label"],
+                "report": "%d HP berkoordinat sama dengan cluster ini tetapi label berbeda dan di luar BOUNDARY cluster ini: "
+                          "KOORDINAT HPDB CLUSTER INI DISALIN DARI CLUSTER ITU (ERROR, lihat temuan "
+                          "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN)" % n,
+                "finding": {"x": h0["x"], "y": h0["y"], "kind": "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN", "ket": ket,
+                            "val": n, "lim": None, "line": None, "other": sib["label"], "other_row": q0.get("row"),
+                            "other_file": sib.get("hpdb") or sib.get("kmz")}}
+    if arah == "itu":
+        return {"arah": arah, "n": n, "sib": sib["label"],
+                "report": "%d HP cluster itu memakai koordinat HP cluster ini%s dengan label lain dan titiknya di luar "
+                          "BOUNDARY cluster itu: koordinat HPDB cluster itu disalin dari cluster ini (perbaikan di cluster "
+                          "itu, bukan alasan reject cluster ini)" % (n, own_rows)}
+    return {"arah": arah, "n": n, "sib": sib["label"],
+            "report": "%d HP berkoordinat sama dengan cluster ini tetapi label berbeda: salah satu HPDB kemungkinan menyalin "
+                      "koordinat yang lain; arah salinan tidak bisa dipastikan dari BOUNDARY - cek manual" % n}
+
+
 def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, near_km=2.0, same_frac=0.6,
             label_m=25.0, fuzzy_m=30.0, fuzzy=0.85, bldg_m=2.0, street_m=30.0, label_warn_m=50.0,
             pole_same_m=1.0, pic_gap_m=300.0, hp_per_spl=32, fdt_cap=384, ratio=4, induk_frac=0.5, route_dup_m=30.0,
@@ -1038,6 +1100,17 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                 matched.append((h, best))
         n_exact = sum(1 for _h, b in matched if b[0] == 0)
         if s["hp"] and n_exact >= same_frac * min(len(s["hp"]), len(own["hp"])) and n_exact >= 5:
+            # 3.15.26 (TEGAL JATIRAWA RW 02, 7 Des 2026): koordinat sama persis TETAPI label berbeda = kolom koordinat HPDB
+            # disalin dari cluster lain (87 HP RW 02 = baris 4-90 HPDB RW 03, label 'FLAMBOYAN ?-1' diganti 'AKASIA 7').
+            # Dulu hanya 'versi lain cluster yang sama' sehingga akarnya tidak terbaca: 87 HP di luar boundary / jauh dari
+            # tiang dan RT/RW dinilai dengan funnel cluster sumber salinan.
+            salin = copied_from(own, s, [(h, s["hp"][b[2]]) for h, b in matched if b[0] == 0], bnd_tol)
+            if salin:
+                if salin["arah"] == "ini":
+                    F.append(salin["finding"])
+                    res["copied"] = res.get("copied", []) + [salin]
+                res["skipped"].append((s["label"], salin["report"]))
+                continue
             res["skipped"].append((s["label"], "%d dari %d HP berkoordinat sama dengan cluster ini: kemungkinan versi lain "
                                                "cluster yang sama (bukan cluster saudara)" % (n_exact, len(s["hp"]))))
             continue

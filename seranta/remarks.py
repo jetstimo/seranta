@@ -35,6 +35,9 @@ BLOCKING_WARN = {"WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_ID_CLUSTER_GANDA"
 # Reject ditulis sebagai 'Catatan penting: ...' setelah alasan reject
 IMPORTANT_WARN = {"WARN_GANG_PERLU_TIANG"}
 
+# 3.15.26: penanda temuan per HP yang lahir dari koordinat HPDB salinan cluster lain (ditambahkan buat_input_desain)
+SALINAN_TAG = "akar masalah: koordinat HPDB disalin dari cluster"
+
 # 3.13.0: kode integritas jalur. Sebelum 3.13.0 ujung jalur & percabangan tanpa tiang tidak masuk remarks (hanya di
 # QC_TEMUAN), sehingga jalur yang ujungnya tanpa tiang bisa lolos 'Approve'. Saklar profil route_integrity=false -> remarks
 # identik 3.12.0.
@@ -47,6 +50,7 @@ ROUTE_KEYS = {"JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", 
 # Urutan prioritas (paling berat dulu). Kode yang tidak ada di sini tidak masuk remarks.
 PRIORITY = [
     "CLUSTER_GANDA_DESAIN",                                                                             # 3.15.8
+    "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN",                                                              # 3.15.26 akar masalah
     "CLUSTER_LAIN_DIGABUNG", "BOUNDARY_MEMUAT_CLUSTER_LAIN", "HP_DUPLIKAT_LINTAS_CLUSTER", "HP_DI_RFS_DONE", "HP_DI_RFS_EXTENSION", "HP_DI_FUNNEL_LAIN",
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
@@ -62,7 +66,7 @@ PRIORITY = [
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_KMZ_TIDAK_ADA_DI_HPDB",
     "HP_SUDAH_ADA_DI_DESIGN_LITE", "TIANG_BARU_SUDAH_ADA", "WARN_TIANG_GANDA_LINTAS_CLUSTER", "WARN_ID_CLUSTER_GANDA",
     "BOUNDARY_TIDAK_ADA", "TIANG_BARU_GANDA_SAUDARA", "WARN_CLUSTER_GANDA_DESAIN", "WARN_TIANG_BARU_DEKAT_SAUDARA",          # 3.15.8
-    "HPDB_HEADER_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH", "HPDB_KODE_POS_BEDA_FINDIM", "KMZ_FOLDER_POLE_TIDAK_SESUAI",  # 3.15.18
+    "HPDB_HEADER_TIDAK_SESUAI", "HPDB_SHEET_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH", "HPDB_KODE_POS_BEDA_FINDIM", "KMZ_FOLDER_POLE_TIDAK_SESUAI",  # 3.15.18
     "HPDB_WILAYAH_BEDA_FINDIM",                                                                    # 3.15.21 reject
     "HPDB_ISI_DI_LUAR_TABEL",                                                                      # 3.15.23 reject
     "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
@@ -206,6 +210,26 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         if k:
             by.setdefault(k, []).append(f)
     out, notes = [], []
+    # 3.15.26 (TEGAL JATIRAWA RW 02, 7 Des 2026): koordinat HPDB disalin dari cluster lain = satu akar masalah. Temuan per
+    # HP yang ditandai berasal dari koordinat salinan (di luar boundary, jauh dari tiang, ...) tidak dijadikan alasan
+    # terpisah; jumlahnya dicatat sekali. Remarks dulu: 'ada homepass di luar boundary, ada homepass >50 m ke tiang ...'.
+    if by.get("HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN"):
+        akibat = {}
+        for k in list(by):
+            if k == "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN":
+                continue
+            sisa = [f for f in by[k] if SALINAN_TAG not in (f.get("ket") or "")]
+            if len(sisa) < len(by[k]):
+                akibat[k] = len(by[k]) - len(sisa)
+                if sisa:
+                    by[k] = sisa
+                else:
+                    del by[k]
+        if akibat:
+            word = {"HP_LUAR_BOUNDARY": "di luar boundary", "HP_JAUH_DARI_TIANG": "jauh dari tiang",
+                    "HP_LUAR_FUNNEL": "di luar funnel", "HP_DI_FUNNEL_LAIN": "di funnel lain"}
+            notes.append("akibat koordinat HPDB salinan (dinilai ulang setelah koordinat diperbaiki): %s" % ", ".join(
+                "%d HP %s" % (v, word.get(k, k.lower().replace("_", " "))) for k, v in akibat.items()))
     # HP yang sudah disebut sebagai 'HP >50 m ke tiang' tidak disebut lagi sebagai 'jauh dari jalur, akses ...' (satu
     # titik, satu akar masalah; review Tomohon 2026: titik 1-6 dan 41-43 Lingk. 5 tertulis dua kali, memakan 255 karakter)
     jauh_rows = {r for f in by.get("HP_JAUH_DARI_TIANG", [])
@@ -762,6 +786,11 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "header HPDB beda template HP MANAGEMENT (%s kolom: %s)" % (
                 m.group(1) if m else "-", ", ".join(cols[:5]) + (" dst" if len(cols) > 5 or "dst" in L[0]["ket"] else "")),
                 "header HPDB beda template", blocking=True)
+        elif key == "HPDB_SHEET_TIDAK_SESUAI":
+            # 3.15.28 (arahan atasan pengguna 7 Des 2026): nama sheet HP MANAGEMENT / HPDB, selain itu reject
+            m = re.search(r"sheet HPDB '(.*?)' \(", L[0]["ket"] or "")
+            add(key, "nama sheet HPDB '%s' (seharusnya 'HP MANAGEMENT' / 'HPDB')" % (m.group(1) if m else "-"),
+                "nama sheet HPDB salah", blocking=True)
         elif key == "HPDB_ISIAN_WAJIB_SALAH":
             parts = []
             for f in L:
@@ -796,6 +825,23 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                 bag.append("%s baris koordinat saja di bawah tabel (baris %s)" % (mk.group(1), mk.group(2)))
             add(key, "ada catatan/isian di luar tabel HPDB (%s): hapus" % ("; ".join(bag) or "kolom tanpa judul"),
                 "isian di luar tabel HPDB", blocking=True)
+        elif key == "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN":
+            # 3.15.26: satu frasa per cluster sumber; nomor baris HPDB cluster ini dari keterangan '(baris ...)' pertama
+            parts, shorts = [], []
+            for f in L:
+                ket_ = f["ket"] or ""
+                m = re.match(r"^(\d+) dari \d+ HP HPDB cluster ini(?: \(baris ([^)]+)\))? berkoordinat sama persis dengan HP "
+                             r"cluster (.+?)(?: \(HPDB baris ([^)]+)\))?, tetapi", ket_)
+                if not m:
+                    parts.append("koordinat HPDB disalin dari cluster lain")
+                    shorts.append("koordinat HPDB disalin dari cluster lain")
+                    continue
+                src = short_cluster(m.group(3))
+                parts.append("koordinat %s HP HPDB%s sama persis dgn cluster %s%s; label diganti: isi ulang dari KMZ" % (
+                    m.group(1), (" baris " + m.group(2)) if m.group(2) else "", src,
+                    (" (baris %s)" % m.group(4)) if m.group(4) else ""))
+                shorts.append("koordinat %s HP HPDB disalin dari cluster %s" % (m.group(1), src))
+            add(key, "; ".join(parts), "; ".join(shorts), blocking=True)
         elif key == "HPDB_KOORDINAT_TERGESER":
             # 3.15.23 (JAYAMEKAR RW 02, 4 Des 2026): kolom koordinat HPDB tergeser / ditempel ganda
             m = re.match(r"^(\d+) baris HPDB", L[0]["ket"] or "")
@@ -975,11 +1021,13 @@ SIMPLE = {
     "WARN_ID_CLUSTER_GANDA": "ID cluster juga dipakai cluster lain",
     "ADMIN_": "data wilayah administrasi tidak sesuai",
     "HPDB_HEADER_TIDAK_SESUAI": "header HPDB tidak sesuai template HP MANAGEMENT",
+    "HPDB_SHEET_TIDAK_SESUAI": "nama sheet HPDB harus HP MANAGEMENT atau HPDB",
     "HPDB_ISIAN_WAJIB_SALAH": "isian wajib HPDB (kolom merah template) kosong atau salah",
     "HPDB_KODE_POS_BEDA_FINDIM": "kode pos HPDB berbeda dengan FINDIM",
     "HPDB_WILAYAH_BEDA_FINDIM": "tulisan wilayah HPDB (kelurahan s/d provinsi) tidak identik dengan FINDIM: samakan persis",
     "HPDB_ISI_DI_LUAR_TABEL": "ada catatan/coretan atau sisa isian di luar tabel HPDB: hapus",
     "HPDB_KOORDINAT_TERGESER": "koordinat HPDB tergeser (memakai koordinat rumah lain): isi ulang dari titik KMZ",
+    "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN": "koordinat homepass di HPDB disalin dari cluster {c} (label diganti), isi ulang dari titik KMZ",
     "KMZ_FOLDER_POLE_TIDAK_SESUAI": "nama subfolder POLE di KMZ harus NP 6M, NP 7M, NP 9M atau EP",
     "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN": "wilayah belum bisa diverifikasi karena data FINDIM tidak konsisten",
     "BOUNDARY_TIDAK_ADA": "KMZ belum memuat boundary cluster",
@@ -1078,6 +1126,23 @@ def _simple_of(p):
         nm = _names_in(p[2])
         tpl = tpl.replace(" {c}", (" " + ", ".join(nm)) if nm else " lain")
     return tpl
+
+
+def alasan_reject(findings, rowmap=None, findim_stale=False, route=True):
+    """3.15.29: satu entri per ALASAN REJECT (frasa penghalang yang SAMA dengan keputusan remarks; tidak ada penilaian baru),
+    urut prioritas remarks, untuk ringkasan reject 1 halaman (Word & HTML).
+    -> [dict(key, judul, rincian, temuan=[dict kind/ket/val/lim])]; kosong bila tidak ada alasan reject."""
+    ph, _notes = phrases(findings, rowmap, findim_stale, route)
+    out, seen = [], set()
+    for p in sorted((p for p in ph if p[1]), key=lambda t: t[0]):
+        key = getattr(p, "key", "")
+        if (key, p[2]) in seen:
+            continue
+        seen.add((key, p[2]))
+        judul = str(_simple_of(p) or p[3] or p[2] or key or "alasan reject")
+        out.append({"key": key, "judul": judul[:1].upper() + judul[1:], "rincian": p[2],
+                    "temuan": [f for f in getattr(p, "fl", []) if f.get("ket")]})
+    return out
 
 
 def build_simple(findings, rowmap=None, findim_stale=False, max_len=MAX_LEN, route=True):

@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.15.30
+
+Helpful tools are back in the reports - page 1 of the Word report stays the one-page list of reject reasons, now with the coordinates and a Google Maps link of each mapped reason; from page 2 an appendix again holds the full QC as before 3.15.29 (summary per rule, every finding with lat/lon, Google Maps link, map picture and a reviewer note field). In the HTML report each reject reason has its coordinates with a Copy coordinates button, satellite / Earth 3D links and a link to the finding, and the full detail (Coordinates, Copy link, Copy picture, Source data buttons) is open by default. The interactive findings map (satellite / street map / offline) shows again right in the report, and the report header again has the severity filter buttons, the rule track and the design profile.
+
+## 3.15.29
+
+Reports for designers - the Word report is now ONE page with only the reject reasons (the same reasons as the remarks decision, no new judgement), each with the specific problem, evidence (finding ID, data, coordinates, small map) and the fix; the HTML report opens with the same summary and keeps the full reviewer detail folded below. HPDB Check & Fix is merged into Survey QC: when the HPDB breaks the template or FINDIM, the corrected HPDB is written to INPUT\HPDB_PERBAIKAN (the vendor file is not changed); the separate tool is no longer shown on the home page. Boundary folder recognition: misspelled folder names with doubled or missing letters ('Boundarry', 'Boundry', 'Boudary', 'Boundaries') are recognised; when no boundary folder is recognised at all, the boundary polygon is found by its content (the polygon that holds the KMZ homepasses) and a note names the folder for the reviewer, instead of a false 'KMZ without BOUNDARY' reject. The corrected HPDB is written without openpyxl (fixes a QGIS crash after the full Survey QC run).
+
+## 3.15.28
+
+New check HPDB_SHEET_TIDAK_SESUAI - the homepass sheet must be named 'HP MANAGEMENT' or 'HPDB' (case and extra spaces ignored); any other name is a reject, in Survey QC and in HPDB Check & Fix. HPDB Check & Fix now writes header differences as "'written' seharusnya 'expected'".
+
+## 3.15.27
+
+Fix false positive in HPDB_KOORDINAT_TERGESER - a house number with a block (HPDB block 'A', number '18') that sits on the KMZ point 'A-18' is now the same house, instead of being compared with the survey point '?-18' and reported as shifted.
+
+## 3.15.26
+
+New check HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN - HPDB coordinates copied from another cluster's HPDB with the labels changed are reported as one root cause (reject), instead of dozens of homepasses outside the boundary and far from poles; the RT/RW check no longer uses the funnel picked from copied coordinates.
+
 ## 3.15.25
 
 Qt6 compatibility - the map window uses the scoped enum QFrame.Shape.NoFrame (clears the Qt6 check); no change in behaviour.

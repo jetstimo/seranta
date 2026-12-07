@@ -605,7 +605,10 @@ TOOL1_KIND = [
      "toleransi GPS ponsel).", "Cukup dicatat; bila mau rapi, geser garis BOUNDARY bersama."),
     ("WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "BOUNDARY cluster ini tumpang tindih dengan BOUNDARY cluster saudara dan di "
      "irisan itu ada rumah.", "Gambar ulang garis batas bersama sehingga tidak ada rumah yang masuk dua BOUNDARY."),
-    ("INFO_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "Irisan tipis antara BOUNDARY cluster ini dan cluster saudara, tanpa rumah di "
+    ("INFO_BOUNDARY_NAMA_FOLDER", "Folder poligon batas cluster di KMZ tidak bernama BOUNDARY (mis. salah ketik). Seranta "
+     "mengenali poligon batas dari isinya (poligon yang melingkupi titik homepass KMZ) dan memakainya sebagai BOUNDARY.",
+     "Ganti nama folder menjadi BOUNDARY; pastikan poligon itu memang batas cluster ini."),
+    ("INFO_BOUNDARY_BERIRISAN_CLUSTER_LAIN","Irisan tipis antara BOUNDARY cluster ini dan cluster saudara, tanpa rumah di "
      "dalamnya.", "Cukup dicatat (garis batas digambar tangan)."),
     ("WARN_ID_CLUSTER_GANDA", "ID cluster yang sama dipakai di file dua cluster berbeda (sering karena nama file disalin).",
      "Pastikan nama file HPDB, KMZ dan BAKP memakai ID cluster masing-masing."),
@@ -658,24 +661,30 @@ TOOL1_KIND = [
      "lokasinya ke Funnel cluster lain (dua Funnel tumpang tindih). Rumahnya sah untuk cluster ini; yang perlu dirapikan "
      "adalah data Funnel. Risikonya rumah yang sama diajukan dua kali.",
      "Pastikan rumah ini tidak ikut diajukan di HPDB cluster lain itu, dan minta tim Funnel merapikan irisannya."),
+    ("HPDB_SHEET_TIDAK_SESUAI", "Nama sheet data homepass di HPDB bukan 'HP MANAGEMENT' atau 'HPDB' (mis. 'ROW to "
+     "COLUMN', 'Sheet1'). Mulai 3.15.28 (arahan atasan, 7 Des 2026) nama sheet lain = reject. Huruf besar/kecil dan "
+     "spasi berlebih diabaikan.",
+     "Ganti nama sheet data HP menjadi HP MANAGEMENT (atau HPDB). HPDB perbaikan otomatis ada di folder "
+     "HPDB_PERBAIKAN hasil QC."),
     ("HPDB_HEADER_TIDAK_SESUAI", "Judul kolom HPDB tidak sama persis dengan template HP MANAGEMENT (HPDB_202505IFT_): "
      "kolom A sampai AP harus berurutan dengan huruf besar/kecil dan ejaan yang sama. Beda sedikit saja = reject "
      "(mulai 3.15.18). Contoh yang sering terjadi: HOMEPASS_HOUSE_NUMBER (seharusnya HOMEPASS_ADDRESS_NUMBER), "
      "CUSTOMER_ACTIVATION_DATE, NNI1_HOSTNAME (seharusnya DWELLING_TYPE), HOMEPASS_LONGTITUDE.",
-     "Jalankan Seranta > HPDB Check & Fix: HPDB disusun ulang otomatis ke 42 kolom template (judul baris 2, data "
-     "mulai baris 3) di folder _HPDB_SESUAI_TEMPLATE; kirim berkas itu ke vendor/ganti HPDB lama setelah dicek."),
+     "Pakai template HPDB_202505IFT_ (judul kolom A-AP persis, judul di baris 2). HPDB yang sudah disusun ulang ke 42 "
+     "kolom template ada di folder HPDB_PERBAIKAN hasil QC: cek, lalu pakai/kirim berkas itu."),
     ("HPDB_ISIAN_WAJIB_SALAH", "Sel yang diberi warna merah di template HP MANAGEMENT wajib terisi dengan benar: kolom C "
      "IFORTE SOLUSI INFOTEK, kolom T JALAN / GANG / LORONG (bukan JL atau GG), kolom X nomor rumah, kolom AC-AG wilayah "
      "dan kode pos sesuai FINDIM, kolom AH-AI koordinat, kolom AJ HOME atau NON-HOME (dengan tanda hubung).",
-     "Perbaiki isian di baris yang disebut, atau jalankan Seranta > HPDB Check & Fix (NON HOME, JL/GG dan wilayah "
-     "FINDIM dibakukan otomatis; sel yang perlu manusia ditandai merah)."),
+     "Perbaiki isian di baris yang disebut. HPDB perbaikan di folder HPDB_PERBAIKAN hasil QC sudah membakukan NON-HOME, "
+     "JALAN/GANG dan wilayah FINDIM; sel yang perlu diisi manusia ditandai merah."),
     ("HPDB_WILAYAH_BEDA_FINDIM", "REJECT: tulisan kelurahan, kecamatan, kota/kabupaten atau provinsi (kolom AC-AF) "
      "tidak identik dengan FINDIM, walaupun wilayahnya sama. Laporan menyebut tiap kolom: tertulis apa, FINDIM apa, dan "
      "letak bedanya (tanda hubung, spasi, titik, awalan KOTA/KAB., huruf, ejaan). Contoh: 'MANEMBO NEMBO ATAS' "
      "seharusnya 'MANEMBO-NEMBO ATAS' (tanda hubung tidak ditulis), 'BITUNG' seharusnya 'KOTA BITUNG' (awalan KOTA "
      "tidak ditulis). Bila kolom final FINDIM kosong, acuan diambil dari kolom deskriptif FINDIM. Bila kelurahan tidak "
      "ada di FINDIM, acuan cadangan = data resmi Kemendagri (berkas WILAYAH_KEMENDAGRI_*.sql di folder referensi).",
-     "Salin tulisan persis dari FINDIM, atau jalankan Seranta > HPDB Check & Fix (disamakan otomatis dengan FINDIM)."),
+     "Salin tulisan persis dari FINDIM (yang disebut di bukti). HPDB perbaikan di folder HPDB_PERBAIKAN hasil QC sudah "
+     "disamakan dengan FINDIM."),
     ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
      "baru), jadi tulisan wilayah belum bisa dipastikan identik. Bukan alasan reject; daftar wilayah di template HPDB "
      "ditampilkan sebagai pembanding.", "Minta FINDIM terbaru bila perlu kepastian."),
@@ -685,6 +694,12 @@ TOOL1_KIND = [
      "kerja, tanda cek ('ok', 'Nooook'), label rumah atau rumus bantu yang tertinggal. HPDB yang dikirim hanya boleh "
      "berisi tabel template. Keputusan REJECT (arahan 4 Des 2026).",
      "Hapus semua isian di kolom tanpa judul (kanan kolom terakhir), simpan, lalu kirim ulang."),
+    ("HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN", "Koordinat HP di HPDB sama persis dengan koordinat HP di HPDB cluster lain, "
+     "tetapi label/nomor rumahnya berbeda, dan titik-titik itu berada di BOUNDARY cluster lain itu, bukan di BOUNDARY "
+     "cluster ini. Artinya kolom latitude/longitude HPDB disalin dari HPDB cluster lain lalu labelnya diganti. Akibatnya "
+     "HP tampak di luar boundary, jauh dari tiang, dan RT/RW tampak salah; semua itu satu akar masalah. Keputusan REJECT.",
+     "Isi ulang kolom latitude/longitude HPDB dari titik KMZ cluster ini (satu koordinat per HP sesuai label), lalu "
+     "jalankan QC lagi: jarak ke tiang, boundary dan RT/RW dinilai ulang dengan koordinat yang benar."),
     ("HPDB_KOORDINAT_TERGESER", "Koordinat di HPDB tidak sesuai labelnya: baris HPDB memakai koordinat titik KMZ rumah "
      "lain, sedangkan titik KMZ berlabel sama ada di tempat lain. Biasanya kolom koordinat ditempel bergeser atau ganda "
      "(tiap koordinat muncul dua kali), sehingga di HPDB terlihat 'koordinat sama' padahal di KMZ / Google Earth tidak ada "

@@ -96,14 +96,13 @@ def _keaslian_pendek(integrity):
             s = s.split(sep)[0]
     return s
 
+# 3.15.29 (arahan pengguna 7 Des 2026): Cek HPDB tidak lagi alat terpisah - sudah satu paket di Survey QC (template,
+# nama sheet, isian wajib, wilayah FINDIM; HPDB perbaikan ditulis otomatis ke folder HPDB_PERBAIKAN).
 KAJIAN = [
-    ("hpdb", "Cek HPDB",
-     "Cek cepat HPDB tiap cluster tanpa KMZ: kolom dan isian wajib sesuai template HP MANAGEMENT, wilayah "
-     "(kelurahan s/d kab/kota) harus sama persis dengan FINDIM.",
-     "Input: folder cluster, folder induk, atau .zip/.rar/.7z"),
     ("survey", "Survey QC",
-     "Pemeriksaan lengkap cluster (HPDB, KMZ, BAKP): jarak rumah ke tiang, bentang, batas Funnel/Boundary, data "
-     "ganda, rel/tol dan 1 PIC. Hasil: remarks, laporan Word, input auto-design.",
+     "Satu pemeriksaan lengkap per cluster: HPDB (template, sheet, isian wajib, wilayah FINDIM), KMZ dan BAKP - jarak "
+     "rumah ke tiang, bentang, Funnel/Boundary, data ganda, rel/tol, 1 PIC. Hasil: ringkasan reject 1 halaman (Word & "
+     "HTML), remarks, HPDB perbaikan, input auto-design.",
      "Input: folder cluster, folder induk, atau .zip/.rar/.7z"),
     ("nav", "Navigator Temuan",
      "Telusuri temuan hasil Survey QC per kategori, beri status review, dan perbesar peta langsung ke lokasi "

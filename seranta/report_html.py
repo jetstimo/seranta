@@ -122,6 +122,68 @@ def _steps(by_std, blk, status, X, judul, limit=12):
                 ("<p class='lead'>%s</p>" % head) if head else "", body))
 
 
+_RINGKAS_CSS = """<style>
+.rj{background:#fff;color:#161616;border:1px solid #e0e0e0;border-radius:12px;padding:14px 16px;margin:14px 0}
+.rj p,.rj td{color:#262626}
+.rj h2{margin:0 0 4px;color:#a2191f}.rj .lead{margin:0 0 10px;color:#393939}
+.rj table{width:100%;border-collapse:collapse}.rj td,.rj th{border-top:1px solid #e0e0e0;padding:8px 6px;vertical-align:top;text-align:left}
+.rj th{font-size:12px;color:#393939;background:#f4f4f4;border-top:0}.rj td.no{width:28px;font-weight:700;text-align:center}
+.rj .jd{font-weight:700;color:#a2191f}.rj .ri{margin:2px 0}.rj .bk{margin:2px 0;font-size:13px}.rj .bk b{color:#161616}
+.rj .fx{margin:3px 0 0;color:#0043ce;font-size:13px}.rj .ln{font-size:12px;color:#6f6f6f}
+.rj td.pt{width:230px}.rj td.pt img{width:220px;border:1px solid #e0e0e0;border-radius:6px;display:block}
+.rj .np{font-size:12px;color:#8d8d8d;font-style:italic}.rj .ok{color:#198038;font-weight:700}
+.rj .ak{margin:6px 0 0;font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rj .ak code{font-size:12px;background:#f4f4f4;padding:1px 5px;border-radius:4px}.rj .ak .btn{padding:2px 8px;font-size:12px}
+.dt-btn{margin:6px 0 0}.lipat{position:absolute;left:-300vw;top:0;width:min(1180px,96vw)}
+.lipat.buka{position:static;left:auto;width:auto}
+@media print{.lipat:not(.buka){display:none}.dt-btn{display:none}.rj td.pt img{width:180px}}
+@media (max-width:720px){.rj td.pt{width:auto;display:block}.rj td.pt img{width:100%}}
+</style>"""
+
+
+def _ringkasan(rm, snaps):
+    """3.15.29: halaman pertama HTML = ringkasan alasan REJECT (sama persis dengan Word 1 halaman)."""
+    try:
+        from . import report_ui as U
+    except ImportError:
+        import report_ui as U
+    st = (rm or {}).get("status") or ""
+    rows = (rm or {}).get("ringkas") or []
+    if st == "REJECT" and not rows:
+        # pengaman: Word/peta tidak dibuat -> pakai alasan remarks apa adanya (status REJECT tidak boleh tampil 'tidak ada')
+        rows = [{"judul": a.get("judul"), "rincian": a.get("rincian"), "bukti": [], "aksi": ""}
+                for a in (rm.get("alasan") or [])] or [{"judul": "Alasan reject", "rincian": rm.get("text") or "-"}]
+    if st != "REJECT" or not rows:
+        return ("<section class='rj'><h2 style='color:#198038'>Tidak ada alasan reject</h2><p class='lead'>Status: "
+                "<span class='ok'>%s</span>. Data survei bisa dilanjutkan ke desain.</p></section>" % _E(st or "-"))
+    trs = []
+    for k, r in enumerate(rows, 1):
+        bk = "".join("<p class='bk'><b>Bukti:</b> %s</p>" % _E(b) for b in (r.get("bukti") or [])[:2])
+        if r.get("n_lain"):
+            bk += "<p class='ln'>+%d lokasi lain dengan masalah sama (lihat detail di bawah)</p>" % r["n_lain"]
+        fx = ("<p class='fx'><b>Perbaikan:</b> %s</p>" % _E(r["aksi"])) if r.get("aksi") else ""
+        # 3.15.30 (arahan pengguna 7 Des 2026: 'copy koordinat dan lain-lain yang tadinya ada ... jangan hilang'):
+        # tiap alasan berpeta langsung punya koordinat + tombol salin, Google Maps/Earth, dan tautan ke temuannya
+        fid_ = r.get("fid_img") or r.get("fid_sp") or (r.get("fids") or [None])[0]
+        ak = []
+        if r.get("fid_img") and r.get("lat") is not None:
+            ll_ = "%.6f, %.6f" % (r["lat"], r["lon"])
+            ak.append("<b>Lokasi:</b> <code>%s</code> <button class='btn' type='button' data-copy='%s' title='Salin "
+                      "koordinat lat, lon'>Salin koordinat</button> %s" % (ll_, ll_, U.map_link(r["lon"], r["lat"])))
+        if fid_:
+            ak.append("<a href='#%s' title='Buka temuan ini di daftar lengkap (peta, data sumber, aturan vs nilai)'>"
+                      "Lihat temuan %s</a>" % (_E(fid_), _E(fid_)))
+        fx += ("<p class='ak'>%s</p>" % " &nbsp;·&nbsp; ".join(ak)) if ak else ""
+        img = snaps.get(r.get("fid_img")) if r.get("fid_img") else None
+        pt = ("<img src='%s' alt='Peta bukti %s'>" % (img, _E(r["fid_img"]))) if img else \
+            "<span class='np'>tanpa peta (data tabel/berkas)</span>"
+        trs.append("<tr><td class='no'>%d</td><td><div class='jd'>%s</div><p class='ri'>%s</p>%s%s</td><td class='pt'>%s"
+                   "</td></tr>" % (k, _E(r.get("judul") or ""), _E(r.get("rincian") or ""), bk, fx, pt))
+    return ("<section class='rj' id='ringkas'><h2>%d alasan reject</h2><p class='lead'><b>Remarks:</b> %s</p>"
+            "<table><tr><th>No</th><th>Alasan reject, bukti, dan perbaikan</th><th>Peta bukti</th></tr>%s</table>"
+            "</section>" % (len(rows), _E(rm.get("text") or ""), "".join(trs)))
+
+
 def _glossary():
     rows = "".join("<tr><td><b>%s</b></td><td>%s</td></tr>" % (_E(a), _E(b)) for a, b in _GLOSSARY)
     return ("<section class='block'><details class='plain'><summary>Arti istilah di laporan ini</summary>"
@@ -282,10 +344,8 @@ def build(path, meta, std, judul, extra_lines, bakp, files, full_text):
     rm = meta.get("remarks") or {}
     if rm.get("status"):
         col = {"REJECT": "#c62828", "APPROVE": "#1a7f37"}.get(rm["status"], "#b54708")
-        verdict = ("<span style='display:block;font-size:1.15em;font-weight:700;color:%s'>Keputusan review otomatis: %s</span>"
-                   "<span style='display:block;margin:2px 0 6px'>%s</span>%s" % (
-                       col, _E({"REJECT": "REJECT", "APPROVE": "APPROVE"}.get(rm["status"], "APPROVE DENGAN CATATAN")),
-                       _E(rm.get("text") or ""), verdict))
+        verdict = ("<span style='display:block;font-size:1.15em;font-weight:700;color:%s'>Hasil QC: %s</span>" % (
+                       col, _E({"REJECT": "REJECT", "APPROVE": "APPROVE"}.get(rm["status"], "APPROVE DENGAN CATATAN"))))
     steps_html = _steps(by_std, blk, rm.get("status"), X, judul) + _glossary()
     js = """<script>(function(){var key="seranta-bakp-"+%s,boxes=[].slice.call(document.querySelectorAll("input[data-k]"));
 function load(){try{return JSON.parse(localStorage.getItem(key)||"{}")}catch(e){return {}}}
@@ -294,10 +354,34 @@ function upd(){var n=boxes.filter(function(b){return b.checked}).length,el=docum
 if(el){el.textContent=n===boxes.length&&n?"Semua butir BAKP sudah dicek.":(n+" dari "+boxes.length+" butir sudah dicek.");}}
 var s=load();boxes.forEach(function(b){b.checked=!!s[b.dataset.k];b.addEventListener("change",function(){s[b.dataset.k]=b.checked;save(s);upd();});});upd();})();
 </script>""" % repr(str(meta.get("kode", "")) + "-" + os.path.basename((bakp or {}).get("file") or ""))
+    # 3.15.29 (arahan pengguna 7 Des 2026): paling atas = ringkasan alasan REJECT (sama dengan Word halaman 1).
+    # 3.15.30 (arahan pengguna 7 Des 2026: 'yang membantu jangan hilang'): rincian untuk reviewer (langkah, peta, kartu
+    # standar dengan tombol Koordinat / Salin tautan / Salin gambar / Data sumber) kembali TERBUKA di bawah ringkasan;
+    # tombol tetap bisa menyembunyikannya.
+    detail = steps_html + (meta.get("map_html") or "") + U.howto() + "".join(cards) + "".join(sec)
+    body_ = (_RINGKAS_CSS + _ringkasan(rm, snaps) +
+             "<button type='button' class='btn dt-btn' id='dt-btn' aria-expanded='true' aria-controls='detail'>Sembunyikan "
+             "detail lengkap</button>"
+             "<div id='detail' class='lipat buka' aria-hidden='false'>%s</div>" % detail)
+    js += """<script>(function(){var b=document.getElementById("dt-btn"),d=document.getElementById("detail");if(!b||!d)return;
+function buka(on){d.classList.toggle("buka",on);d.setAttribute("aria-hidden",on?"false":"true");b.setAttribute("aria-expanded",on?"true":"false");
+b.textContent=on?"Sembunyikan detail lengkap":"Tampilkan detail lengkap untuk reviewer (peta, semua standar, semua temuan)";
+window.dispatchEvent(new Event("resize"));}
+b.addEventListener("click",function(){buka(!d.classList.contains("buka"));});
+function bk(){if(!d.classList.contains("buka"))buka(true);}
+var q=document.getElementById("q"),u=document.getElementById("undone"),x=document.getElementById("xall");
+if(q)q.addEventListener("input",function(){if(q.value)bk();});if(u)u.addEventListener("change",function(){if(u.checked)bk();});
+if(x)x.addEventListener("click",bk);
+document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href^='#']");if(!a)return;
+var t=document.getElementById(a.getAttribute("href").slice(1));if(t&&d.contains(t)&&!d.classList.contains("buka")){buka(true);setTimeout(function(){t.scrollIntoView();},30);}});
+})();</script>"""
     doc = U.page("QC %s" % meta.get("kode", ""), "QC data survei sebelum desain", meta.get("cluster", ""), verdict,
+                 # 3.15.30: tombol saring tingkat + 'Jalur aturan' (titik tiap standar) dan profil desain kembali di
+                 # kepala laporan (3.15.29 mengirim None/[] sehingga keduanya hilang)
                  [("Kode cluster", meta.get("kode", "")), ("ID", meta.get("cl_id", "")), ("Dibuat", meta.get("date", "")),
-                  ("Profil desain", meta.get("profile", "")), ("Alat", "%s v%s" % (meta.get("product", ""), meta.get("version", "")))],
-                 counts, items, steps_html + (meta.get("map_html") or "") + U.howto() + "".join(cards) + "".join(sec),
+                  ("Profil desain", meta.get("profile", "")),
+                  ("Alat", "%s v%s" % (meta.get("product", ""), meta.get("version", "")))],
+                 counts, items, body_,
                  "%s v%s. &copy; 2026 %s, GPL-3.0-or-later. Hasil QC adalah alat bantu; keputusan desain tetap pada desainer "
                  "dan reviewer." % (_E(meta.get("product", "")), _E(meta.get("version", "")), _E(meta.get("author", ""))),
                  run_key=str(meta.get("kode", "")), word_href=meta.get("word"), ge_href=meta.get("ge"))
