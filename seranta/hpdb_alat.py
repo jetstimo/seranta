@@ -190,6 +190,13 @@ def wilayah_fn(att, master=None, kmd=None):
         best, stt, diff = None, "", []
         if att and att.get("findim"):
             stt, best, diff, sug = _b.check_admin(att, kel, kec, city, prov)
+            if stt == "BEDA_EJAAN_KELURAHAN":
+                # 3.15.32: ejaan kelurahan beda FINDIM di kota & kecamatan yang sama -> diputuskan dengan Kemendagri.
+                # HPDB = Kemendagri: tulisan HPDB benar (FINDIM salah ketik). FINDIM = Kemendagri: ejaan HPDB diperbaiki
+                # ke tulisan FINDIM. Tidak terputuskan: cek manual.
+                stt, best, diff, sug, ej_ = _b.arbitrase_ejaan(att, kmd, kel, kec, city, prov, (stt, best, diff, sug))
+                if ej_ == "HPDB_SALAH":
+                    diff = []
             if best is None and kmd and kmd.get("findim"):
                 # 3.15.21: kelurahan tidak ada di FINDIM -> data resmi Kemendagri sebagai rujukan cadangan
                 stt, best, diff, sug2 = _b.check_admin(kmd, kel, kec, city, prov)
@@ -207,8 +214,12 @@ def wilayah_fn(att, master=None, kmd=None):
         fin, turunan = _b.findim_tulisan(att, best) if best else (["", "", "", ""], False)
         src, w = "", None
         if all(fin):
-            w = {"kel": fin[0], "kec": fin[1], "city": fin[2], "prov": fin[3], "pos": best["pos"]}
-            src = ("data resmi %s (kelurahan belum ada di FINDIM)" % best["id"]) if best.get("sumber") == "Kemendagri" \
+            w = {"kel": fin[0], "kec": fin[1], "city": fin[2], "prov": fin[3],
+                 "pos": best["pos"] or (best.get("findim_ejaan") or {}).get("pos", "")}
+            src = ("data resmi %s untuk kelurahan (FINDIM %s mengeja '%s')" % (
+                best["id"], best["findim_ejaan"]["id"], _b.nama_kel(best["findim_ejaan"]["kel"]))) \
+                if best.get("findim_ejaan") else \
+                ("data resmi %s (kelurahan belum ada di FINDIM)" % best["id"]) if best.get("sumber") == "Kemendagri" \
                 else "FINDIM %s%s" % (best["id"], " (kolom deskriptif)" if turunan else "")
         else:
             mr = from_master(kel, kec, city)
@@ -742,7 +753,7 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
         ref_info += "; template: %s" % (os.path.basename(tpl) if master else "tidak ditemukan (acuan tulisan "
                                         "wilayah dari FINDIM)")
         kmd = None
-        kp = _b.find_kemendagri(ref) if ref else None
+        kp = _b.find_kemendagri(ref)      # 3.15.32: tanpa folder referensi pun memakai salinan bawaan plugin
         if kp:
             try:
                 kmd = _b.load_kemendagri(kp, att)

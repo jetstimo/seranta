@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.31"
+__version__ = "3.15.32"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -2228,6 +2228,8 @@ QC_LABELS = [
     (r"^WARN_CLUSTER_NAME_KOSONG", 3, "CLUSTER_NAME kosong di HPDB", "W3_CLUSTER_NAME_KOSONG", "format HPDB / FINDIM"),
     (r"^WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM", 3, "Kelurahan belum ada di FINDIM (file FINDIM lama)",
      "W3_KELURAHAN_BELUM_DI_FINDIM", "FINDIM (data referensi bisa tertinggal dari wilayah baru)"),
+    (r"^WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI", 3, "Ejaan kelurahan FINDIM beda nama resmi Kemendagri (HPDB benar)",
+     "W3_EJAAN_FINDIM_BEDA_RESMI", "data resmi Kemendagri (Kepmendagri 300.2.2-2138/2025) sebagai cadangan FINDIM"),
     (r"^WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", 3, "Wilayah belum terverifikasi: data FINDIM tidak konsisten",
      "W3_FINDIM_TIDAK_KONSISTEN", "FINDIM (baris referensi yang isinya saling bertentangan tidak bisa jadi pembanding)"),
     (r"^BOUNDARY_TIDAK_ADA", 5, "KMZ tanpa poligon BOUNDARY", "S5_BOUNDARY_TIDAK_ADA",
@@ -2292,6 +2294,8 @@ QC_LABELS = [
     (r"^WARN_ID_CLUSTER_GANDA", 4, "ID cluster dipakai cluster lain", "W4_ID_CLUSTER_GANDA", "ID cluster unik per cluster"),
     (r"^INFO_ID_CLUSTER_SAMA_DI_CLUSTER_LAIN", 4, "ID cluster juga muncul di file cluster lain", "I4_ID_CLUSTER_SAMA",
      "ID cluster unik per cluster"),
+    (r"^ADMIN_BEDA_EJAAN_KELURAHAN", 3, "Ejaan kelurahan HPDB beda FINDIM (kota & kecamatan benar)",
+     "S3_EJAAN_KELURAHAN", "FINDIM + data resmi Kemendagri (KARANGPAWITAN Karawang, 8 Des 2026)"),
     (r"^ADMIN_", 3, "Wilayah HPDB beda dengan FINDIM", "S3_WILAYAH_FINDIM", "FINDIM"),
     # --- 3.15.18: arahan pengguna 'UPDATE SERANTA 2 DES 2026' (template HPDB_202505IFT_ sheet HP MANAGEMENT) ---
     (r"^HPDB_HEADER_TIDAK_SESUAI", 3, "Header HPDB beda template HP MANAGEMENT", "S3_HEADER_HPDB",
@@ -2466,7 +2470,7 @@ QC_DASAR = [  # (pola kode, kategori dasar) untuk kolom dasar_src
     (r"^(INFO_HP_MUNGKIN|INFO_HP_TEPI|HP_LUAR_FUNNEL|INFO_TIANG_BARU_DEKAT)", "RISET"),
     (r"^HP_LUAR_BOUNDARY", "INTERNAL+RISET"), (r"BELOKAN", "STANDAR"),
     (r"^(JALUR_TANPA_TIANG|JALUR_TERPUTUS|WARN_JALUR_TERPUTUS|WARN_JALUR_BERSILANG)", "STANDAR"),
-    (r"^ADMIN_", "DATA RESMI"), (r"(MELINTAS_|TIANG_DEKAT_(JALAN_TOL|REL))", "REGULASI"), (r".", "INTERNAL")]
+    (r"^ADMIN_", "DATA RESMI"), (r"^WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI", "DATA RESMI"), (r"(MELINTAS_|TIANG_DEKAT_(JALAN_TOL|REL))", "REGULASI"), (r".", "INTERNAL")]
 
 
 # Temuan yang perlu ditinjau tetapi belum tentu salah desain (bukan "wajib diperbaiki"):
@@ -3012,6 +3016,10 @@ def _admin_diff_txt(stt, diff, best, kel, kec, city, prov):
             kel or "-", kec or "-", city or "-", best["kel"], best["kec"], best["city"])
     if stt == "FINDIM_TIDAK_KONSISTEN":
         return "(data FINDIM tidak konsisten: baris %s %s; wilayah HPDB belum terverifikasi)" % (best["id"], best["inkons"])
+    if stt == "BEDA_EJAAN_KELURAHAN":
+        return "(KELURAHAN tertulis '%s', FINDIM %s '%s'; kecamatan '%s' dan kota '%s' sudah benar%s)" % (
+            kel or "-", best["id"], nama_kel(best["kel"]), kec or "-", city or "-",
+            "; Kemendagri: %s" % nama_kel(best["kmd_sama"]["kel"]) if best.get("kmd_sama") else "")
     col = {"kota": ("KOTA", city, best["city"]), "kecamatan": ("KECAMATAN", kec, best["kec"]),
            "provinsi": ("PROVINSI", prov, best["prov"])}
     parts = ["%s tertulis '%s', FINDIM '%s'" % (col[d][0], col[d][1] or "-", col[d][2]) for d in diff if d in col]
@@ -3129,10 +3137,15 @@ _KMD_CACHE = {}
 def find_kemendagri(ref_dir):
     """Berkas data wilayah resmi Kemendagri di folder referensi (WILAYAH_KEMENDAGRI_*.sql/.csv, format kode,nama
     seperti Kepmendagri No 300.2.2-2138 Tahun 2025). None bila tidak ada."""
-    if not ref_dir or not os.path.isdir(ref_dir):
-        return None
-    c = sorted(f for f in os.listdir(ref_dir) if re.search(r"kemendagri.*\.(sql|csv)$|^wilayah\.sql$", f, re.I))
-    return os.path.join(ref_dir, c[-1]) if c else None
+    c = sorted(f for f in os.listdir(ref_dir) if re.search(r"kemendagri.*\.(sql|csv)$|^wilayah\.sql$", f, re.I)) \
+        if ref_dir and os.path.isdir(ref_dir) else []
+    if c:
+        return os.path.join(ref_dir, c[-1])
+    # 3.15.32 (arahan pengguna 8 Des 2026, KARANGPAWITAN Karawang: "meskipun FINDIM salah, ada cadangan resmi dan
+    # valid"): data Kemendagri (Kepmendagri 300.2.2-2138/2025, cahyadsn/wilayah MIT) ikut di plugin, jadi rujukan resmi
+    # selalu ada (QGIS maupun Simpul) walau folder referensi tidak memuat berkas WILAYAH_KEMENDAGRI_*.sql
+    b = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "wilayah_kemendagri.json.gz")
+    return b if os.path.isfile(b) else None
 
 
 def load_kemendagri(path, att=None):
@@ -3142,11 +3155,19 @@ def load_kemendagri(path, att=None):
     key = (path, os.path.getmtime(path))
     if key in _KMD_CACHE:
         return _KMD_CACHE[key]
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        txt = fh.read()
     nm = {}
-    for k, v in re.findall(r"['\"]?(\d{2}(?:\.\d{2}(?:\.\d{2}(?:\.\d{4})?)?)?)['\"]?\s*,\s*['\"]([^'\"\n]+)['\"]", txt):
-        nm[k] = v.replace("''", "'").strip()
+    if path.lower().endswith(".json.gz"):
+        # 3.15.32: salinan bawaan plugin, baris [kode, nama, jenis, kecamatan, kab_kota, provinsi]
+        import gzip
+        import json
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            for k, v, _j, kc, kb, p in json.load(fh)["data"]:
+                nm[k], nm[k[:8]], nm[k[:5]], nm[k[:2]] = v, kc, kb, p
+    else:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            txt = fh.read()
+        for k, v in re.findall(r"['\"]?(\d{2}(?:\.\d{2}(?:\.\d{2}(?:\.\d{4})?)?)?)['\"]?\s*,\s*['\"]([^'\"\n]+)['\"]", txt):
+            nm[k] = v.replace("''", "'").strip()
     rows = []
     for k, v in nm.items():
         if k.count(".") != 3:
@@ -3200,6 +3221,23 @@ def check_admin(att, kel, kec, city, prov):
     def score(f):
         return (nt in f["tv"] and kok(f)) * 4 + (nc in f["cv"]) * 2 + (f["n_prov"] == np_)
     best = max(cands, key=score)
+    if nt and (nt not in best["tv"] or not kok(best)):
+        # 3.15.32 (KARANGPAWITAN, Kab. Karawang, 8 Des 2026): nama kelurahan persis ada di kota lain (Karangpawitan,
+        # Kec. Kawali, Kab. Ciamis), sedangkan di kota & kecamatan yang ditulis HPDB ada kelurahan berejaan mirip
+        # (FINDIM KWG1-KAN01 'Karawangpawitan'). Wilayah yang sama didahulukan: ini beda EJAAN kelurahan, bukan beda
+        # kota/kecamatan. Siapa yang benar diputuskan pemanggil dengan data resmi Kemendagri.
+        sm_ = difflib.SequenceMatcher(None)
+        sm_.set_seq2(nk)
+        near_ = []
+        for f in att["findim"]:
+            if nt in f["tv"] and kok(f) and (not nc or nc in f["cv"]) and f["n_kel"] != nk:
+                sm_.set_seq1(f["n_kel"])
+                if sm_.real_quick_ratio() >= 0.8 and sm_.quick_ratio() >= 0.8 and sm_.ratio() >= 0.8:
+                    near_.append((sm_.ratio(), f))
+        if near_:
+            nb_ = max(near_, key=lambda t: t[0])[1]
+            return "BEDA_EJAAN_KELURAHAN", nb_, ["kelurahan"], [
+                "%s (Kec. %s, %s)" % (nb_["kel"], nb_["kec"], nb_["city"])]
     sug = []
     ambigu = False
     if nt and not kh:
@@ -3213,6 +3251,14 @@ def check_admin(att, kel, kec, city, prov):
         for sname in difflib.get_close_matches(nk, list({f["n_kel"]: 1 for f in pool}), n=3, cutoff=0.75):
             f = next(f for f in pool if f["n_kel"] == sname)
             sug.append("%s (Kec. %s, %s)" % (f["kel"], f["kec"], f["city"]))
+    if nc and nc not in best["cv"] and not sug:
+        # 3.15.32: kelurahan ada di kota yang sama tetapi kecamatan lain (MEKARJAYA ditulis Kec. Karawang Barat, padahal
+        # Mekarjaya di Kec. Rawamerta): sebut juga ejaan mirip di kecamatan yang ditulis HPDB (Mekarjati) - bisa jadi salah
+        # ketik kelurahan, bukan salah kecamatan
+        pool = [f for f in att["findim"] if nc in f["cv"] and (not nt or nt in f["tv"])]
+        for sname in difflib.get_close_matches(nk, list({f["n_kel"]: 1 for f in pool}), n=2, cutoff=0.75):
+            f = next(f for f in pool if f["n_kel"] == sname)
+            sug.append("%s (Kec. %s, %s)" % (f["kel"], f["kec"], f["city"]))
     diff = []
     if nt and (nt not in best["tv"] or not kok(best) or ambigu):
         diff.append("kota")
@@ -3224,6 +3270,40 @@ def check_admin(att, kel, kec, city, prov):
         # 3.15.8: baris FINDIM pembandingnya sendiri tidak konsisten -> wilayah HPDB belum bisa dinilai (bukan ERROR)
         return "FINDIM_TIDAK_KONSISTEN", best, diff, sug
     return ("OK" if not diff else "BEDA_" + "_".join(d.upper() for d in diff)), best, diff, sug
+
+
+def nama_kel(s):
+    """'Kelurahan Karawangpawitan' -> 'KARAWANGPAWITAN' (tanpa awalan, huruf besar) untuk kalimat laporan."""
+    return re.sub(r"^(KELURAHAN|KEL\.?|DESA|DS\.?)\s+", "", _up(s))
+
+
+def arbitrase_ejaan(att, kmd, kel, kec, city, prov, hasil):
+    """3.15.32 (arahan pengguna 8 Des 2026: "meskipun FINDIM salah, ada cadangan yang resmi dan valid"): hasil
+    check_admin 'BEDA_EJAAN_KELURAHAN' (kelurahan di kota & kecamatan yang sama, ejaan HPDB beda FINDIM) diputuskan
+    dengan data resmi Kemendagri.
+    - HPDB = Kemendagri (FINDIM yang salah ketik, mis. FINDIM 'Karawangpawitan', Kemendagri 32.15.01.1010
+      'Karangpawitan'): status OK terhadap Kemendagri; tulisan acuan = kelurahan Kemendagri + kecamatan/kota/provinsi
+      FINDIM. Jenis 'FINDIM_SALAH'.
+    - FINDIM = Kemendagri (HPDB yang salah ketik): tetap BEDA_EJAAN_KELURAHAN, baris FINDIM diberi 'kmd_sama'. Jenis
+      'HPDB_SALAH'.
+    - Kemendagri tidak memutuskan: hasil tetap, jenis None.
+    -> (stt, best, diff, sug, jenis)"""
+    stt, best, diff, sug = hasil
+    if stt != "BEDA_EJAAN_KELURAHAN" or not kmd or not best:
+        return stt, best, diff, sug, None
+    s2, b2, _d2, _g2 = check_admin(kmd, kel, kec, city, prov)
+    if s2 == "OK" and b2 is not None:
+        r = dict(b2)
+        r["findim_ejaan"] = best
+        r["fin"] = [b2["fin"][0]] + list(findim_tulisan(att, best)[0][1:])
+        return "OK", r, [], [], "FINDIM_SALAH"
+    kf_ = nama_kel(best["kel"])
+    s3, b3, _d3, _g3 = check_admin(kmd, kf_, kec, city, prov)
+    if s3 == "OK" and b3 is not None:
+        r = dict(best)
+        r["kmd_sama"] = b3
+        return stt, r, diff, sug, "HPDB_SALAH"
+    return stt, best, diff, sug, None
 
 
 _NAMA_UMUM = {"PERUMAHAN", "PERUM", "RT", "RW", "GANG", "GG", "JL", "JALAN", "KOMPLEK", "KOMPLEKS", "KOMP", "APD",
@@ -6934,8 +7014,20 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             kmd_ = None
             kp_ = find_kemendagri(funnel_dir)   # dimuat hanya bila ada kelurahan yang tidak ada di FINDIM
             if kp_:
-                rep.append("  Rujukan cadangan  : %s (data resmi Kemendagri; dipakai hanya bila kelurahan tidak ada "
-                           "di FINDIM)" % os.path.basename(kp_))
+                rep.append("  Rujukan cadangan  : %s%s (data resmi Kemendagri; dipakai bila kelurahan tidak ada di FINDIM "
+                           "atau ejaannya beda dengan FINDIM)" % (
+                               os.path.basename(kp_), " bawaan plugin" if kp_.lower().endswith(".json.gz") else ""))
+
+            def _kmd():
+                nonlocal kmd_
+                if kmd_ is None and kp_:
+                    try:
+                        kmd_ = load_kemendagri(kp_, att)
+                    except Exception as e_k:
+                        _log.note(e_k)
+                        kmd_ = {}
+                return kmd_
+            ok_cmb_ = set()     # 3.15.32: kombinasi wilayah sheet homepass yang akhirnya OK (FINDIM atau Kemendagri)
             hp_diffs = []     # ringkasan isian HP yang beda: "kota (tertulis X, FINDIM Y)"
             other_bad = []    # (nama sheet, jumlah baris, beda kolom apa)
             for (kel, kec, city, prov), n in sorted(combos([r for r, _ in data], ixk).items(), key=lambda kv: -kv[1]):
@@ -6951,12 +7043,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         geser_ = (g_f_, g_ev_)
                         stt, best, diff, sug = "KOLOM_BERGESER", g_f_, ["kelurahan"], []
                 kmd_hit_ = None
-                if stt == "KELURAHAN_TIDAK_ADA" and kp_ and kmd_ is None:
-                    try:
-                        kmd_ = load_kemendagri(kp_, att)
-                    except Exception as e_k:
-                        _log.note(e_k)
-                        kmd_ = {}
+                ejaan_ = None
+                if stt == "BEDA_EJAAN_KELURAHAN":
+                    stt, best, diff, sug, ejaan_ = arbitrase_ejaan(att, _kmd(), kel, kec, city, prov, (stt, best, diff, sug))
+                if stt == "KELURAHAN_TIDAK_ADA":
+                    _kmd()
                 if stt == "KELURAHAN_TIDAK_ADA" and kmd_:
                     # 3.15.21: kelurahan tidak ada di FINDIM -> rujukan resmi cadangan Kemendagri (patokan tetap FINDIM)
                     s2_, b2_, d2_, g2_ = check_admin(kmd_, kel, kec, city, prov)
@@ -6966,7 +7057,28 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         sug = ["%s [Kemendagri]" % x for x in g2_]
                 rep.append("  HP  %3d baris: %s / %s / %s / %s -> %s%s" % (
                     n, kel or "-", kec or "-", city or "-", prov or "-", stt,
-                    " (kelurahan tidak ada di FINDIM; dibandingkan dengan data resmi Kemendagri)" if kmd_hit_ else ""))
+                    " (kelurahan tidak ada di FINDIM; dibandingkan dengan data resmi Kemendagri)" if kmd_hit_ else
+                    " (ejaan kelurahan HPDB sesuai data resmi Kemendagri; FINDIM menulis beda)" if ejaan_ == "FINDIM_SALAH"
+                    else " (ejaan kelurahan HPDB beda; FINDIM dan Kemendagri sama-sama menulis '%s')" % nama_kel(best["kmd_sama"]["kel"])
+                    if ejaan_ == "HPDB_SALAH" else ""))
+                if stt == "OK":
+                    ok_cmb_.add((kel, kec, city, prov))
+                if ejaan_ == "FINDIM_SALAH":
+                    fe_ = best["findim_ejaan"]
+                    findim_ids.add(fe_["id"])
+                    rep.append("      FINDIM: %s %s, Kec. %s, %s, %s -> ejaan kelurahan FINDIM '%s' beda dengan nama resmi "
+                               "Kemendagri '%s' (kemungkinan salah ketik di FINDIM; laporkan ke pengelola FINDIM)" % (
+                                   fe_["id"], fe_["kel"], fe_["kec"], fe_["city"], fe_["prov"], nama_kel(fe_["kel"]),
+                                   nama_kel(best["kel"])))
+                    pts_e_ = [p for r, p in data if tuple((r[i].strip() if i is not None and i < len(r) else "")
+                                                          for i in ixk) == (kel, kec, city, prov)]
+                    qc.append((QgsPointXY(sum(q.x() for q in pts_e_) / len(pts_e_), sum(q.y() for q in pts_e_) / len(pts_e_)),
+                               "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI",
+                               "%d HP: kelurahan '%s' sesuai data resmi Kemendagri (%s: %s %s, Kec. %s, %s); FINDIM %s "
+                               "menulis '%s' di kecamatan & kota yang sama (kemungkinan salah ketik di FINDIM). Wilayah HPDB "
+                               "benar, bukan alasan reject; laporkan ejaan FINDIM ke pengelolanya" % (
+                                   n, kel, best["id"], best["jenis"], best["kel"], best["kec"], best["city"],
+                                   fe_["id"], nama_kel(fe_["kel"]))))
                 if kmd_hit_ is not None:
                     pts_k_ = [p for r, p in data if tuple((r[i].strip() if i is not None and i < len(r) else "")
                                                           for i in ixk) == (kel, kec, city, prov)]
@@ -7015,7 +7127,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     # 3.15.8 (masukan pengguna 23 Nov 2026: kelurahan & kecamatan merujuk FINDIM, harus lebih sensitif):
                     # kelurahan yang tidak ada di FINDIM selalu ERROR, juga bila FINDIM sudah lama
                     lama_ = False
-                    qc.append((QgsPointXY(cx_, cy_), "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM" if lama_ else "ADMIN_" + stt,
+                    if stt == "BEDA_EJAAN_KELURAHAN":
+                        # 3.15.32: kota & kecamatan benar, hanya ejaan kelurahan HPDB yang beda dari FINDIM
+                        ks_ = best.get("kmd_sama")
+                        qc.append((QgsPointXY(cx_, cy_), "ADMIN_BEDA_EJAAN_KELURAHAN",
+                                   "%d HP: kelurahan tertulis '%s', FINDIM %s menulis '%s' (Kec. %s, %s)%s. Kecamatan dan "
+                                   "kota sudah benar; tulis kelurahan persis seperti FINDIM" % (
+                                       n, kel, best["id"], nama_kel(best["kel"]), best["kec"], best["city"],
+                                       ("; data resmi %s juga '%s' (ejaan HPDB salah)" % (ks_["id"], nama_kel(ks_["kel"])))
+                                       if ks_ else "")))
+                    else:
+                        qc.append((QgsPointXY(cx_, cy_), "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM" if lama_ else "ADMIN_" + stt,
                                "%d HP: %s/%s/%s -> FINDIM %s%s" % (n, kel, kec, city,
                                                                    (("Kel. %s, Kec. %s, %s (kolom wilayah HPDB bergeser satu "
                                                                      "tingkat: %s)" % (best["kel"], best["kec"], best["city"],
@@ -7067,7 +7189,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         acu_ = "Kemendagri" if best.get("sumber") == "Kemendagri" else "FINDIM"
                         beda_ = ["%s tertulis '%s', %s '%s' -> %s" % (l_, a_ or "-", acu_, b_, jelaskan_beda_tulisan(a_, b_))
                                  for l_, a_, b_ in zip(lab4i_, tulis_, fin_) if a_ != b_]
-                        if best.get("sumber") == "Kemendagri":
+                        if best.get("findim_ejaan"):
+                            src_ = "data resmi %s untuk kelurahan (FINDIM %s mengeja '%s') dan FINDIM untuk kecamatan/kota/" \
+                                   "provinsi" % (best["id"], best["findim_ejaan"]["id"], nama_kel(best["findim_ejaan"]["kel"]))
+                        elif best.get("sumber") == "Kemendagri":
                             src_ = "data resmi %s (kelurahan belum ada di FINDIM)" % best["id"]
                         else:
                             src_ = "FINDIM %s%s" % (best["id"], " kolom deskriptif '%s / %s / %s', kolom final kosong" % (
@@ -7114,7 +7239,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             hp_cmb_ = sorted(combos([r for r, _ in data], ixk).items(), key=lambda kv: -kv[1])
             # hanya bila wilayah mayoritas sheet homepass sendiri sesuai FINDIM (bila tidak, sheet lain tetap dicek ke FINDIM)
             hp_admin_ = hp_cmb_[0][0][:3] if hp_cmb_ and hp_cmb_[0][1] >= 0.5 * len(data) and \
-                check_admin(att, *hp_cmb_[0][0])[0] == "OK" else None
+                hp_cmb_[0][0] in ok_cmb_ else None
             for sname, srows in getattr(self, "_sheets", []):
                 if sname == getattr(self, "_hp_sheet", None):
                     continue          # sheet homepass sudah dicek di atas
@@ -7143,6 +7268,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             sname.strip(), n, kel, kec, city, prov, tx_hp_))
                         continue
                     stt, best, diff, sug = check_admin(att, kel, kec, city, prov)
+                    if stt == "BEDA_EJAAN_KELURAHAN":
+                        stt, best, diff, sug, _ej = arbitrase_ejaan(att, _kmd(), kel, kec, city, prov, (stt, best, diff, sug))
                     if stt != "OK":
                         other_bad.append((sname.strip(), n, _admin_diff_txt(stt, diff, best, kel, kec, city, prov)))
                         rep.append("  Sheet %s, %d baris: %s / %s / %s / %s -> %s%s" % (
@@ -9467,9 +9594,23 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                           "vendor": vm.group(1).replace("_", " ").strip(" .") if vm else ""}
                 if att and att.get("findim") and exp_bk["kelurahan"]:
                     _st, _best, _d, _s = check_admin(att, exp_bk["kelurahan"], exp_bk["kecamatan"], exp_bk["kota"], "")
+                    _ej = None
+                    if _st == "BEDA_EJAAN_KELURAHAN":
+                        # 3.15.32: ejaan kelurahan beda FINDIM -> diputuskan dengan data resmi Kemendagri
+                        try:
+                            _kp = find_kemendagri(funnel_dir)
+                            _st, _best, _d, _s, _ej = arbitrase_ejaan(
+                                att, load_kemendagri(_kp, att) if _kp else None, exp_bk["kelurahan"], exp_bk["kecamatan"],
+                                exp_bk["kota"], "", (_st, _best, _d, _s))
+                        except Exception as e_:
+                            _log.note(e_)
                     # 3.15.8: baris FINDIM yang tidak konsisten tidak dipakai sebagai 'nilai seharusnya' di daftar BAKP
                     # 3.15.8: FINDIM selalu jadi acuan wilayah di daftar BAKP (dulu hanya bila HPDB beda dari FINDIM)
-                    if _best and _st != "FINDIM_TIDAK_KONSISTEN":
+                    if _best and _ej == "FINDIM_SALAH":
+                        exp_bk["findim"] = ("%s [nama resmi Kemendagri; FINDIM %s menulis '%s']" % (
+                            nama_kel(_best["kel"]), _best["findim_ejaan"]["id"], nama_kel(_best["findim_ejaan"]["kel"])),
+                            _best["findim_ejaan"]["kec"], _best["findim_ejaan"]["city"])
+                    elif _best and _st != "FINDIM_TIDAK_KONSISTEN":
                         exp_bk["findim"] = (_best["kel"], _best["kec"], _best["city"])
                 bres = _bakp.check_cluster(outdir, exp_bk, feedback, manual=opt.get("bakp_file") or None)
                 # 3.15.8: nama berkas BAKP yang menyebut kelurahan/kecamatan LAIN di kota yang sama (menurut FINDIM)

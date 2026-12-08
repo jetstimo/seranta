@@ -545,6 +545,13 @@ TOOL1_KIND = [
     ("WARN_HP_KOORDINAT_BEDA_KMZ","Satu baris HPDB dan satu titik KMZ tidak berpasangan tetapi saling terdekat dalam 10 m: "
      "kemungkinan rumah yang sama dengan koordinat sedikit bergeser. Jarak ke tiang juga dinilai dengan titik KMZ.",
      "Samakan koordinat HPDB dengan titik KMZ (atau sebaliknya) setelah dicek di lapangan/citra."),
+    ("ADMIN_BEDA_EJAAN_KELURAHAN", "Kota dan kecamatan di HPDB sudah benar, tetapi ejaan nama kelurahan berbeda dengan FINDIM "
+     "di kecamatan yang sama (bukan kelurahan bernama sama di kota lain). Bila data resmi Kemendagri sama dengan FINDIM, "
+     "ejaan HPDB yang salah.", "Tulis nama kelurahan di HPDB persis seperti FINDIM."),
+    ("WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI", "Ejaan kelurahan di HPDB sama dengan nama resmi Kemendagri (Kepmendagri "
+     "300.2.2-2138/2025), sedangkan FINDIM menulisnya berbeda di kecamatan dan kota yang sama: kemungkinan salah ketik di "
+     "FINDIM. Wilayah HPDB dinilai benar terhadap data resmi; ini bukan alasan reject.",
+     "Tidak perlu mengubah HPDB. Laporkan ejaan FINDIM ke pengelola FINDIM agar diperbaiki."),
     ("ADMIN_KOLOM_BERGESER", "Kolom wilayah HPDB bergeser satu tingkat: nama kecamatan ditulis di kolom kelurahan dan nama "
      "kota di kolom kecamatan (dibuktikan dari nama cluster, kode pos, dan FINDIM).",
      "Isi kolom SUBDISTRICT/DISTRICT/CITY sesuai wilayah yang disebut di temuan."),

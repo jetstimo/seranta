@@ -615,3 +615,22 @@ Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard
   dengan garis HPDB->KMZ di peta. Tetap REJECT (koordinat HPDB adalah data yang diserahkan), tetapi perbaikannya 'samakan
   koordinat HPDB dengan titik KMZ', bukan 'keluarkan HP'. Temuan HP_BERGESER baris yang sama dilebur (satu akar masalah).
 - HP tanpa pasangan KMZ, atau yang titik KMZ-nya juga di luar Funnel, tetap HP_LUAR_FUNNEL seperti sebelumnya.
+
+## Tambahan 3.15.32 - ejaan kelurahan beda FINDIM diputuskan dengan data resmi Kemendagri (KAB. KARAWANG RW 001 KARANGPAWITAN, 8 Des 2026)
+- Kasus: HPDB 187 baris 'KARANGPAWITAN / KARAWANG BARAT / KAB. KARAWANG' dilaporkan 'KOTA beda (KAB. CIAMIS), KECAMATAN beda
+  (KAWALI)'. Penyebab: FINDIM menulis kelurahan ini 'Karawangpawitan' (KWG1-KAN01, Kec. Karawang Barat), sehingga nama persis
+  'Karangpawitan' hanya ditemukan di Kab. Ciamis (CMS1-KAN02). Kemendagri 32.15.01.1010: Kelurahan Karangpawitan, Kec. Karawang
+  Barat, Kab. Karawang - HPDB benar, FINDIM salah ketik.
+- Aturan: bila nama kelurahan persis hanya ada di kota lain, tetapi di kota (dan kecamatan) yang ditulis HPDB ada kelurahan
+  berejaan mirip (>= 0,8), statusnya BEDA_EJAAN_KELURAHAN (bukan beda kota/kecamatan), lalu diputuskan dengan Kemendagri
+  (arahan pengguna: "meskipun FINDIM salah tetapi ada backup yang resmi dan valid"):
+  - HPDB = Kemendagri -> wilayah OK terhadap data resmi; WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI (catatan, bukan reject: laporkan
+    ejaan FINDIM). Acuan tulisan = kelurahan Kemendagri + kecamatan/kota/provinsi FINDIM.
+  - FINDIM = Kemendagri -> ejaan HPDB salah: ADMIN_BEDA_EJAAN_KELURAHAN (reject, standar 3) dengan tulisan yang benar.
+  - Kemendagri tidak memutuskan -> ADMIN_BEDA_EJAAN_KELURAHAN (reject, tulis sesuai FINDIM).
+- Data Kemendagri (Kepmendagri 300.2.2-2138/2025, cahyadsn/wilayah, lisensi MIT; data publik, bukan data internal) ikut di
+  plugin (assets/wilayah_kemendagri.json.gz). Berkas WILAYAH_KEMENDAGRI_*.sql di folder referensi tetap didahulukan bila ada.
+- Sheet tiang (Pole) dibandingkan dengan wilayah sheet homepass yang akhirnya OK (FINDIM atau Kemendagri), dan daftar BAKP
+  menyebut nama resmi Kemendagri beserta ejaan FINDIM.
+- Kelurahan yang ada di kota yang sama tetapi kecamatan lain tetap BEDA_KECAMATAN; saran ejaan mirip di kecamatan yang ditulis
+  HPDB kini ikut disebut (mis. MEKARJAYA Kec. Karawang Barat -> 'Mekarjati').

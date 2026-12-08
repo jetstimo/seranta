@@ -77,7 +77,7 @@ PRIORITY = [
     "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_JAUH_LEWAT_JALUR", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
     # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
     # (12 cluster; FINDIM referensi tertinggal) tidak lagi masuk remarks - hanya catatan di laporan
-    "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM",
+    "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM", "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI",                     # 3.15.32
     "WARN_JALUR_LINTAS_FUNNEL_1PIC", "WARN_HP_KOORDINAT_BEDA_KMZ", "WARN_JALUR_MELINTAS_REL_NONAKTIF",  # 3.15.8
     "WARN_TIANG_DEKAT_REL_NONAKTIF",
     "COLO_TITIK_MASUK_TIDAK_DI_JALUR", "COLO_HP_TIDAK_TERJANGKAU_JALUR", "WARN_TIANG_LUAR_BOUNDARY", "WARN_JALUR_LUAR_BOUNDARY",
@@ -483,6 +483,14 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                     txt.append("kolom wilayah HPDB bergeser, harus Kel. %s, Kec. %s, %s (%d baris)" % (
                         mg_.group(1), mg_.group(2), mg_.group(3), nn) if nn else
                         "kolom wilayah HPDB bergeser, harus Kel. %s, Kec. %s" % (mg_.group(1), mg_.group(2)))
+                elif any(f["kind"] == "ADMIN_BEDA_EJAAN_KELURAHAN" for f in other) and not any(
+                        f["kind"] not in ("ADMIN_BEDA_EJAAN_KELURAHAN", "ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR") for f in other):
+                    # 3.15.32: kota & kecamatan benar, hanya ejaan kelurahan -> sebut tulisan yang benar
+                    ej_ = [f for f in other if f["kind"] == "ADMIN_BEDA_EJAAN_KELURAHAN"]
+                    me_ = re.search(r"tertulis '([^']+)', FINDIM \S+ menulis '([^']+)'", ej_[0]["ket"] or "")
+                    kb_ = re.sub(r"^(Kelurahan|Desa)\s+", "", me_.group(2), flags=re.I).upper() if me_ else ""
+                    txt.append(("ejaan kelurahan HPDB '%s' beda FINDIM, tulis '%s'%s" % (
+                        me_.group(1), kb_, " (%d baris)" % nn if nn else "")) if me_ else "ejaan kelurahan HPDB beda FINDIM")
                 elif any(f["kind"] != "ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR" for f in other):
                     txt.append("wilayah HPDB beda FINDIM (%d baris)" % nn if nn else "wilayah HPDB beda FINDIM")
                 if any(f["kind"] == "ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR" for f in other):
@@ -663,6 +671,13 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, ("kemungkinan cluster ganda dgn ID %s (%s, sudah didesain di FDT %s): konfirmasi survei ulang/pengganti"
                       % (m.group(1), m.group(2)[:40], m.group(3))) if m else "kemungkinan cluster ganda/survei ulang",
                 "kemungkinan cluster ganda dgn ID %s" % m.group(1) if m else "kemungkinan cluster ganda", blocking=False)
+        elif key == "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI":
+            # 3.15.32: HPDB benar menurut data resmi Kemendagri, FINDIM salah ketik -> catatan, bukan alasan reject
+            m = re.search(r"kelurahan '([^']+)' sesuai data resmi Kemendagri \((Kemendagri [\d.]+).*?FINDIM (\S+) menulis '([^']+)'",
+                          L[0]["ket"] or "")
+            notes.append("kelurahan HPDB '%s' sesuai Kemendagri (%s), FINDIM %s menulis '%s' - ejaan FINDIM perlu dikoreksi, "
+                         "bukan alasan reject" % m.groups() if m else
+                         "ejaan kelurahan HPDB sesuai Kemendagri tetapi beda FINDIM - ejaan FINDIM perlu dikoreksi")
         elif key == "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM":
             notes.append("kelurahan di HPDB belum ada di FINDIM; file FINDIM lama - cek versi terbaru dulu, bukan alasan reject")
         # ---- 3.9.5 (review Jambi Argenta, Tegal, Minahasa, Cianjur November 2026) ----

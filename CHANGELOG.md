@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.32
+
+Village (kelurahan) name check uses the official Kemendagri register as a tie-breaker - when the HPDB village name does not match FINDIM only by spelling, in the same district and city (KARANGPAWITAN, Karawang: FINDIM writes 'Karawangpawitan'), Seranta no longer matches it to a same-named village in another regency (Karangpawitan, Ciamis) and reports 'wrong city and district'. If the HPDB spelling equals the official Kemendagri name, the area is accepted and a note says the FINDIM spelling needs correcting (not a reject reason); if FINDIM and Kemendagri agree, the HPDB spelling is the error and the finding names the correct spelling. The Kemendagri register (Kepmendagri 300.2.2-2138/2025, cahyadsn/wilayah, MIT) now ships with the plugin, so the official fallback also works in Simpul and without a WILAYAH_KEMENDAGRI file in the reference folder.
+
 ## 3.15.31
 
 HP outside the Funnel because only the HPDB coordinate moved - when the KMZ point of the same house (same house number) is inside the Funnel and only the HPDB coordinate falls outside, the finding is now HP_LUAR_FUNNEL_HPDB ('HPDB coordinate outside the Funnel, KMZ point inside: copy the KMZ coordinate into the HPDB') instead of 'homepass outside the funnel', with a line from the HPDB point to the KMZ point on the map. It is still a reject, but the fix is the HPDB coordinate, not moving the house. The separate 'HP shifted' finding for the same row is folded into it (one root cause, one finding).

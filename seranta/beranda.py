@@ -140,8 +140,9 @@ def _ref_status():
         else:
             rows.append(("FINDIM", BAD, "tidak ada", "wilayah HPDB tidak bisa dicek"))
         kp = _b.find_kemendagri(ref)
-        rows.append(("Wilayah Kemendagri", OK if kp else WARN, os.path.basename(kp) if kp else "tidak ada",
-                     "cadangan bila kelurahan belum ada di FINDIM"))
+        rows.append(("Wilayah Kemendagri", OK if kp else WARN,
+                     ("bawaan plugin" if kp.lower().endswith(".json.gz") else os.path.basename(kp)) if kp else "tidak ada",
+                     "data resmi cadangan bila kelurahan belum ada di FINDIM atau ejaan FINDIM beda"))
         for kind, label in (("funnel", "Funnel"), ("designlite", "Design Lite")):
             n = len(_b.ref_files(ref, kind))
             rows.append((label, OK if n else WARN, "%d berkas" % n if n else "tidak ditemukan", ""))
