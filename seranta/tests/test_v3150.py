@@ -31,7 +31,8 @@ ok(C({"waterway": "river"}) == "sungai" and C({"waterway": "drain"}) is None and
 ok(C({"railway": "abandoned"}) == "rel_nonaktif" and C({"railway": "rail", "usage": "branch"}) == "rel", "rel nonaktif")
 
 # kebijakan pemakaian: server Overpass berurutan (tanpa kumi = private.coffee, tanpa API penyuntingan 0.6)
-ok(len(J.OVERPASS) == 3 and not any("kumi" in u or "api.openstreetmap.org" in u for u in J.OVERPASS), "daftar server")
+# 3.15.35: maps.mail.ru dikeluarkan (sertifikat tidak dipercaya Windows) -> minimal 2 server
+ok(len(J.OVERPASS) >= 2 and not any("kumi" in u or "api.openstreetmap.org" in u or "mail.ru" in u for u in J.OVERPASS), "daftar server")
 ok(not hasattr(J, "OSM_API") and not hasattr(J, "_race"), "tanpa API 0.6 dan tanpa permintaan paralel")
 q = J.overpass_query((125.19, 1.45, 125.2, 1.46))
 ok("[bbox:1.450000,125.190000,1.460000,125.200000]" in q and "[maxsize:" in q and q.endswith("out tags geom qt;"), "kueri")
