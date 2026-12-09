@@ -290,7 +290,7 @@ def _pkg_index(cache_dir, feedback=None):
             if js.get("paket"):
                 os.makedirs(d, exist_ok=True)
                 with open(p, "w", encoding="utf-8") as fh:
-                    json.dump(js, fh)
+                    fh.write(json.dumps(js))
                 return js
     except Exception as e:
         _log.note(e)
@@ -724,7 +724,7 @@ def fetch(bbox, cache_dir, feedback=None, timeout_s=25, prefix="osm_jalan", days
         try:
             os.makedirs(cache_dir, exist_ok=True)
             with open(_cache_path(cache_dir, b, prefix), "w", encoding="utf-8") as fh:
-                json.dump(js, fh)
+                fh.write(json.dumps(js))
         except Exception as e:
             _log.note(e)
     return _clip(parse(js), bbox), src
@@ -816,7 +816,7 @@ def relna_island(bbox, cache_dir, feedback=None):
                 try:
                     os.makedirs(cache_dir, exist_ok=True)
                     with open(p + ".part", "w", encoding="utf-8") as fh:
-                        json.dump(js, fh)
+                        fh.write(json.dumps(js))
                     os.replace(p + ".part", p)
                 except Exception as e:
                     _log.note(e)

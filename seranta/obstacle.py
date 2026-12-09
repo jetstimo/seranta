@@ -183,9 +183,9 @@ def ensure_index(kmz, cache_dir, feedback=None):
     os.makedirs(tmp, exist_ok=True)
     for key, recs in tiles.items():
         with open(os.path.join(tmp, key + ".json"), "w", encoding="utf-8") as fh:
-            json.dump(recs, fh, separators=(",", ":"))
+            fh.write(json.dumps(recs, separators=(",", ":")))  # encoder C, isi sama
     with open(os.path.join(tmp, "_besar.json"), "w", encoding="utf-8") as fh:
-        json.dump(big, fh, separators=(",", ":"))
+        fh.write(json.dumps(big, separators=(",", ":")))
     with open(os.path.join(tmp, "indeks.json"), "w", encoding="utf-8") as fh:
         json.dump({"sumber": os.path.basename(kmz), "fitur": n_feat, "jenis": counts, "petak": len(tiles),
                    "detik": round(time.time() - t0, 1), "ver": INDEX_VER}, fh)

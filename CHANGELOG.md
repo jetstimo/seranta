@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.37
+
+Faster first run with new reference data: the Funnel, Design Lite and Obstacle caches and road data are written with the fast JSON encoder (same file contents, results unchanged).
+
 ## 3.15.36
 
 Homepass spreadsheet header follows the latest HP MANAGEMENT template: columns A-BK (63 columns). The new columns AP-BJ (NNI1_HOSTNAME to ONT_MAC_ADDRESS) are required and DWELLING_TYPE moves from AP to BK; a header that differs is rejected as before. Columns AK-BK only need the right header: their cells may be empty, "-" or filled. The HPDB repair tool now writes the 63-column layout with the header on row 1. The check "homepass facing a road without a pole (drop along the road > 50 m)" has been removed. POLE subfolders stay NP 6M / NP 7M / NP 9M / EP (exact spelling, any order, not all required). Other rules unchanged.

@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.36"
+__version__ = "3.15.37"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -1518,7 +1518,7 @@ def _jdump(obj, path, gz=False):
     import json
     op = gzip.open if gz else open
     with op(path, "wt", encoding="utf-8") as fh:
-        json.dump(_jenc(obj), fh, separators=(",", ":"))
+        fh.write(json.dumps(_jenc(obj), separators=(",", ":")))  # dumps = encoder C (dump selalu Python murni, lambat)
 
 
 def _jload(path, gz=False):
