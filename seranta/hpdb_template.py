@@ -2,9 +2,11 @@
 """3.15.18 (arahan pengguna 'UPDATE SERANTA 2 DES 2026'): template HPDB HP MANAGEMENT (HPDB_202505IFT_.xlsx) dan
 susunan folder POLE di KMZ. Keduanya keputusan REJECT bila tidak sesuai.
 
-- Header: kolom A-AP (42 kolom) harus sama persis dengan template (urutan, huruf besar/kecil, ejaan). Spasi di awal/akhir
-  sel diabaikan (tak terlihat; template sendiri menulis 'HOMEPASS_BUSINESS_SEGMENT ' dengan spasi). Kolom tambahan
-  setelah AP = warning.
+- Header: kolom A-BK (63 kolom, template terbaru 9 Des 2026) harus sama persis dengan template (urutan, huruf
+  besar/kecil, ejaan). Spasi di awal/akhir sel diabaikan (tak terlihat; template sendiri menulis
+  'HOMEPASS_BUSINESS_SEGMENT ' dengan spasi). Kolom tambahan setelah BK = warning.
+- 3.15.36 (arahan pengguna 'UPDATE SERANTA' 9 Des 2026, REFERENSI HEADER TERBARU): kolom AK-BK (CUSTOMER_ID ...
+  ONT_MAC_ADDRESS, DWELLING_TYPE) judulnya wajib sama; ISINYA BEBAS (kosong, '-', atau isian lain) - tidak dicek.
 - Isian wajib (sel merah di template): C = 'IFORTE SOLUSI INFOTEK'; T = JALAN/GANG/LORONG; X terisi; AC-AG terisi (dan
   sama dengan FINDIM - dicek di bagian ADMINISTRASI); AH/AI terisi angka; AJ = HOME/NON-HOME.
 - KMZ: subfolder langsung di folder POLE hanya boleh 'NP 6M', 'NP 7M', 'NP 9M', 'EP' (boleh tidak lengkap); nama lain,
@@ -21,7 +23,13 @@ TEMPLATE = [
     "NEIGHBORHOOD_NO_RT", "HAMLET_NO_RW", "FLOOR", "HOMEPASS_UNIT_NUMBER", "SUBDISTRICT", "DISTRICT", "CITY",
     "PROVINCE", "POSTAL_CODE", "HOMEPASS_LATITUDE", "HOMEPASS_LONGITUDE", "HOMEPASS_HOME_CATEGORY", "CUSTOMER_ID",
     "CUSTOMER_NAME", "CUSTOMER_SERVICE_ACTIVATION_DATE", "CUSTOMER_BILLING_ACTIVATION_DATE", "CUSTOMER_STATUS",
+    # 3.15.36: template terbaru - 21 kolom baru AP-BJ, DWELLING_TYPE pindah dari AP ke BK
+    "NNI1_HOSTNAME", "NNI2_HOSTNAME", "OLT_RACK", "OLT_ID", "OLT_CODE", "FDT_ID", "FDT_CODE", "FDT_LATITUDE",
+    "FDT_LONGITUDE", "FAT_ID", "FAT_CODE", "FAT_LATITUDE", "FAT_LONGITUDE", "FAT_PORT_ID", "OLT_FRAME", "OLT_SLOT",
+    "OLT_PORT", "OLT_LATITUDE", "OLT_LONGITUDE", "ONT_SERIAL_NUMBER", "ONT_MAC_ADDRESS",
     "DWELLING_TYPE"]
+# kolom AK (indeks 36) s.d. BK: judul wajib sama, isi bebas
+AWAL_ISI_BEBAS = 36
 
 OWNER = "IFORTE SOLUSI INFOTEK"
 PREFIX_OK = ("JALAN", "GANG", "LORONG")
@@ -208,11 +216,11 @@ def source_map(header):
 
 
 def convert(header, rows, first_row, wilayah=None):
-    """Susun ulang baris HPDB menjadi 42 kolom template HP MANAGEMENT dan perbaiki isian wajib yang PASTI benar.
+    """Susun ulang baris HPDB menjadi 63 kolom template HP MANAGEMENT dan perbaiki isian wajib yang PASTI benar.
 
     wilayah(kel, kec, kota, prov) -> None atau dict {kel, kec, city, prov, pos, reg, ket} dari FINDIM (sudah diputuskan
     pemanggil: hanya bila kelurahan cocok dan baris FINDIM konsisten).
-    -> dict(rows=[[42 nilai]], asal=[nomor baris asal], ubah=[(baris_baru, huruf, kolom, lama, baru, alasan)],
+    -> dict(rows=[[63 nilai]], asal=[nomor baris asal], ubah=[(baris_baru, huruf, kolom, lama, baru, alasan)],
             manual=[(baris_baru, huruf, kolom, isi, perlu)], buang=[(huruf, nama, jumlah_sel_berisi)], peta=mapping)
     Nilai yang tidak bisa dipastikan (nomor rumah kosong, koordinat bukan angka, kelurahan tak ada di FINDIM) TIDAK
     dikarang: ditandai 'manual'."""
@@ -229,7 +237,7 @@ def convert(header, rows, first_row, wilayah=None):
     for j, r in enumerate(rows, start=first_row):
         if not is_hp_row(r):
             continue
-        rn = 3 + len(out)                                     # baris baru: judul di baris 2, data mulai baris 3
+        rn = 2 + len(out)                                     # 3.15.36: judul di baris 1, data mulai baris 2
         v = [(_t(r[mp[ti]]) if ti in mp and mp[ti] < len(r) else "") for ti in range(len(TEMPLATE))]
 
         def setv(name, new, why):

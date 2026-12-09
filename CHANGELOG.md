@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.36
+
+Homepass spreadsheet header follows the latest HP MANAGEMENT template: columns A-BK (63 columns). The new columns AP-BJ (NNI1_HOSTNAME to ONT_MAC_ADDRESS) are required and DWELLING_TYPE moves from AP to BK; a header that differs is rejected as before. Columns AK-BK only need the right header: their cells may be empty, "-" or filled. The HPDB repair tool now writes the 63-column layout with the header on row 1. The check "homepass facing a road without a pole (drop along the road > 50 m)" has been removed. POLE subfolders stay NP 6M / NP 7M / NP 9M / EP (exact spelling, any order, not all required). Other rules unchanged.
+
 ## 3.15.35
 
 The OpenStreetMap road download no longer uses the maps.mail.ru Overpass mirror. On some laptops its certificate chain is not trusted by Windows, so QGIS stopped the QC with an "SSL Errors ... self-signed root certificate" dialog. Roads are taken from overpass-api.de and overpass.private.coffee (with the 30-day cache) as before. No QC rule changed.

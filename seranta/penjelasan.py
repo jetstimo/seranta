@@ -676,10 +676,11 @@ TOOL1_KIND = [
      "Ganti nama sheet data HP menjadi HP MANAGEMENT (atau HPDB). HPDB perbaikan otomatis ada di folder "
      "HPDB_PERBAIKAN hasil QC."),
     ("HPDB_HEADER_TIDAK_SESUAI", "Judul kolom HPDB tidak sama persis dengan template HP MANAGEMENT (HPDB_202505IFT_): "
-     "kolom A sampai AP harus berurutan dengan huruf besar/kecil dan ejaan yang sama. Beda sedikit saja = reject "
-     "(mulai 3.15.18). Contoh yang sering terjadi: HOMEPASS_HOUSE_NUMBER (seharusnya HOMEPASS_ADDRESS_NUMBER), "
-     "CUSTOMER_ACTIVATION_DATE, NNI1_HOSTNAME (seharusnya DWELLING_TYPE), HOMEPASS_LONGTITUDE.",
-     "Pakai template HPDB_202505IFT_ (judul kolom A-AP persis, judul di baris 2). HPDB yang sudah disusun ulang ke 42 "
+     "kolom A sampai BK (63 kolom, template terbaru) harus berurutan dengan huruf besar/kecil dan ejaan yang sama. "
+     "Beda sedikit saja = reject. Kolom AK-BK (CUSTOMER_ID s.d. ONT_MAC_ADDRESS, lalu DWELLING_TYPE di BK) cukup "
+     "judulnya yang sama; isinya boleh kosong, '-', atau terisi. Contoh yang sering terjadi: HOMEPASS_HOUSE_NUMBER "
+     "(seharusnya HOMEPASS_ADDRESS_NUMBER), CUSTOMER_ACTIVATION_DATE, HOMEPASS_LONGTITUDE.",
+     "Pakai template HP MANAGEMENT terbaru (judul kolom A-BK persis). HPDB yang sudah disusun ulang ke 63 "
      "kolom template ada di folder HPDB_PERBAIKAN hasil QC: cek, lalu pakai/kirim berkas itu."),
     ("HPDB_ISIAN_WAJIB_SALAH", "Sel yang diberi warna merah di template HP MANAGEMENT wajib terisi dengan benar: kolom C "
      "IFORTE SOLUSI INFOTEK, kolom T JALAN / GANG / LORONG (bukan JL atau GG), kolom X nomor rumah, kolom AC-AG wilayah "
@@ -715,7 +716,7 @@ TOOL1_KIND = [
      "duplikat. Keputusan REJECT.",
      "Isi ulang kolom latitude/longitude HPDB dari titik KMZ, satu koordinat per HP sesuai label; hapus sisa koordinat di "
      "bawah tabel."),
-    ("WARN_HPDB_KOLOM_TAMBAHAN", "Ada kolom setelah DWELLING_TYPE (kolom AP) yang tidak ada di template HP MANAGEMENT. "
+    ("WARN_HPDB_KOLOM_TAMBAHAN", "Ada kolom setelah DWELLING_TYPE (kolom BK) yang tidak ada di template HP MANAGEMENT. "
      "Bukan alasan reject, tetapi sebaiknya dihapus.", "Hapus kolom tambahan bila tidak diminta."),
     ("KMZ_FOLDER_POLE_TIDAK_SESUAI", "Isi folder POLE di KMZ harus memakai subfolder bernama persis NP 6M, NP 7M, NP 9M "
      "atau EP (boleh tidak semuanya ada). Nama lain (mis. NP6, 6M, T6, NEW POLE, EXT POLE), titik tiang langsung di "

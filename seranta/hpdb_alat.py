@@ -2,10 +2,10 @@
 """3.15.19: Cek & Perbaiki HPDB (template HP MANAGEMENT + FINDIM), tanpa KMZ, beberapa detik per cluster.
 
 Untuk tiap cluster di folder yang dipilih:
-- header kolom A-AP dibandingkan dengan template HP MANAGEMENT (HPDB_202505IFT_.xlsx), isian wajib sel merah dicek;
+- header kolom A-BK dibandingkan dengan template HP MANAGEMENT (HPDB_202505IFT_.xlsx), isian wajib sel merah dicek;
 - wilayah AC-AG dibandingkan PERSIS dengan FINDIM (bukan hanya mirip), ID cluster dicari di sheet OLT CLUSTER IOH,
   jumlah baris HP dibandingkan dengan angka 'NNNHP' di nama folder/berkas;
-- (opsional) dibuat HPDB baru berformat template persis (judul baris 2, data mulai baris 3, 42 kolom A-AP) di folder
+- (opsional) dibuat HPDB baru berformat template persis (judul baris 1, data mulai baris 2, 63 kolom A-BK) di folder
   terpisah. Hanya nilai yang PASTI benar yang diubah (judul kolom lama, NON HOME -> NON-HOME, singkatan JL/GG, wilayah
   sesuai FINDIM); yang tidak bisa dipastikan (nomor rumah kosong, kelurahan tak ada di FINDIM) ditandai merah untuk
   diisi manual. Berkas asli vendor tidak pernah diubah.
@@ -278,7 +278,7 @@ def check_cluster(folder, att, fix_dir=None, feedback=None, master=None, kmd=Non
     if not _tpl.sheet_ok(sname):
         T.append(("ERROR", "Sheet", "nama sheet '%s' (template: 'HP MANAGEMENT / HPDB')" % sname))
     if h != 1:
-        T.append(("INFO", "Sheet", "judul di baris %d (template: baris 2)" % (h + 1)))
+        T.append(("INFO", "Sheet", "judul di baris %d (template: baris 1)" % (h + 1)))
     hdiff, hext = _tpl.check_header(header)
     if hdiff:
         T.append(("ERROR", "Header", "%d kolom beda template: %s" % (len(hdiff), "; ".join(
@@ -448,8 +448,8 @@ def _xv(ref, v, s):
 
 
 def _tulis_xlsx_template(path, cv, others, manual):
-    """3.15.29: HPDB template persis TANPA openpyxl (zip + XML murni): judul baris 2 berwarna seperti template, data mulai
-    baris 3, sel yang perlu diisi manusia merah, sheet lain disalin. Dulu openpyxl.Workbook(); di QGIS, setelah pipeline
+    """3.15.29: HPDB template persis TANPA openpyxl (zip + XML murni): judul baris 1 berwarna seperti template, data mulai
+    baris 2, sel yang perlu diisi manusia merah, sheet lain disalin. Dulu openpyxl.Workbook(); di QGIS, setelah pipeline
     Survey QC penuh, pemanggilan itu bisa membuat QGIS crash (access violation, uji MINAHASA 7 Des 2026)."""
     import zipfile
     fills = []
@@ -478,16 +478,16 @@ def _tulis_xlsx_template(path, cv, others, manual):
           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
     hd = _tpl.TEMPLATE_EXACT
     o = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet %s><sheetViews><sheetView tabSelected="1" '
-         'workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/></sheetView>'
+         'workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>'
          '</sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' % ns]
     for i, name in enumerate(hd):
         o.append('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, max(12, min(34, len(name) + 2))))
-    o.append('</cols><sheetData><row r="2">')
-    o.append("".join(_xv("%s2" % _tpl.col_letter(i), name, st_fill[_tpl.HEADER_FILL.get(i, "FF92D050")])
+    o.append('</cols><sheetData><row r="1">')
+    o.append("".join(_xv("%s1" % _tpl.col_letter(i), name, st_fill[_tpl.HEADER_FILL.get(i, "FF92D050")])
                      for i, name in enumerate(hd)))
     o.append("</row>")
     for k, v in enumerate(cv["rows"]):
-        rn = 3 + k
+        rn = 2 + k
         cs = "".join(_xv("%s%d" % (_tpl.col_letter(i), rn), x, 1 if (rn, _tpl.col_letter(i)) in manual else 0)
                      for i, x in enumerate(v))
         o.append('<row r="%d">%s</row>' % (rn, cs))
@@ -546,7 +546,7 @@ def _tulis_xlsx_template(path, cv, others, manual):
 
 
 def write_template(path, cv, others):
-    """HPDB berformat template persis (judul baris 2 berwarna seperti template, data baris 3, sel isian manual merah).
+    """HPDB berformat template persis (judul baris 1 berwarna seperti template, data baris 2, sel isian manual merah).
     3.15.29: selalu penulis XML murni Seranta (hasil sama di QGIS dan Simpul, tanpa openpyxl)."""
     manual = {(r, l) for r, l, _n, _v, _p in cv["manual"]}
     return _tulis_xlsx_template(path, cv, others, manual)
@@ -616,7 +616,7 @@ def write_reports(out_dir, results, ref_info):
             ".bad{color:#b3261e;font-weight:600}</style></head><body>"
             "<h1>Cek HPDB: template HP MANAGEMENT &amp; FINDIM</h1>"
             "<p class='meta'>%s &middot; %d cluster, %d sesuai &middot; FINDIM: %s &middot; Seranta v%s</p>"
-            "<p class='meta'>Aturan: header A-AP sama persis dengan template; C = IFORTE SOLUSI INFOTEK; T = JALAN/GANG/LORONG; "
+            "<p class='meta'>Aturan: header A-BK sama persis dengan template (isi AK-BK bebas); C = IFORTE SOLUSI INFOTEK; T = JALAN/GANG/LORONG; "
             "X terisi; AC-AG sama persis dengan FINDIM; AH/AI koordinat; AJ = HOME/NON-HOME. Berkas asli vendor tidak diubah; "
             "HPDB perbaikan ada di folder hasil. Rincian tiap sel: %s</p>%s</body></html>" % (
                 _dt.datetime.now().strftime("%d-%m-%Y %H:%M"), len(results), n_ok, _h(ref_info), _b.__version__,
@@ -652,7 +652,7 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
     def shortHelpString(self):
         return self.tr(
             "<p><b>Fast HPDB check, no KMZ needed</b> (seconds per cluster). Pick one cluster folder or a parent folder.</p>"
-            "<p>Checks every homepass spreadsheet against the <b>HP MANAGEMENT template</b> (headers A-AP exactly, "
+            "<p>Checks every homepass spreadsheet against the <b>HP MANAGEMENT template</b> (headers A-BK exactly, "
             "mandatory red cells) and the <b>area register (FINDIM)</b>: village, district, city, province and postal "
             "code must be written exactly as in FINDIM, the cluster ID must be in OLT CLUSTER, and the homepass count is "
             "compared with the folder name.</p>"

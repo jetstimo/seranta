@@ -680,3 +680,15 @@ karena diteruskan ke pihak lain.
 
 - Rantai sertifikat maps.mail.ru tidak dipercaya Windows di sebagian laptop; QGIS memunculkan dialog 'SSL Errors' di tengah QC.
   Data jalan OSM diambil dari overpass-api.de dan overpass.private.coffee (+ cache 30 hari). Tidak ada aturan QC yang berubah.
+
+## Tambahan 3.15.36 - Arahan 'UPDATE SERANTA' (9 Des 2026)
+
+- HPDB_HEADER_TIDAK_SESUAI (reject): judul kolom A-BK (63 kolom) sama persis dengan REFERENSI HEADER TERBARU. Kolom baru AP-BJ:
+  NNI1_HOSTNAME, NNI2_HOSTNAME, OLT_RACK, OLT_ID, OLT_CODE, FDT_ID, FDT_CODE, FDT_LATITUDE, FDT_LONGITUDE, FAT_ID, FAT_CODE,
+  FAT_LATITUDE, FAT_LONGITUDE, FAT_PORT_ID, OLT_FRAME, OLT_SLOT, OLT_PORT, OLT_LATITUDE, OLT_LONGITUDE, ONT_SERIAL_NUMBER,
+  ONT_MAC_ADDRESS; DWELLING_TYPE pindah dari AP ke BK. HPDB template lama (berakhir di AP) = reject.
+- Kolom AK-BK: judul wajib sama, isi bebas (kosong, '-', atau terisi) - tidak dicek. Isian wajib lain (C, T, X, AC-AG, AH/AI,
+  AJ) tetap seperti sebelumnya.
+- HP_DROP_LEWAT_JALAN_DEPAN / WARN_HP_DROP_LEWAT_JALAN_DEPAN dicabut (AKSES_DROP_AKTIF = False): tidak dicek lagi.
+- Folder POLE KMZ tetap: subfolder bernama persis NP 6M / NP 7M / NP 9M / EP, urutan bebas, tidak harus lengkap.
+- Alat Cek & Perbaiki HPDB menulis 63 kolom, judul baris 1, data mulai baris 2 (seperti REFERENSI HEADER TERBARU).

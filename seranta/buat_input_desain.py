@@ -21,7 +21,9 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.35"
+__version__ = "3.15.36"
+# 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
+AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -2327,7 +2329,7 @@ QC_LABELS = [
     (r"^ADMIN_", 3, "Wilayah HPDB beda dengan FINDIM", "S3_WILAYAH_FINDIM", "FINDIM"),
     # --- 3.15.18: arahan pengguna 'UPDATE SERANTA 2 DES 2026' (template HPDB_202505IFT_ sheet HP MANAGEMENT) ---
     (r"^HPDB_HEADER_TIDAK_SESUAI", 3, "Header HPDB beda template HP MANAGEMENT", "S3_HEADER_HPDB",
-     "template HPDB_202505IFT_ (HP MANAGEMENT): judul kolom A-AP sama persis"),
+     "template HP MANAGEMENT terbaru (9 Des 2026): judul kolom A-BK sama persis; isi AK-BK bebas"),
     (r"^HPDB_SHEET_TIDAK_SESUAI", 3, "Nama sheet HPDB bukan HP MANAGEMENT / HPDB", "S3_SHEET_HPDB",
      "arahan atasan pengguna 7 Des 2026: nama sheet data HP 'HP MANAGEMENT' atau 'HPDB'; selain itu reject"),
     (r"^HPDB_ISIAN_WAJIB_SALAH", 3, "Isian wajib HPDB kosong / salah (kolom merah template)", "S3_ISIAN_WAJIB_HPDB",
@@ -2342,7 +2344,7 @@ QC_LABELS = [
     (r"^HPDB_ISI_DI_LUAR_TABEL", 3, "Isian / catatan di luar tabel HPDB (kolom tanpa judul)", "S3_ISI_LUAR_TABEL",
      "arahan pengguna 4 Des 2026: HPDB hanya berisi tabel template; catatan kerja di samping tabel = REJECT"),
     (r"^WARN_HPDB_KOLOM_TAMBAHAN", 3, "Kolom HPDB tambahan di luar template HP MANAGEMENT", "W3_KOLOM_TAMBAHAN",
-     "template HP MANAGEMENT berakhir di kolom AP DWELLING_TYPE"),
+     "template HP MANAGEMENT berakhir di kolom BK DWELLING_TYPE"),
     (r"^KMZ_FOLDER_POLE_TIDAK_SESUAI", None, "Subfolder POLE KMZ bukan NP 6M / NP 7M / NP 9M / EP", "T_FOLDER_POLE",
      "standar folder KMZ: POLE > NP 6M / NP 7M / NP 9M / EP (nama persis)"),
     (r"^HPDB_KOORDINAT_TERGESER", 4, "Koordinat HPDB tergeser: baris memakai koordinat titik KMZ rumah lain",
@@ -5284,7 +5286,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                    "Header HPDB tidak sama persis dengan template HP MANAGEMENT di %d kolom: %s%s" % (
                                        len(hdiff_), txt_, " dst" if len(hdiff_) > 6 else ""), None, len(hdiff_), 0))
                     else:
-                        rep.append("  Header HPDB kolom A-AP: sama persis dengan template")
+                        rep.append("  Header HPDB kolom A-BK: sama persis dengan template (isi AK-BK bebas)")
                     # 3.15.28 (arahan atasan pengguna 7 Des 2026): nama sheet wajib HP MANAGEMENT / HPDB, selain itu reject
                     shn_ = getattr(self, "_hp_sheet", None)
                     if shn_ is not None and getattr(self, "_hp_ext", "") in (".xlsx", ".xlsm", ".xls"):
@@ -5295,7 +5297,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             qc.append((cpt_, "HPDB_SHEET_TIDAK_SESUAI",
                                        "Nama sheet HPDB '%s' (template: 'HP MANAGEMENT / HPDB')" % shn_, None, 1, 0))
                     if hext_:
-                        rep.append("  ! Kolom tambahan setelah AP: %s" % ", ".join("%s %s" % e_ for e_ in hext_[:6]))
+                        rep.append("  ! Kolom tambahan setelah BK: %s" % ", ".join("%s %s" % e_ for e_ in hext_[:6]))
                         qc.append((cpt_, "WARN_HPDB_KOLOM_TAMBAHAN",
                                    "%d kolom tambahan setelah DWELLING_TYPE (%s): tidak ada di template HP MANAGEMENT" % (
                                        len(hext_), ", ".join(n_ for _l, n_ in hext_[:4])), None, len(hext_), 0))
@@ -6254,6 +6256,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         # terdekat di jalan lain < 50 m garis lurus tetapi melintas rumah/pekarangan lain -> drop sebenarnya lewat jalan
         # depan > 50 m. Berlaku sama di semua wilayah (jaringan jalan OSM semua kelas).
         gang_osm_keys_ = set()
+        # 3.15.36 (arahan pengguna 'UPDATE SERANTA' 9 Des 2026): temuan HP_DROP_LEWAT_JALAN_DEPAN / WARN_ TIDAK DIPAKAI
+        # LAGI (AKSES_DROP_AKTIF). Analisis jalan lokal tetap jalan karena aturan lain memakainya (WARN_GANG_PERLU_TIANG,
+        # INFO_HP_AKSES_DALAM, WARN_HP_JAUH_LEWAT_JALUR, tiang saudara 1 PIC) - hasil aturan lain itu tidak berubah.
         if data and poles and bool(qcp("osm_akses_drop", True)):
             qc_before_ad_ = list(qc)
             try:
@@ -6285,7 +6290,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     rl_, src_a = _osm.fetch(bb_a, cdir_a, feedback, prefix="osm_lokal", query=_adrop.local_query,
                                             parser=_adrop.parse_local, keep=_adrop.keep_local)
                 if rl_ is None or not rl_:
-                    rep.append("  ! Akses drop lewat jalan depan rumah: TIDAK DICEK - %s. Unduh data jalan offline sekali: menu Vector > "
+                    rep.append("  ! Jalan lokal OpenStreetMap (gang perlu tiang, akses dalam): TIDAK DICEK - %s. Unduh data jalan offline sekali: menu Vector > "
                                "Seranta > Offline road data..." % (
                         str(src_a)[:200] if rl_ is None else "OpenStreetMap belum memuat jalan di wilayah ini"))
                 else:
@@ -6318,7 +6323,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                                                        "INFO_HP_AKSES_DALAM"))]
                         else:
                             n_warn_ad += 1
-                        qc.append((p, code_,
+                        if AKSES_DROP_AKTIF:
+                          qc.append((p, code_,
                                    "%s (baris %d HPDB): rumah menghadap jalan TANPA jalur kabel/tiang. Tiang terdekat %s "
                                    "%.0f m garis lurus, tetapi garis itu melintas rumah/pekarangan lain; drop lewat jalan "
                                    "depan ke %s +-%.0f m (%s) > %.0f m. Tambah tiang/jalur di jalan depan rumah atau "
@@ -6326,7 +6332,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                    % (hid_, meta[k_][0], names[qi], d, res_["pole"], L_, res_["how"], hp_max,
                                       "" if err_ else " (selisih <= %.0f m: ukur ulang / cek lapangan)" % _adrop.GPS_MARGIN_M,
                                       p.y(), p.x()), None, round(L_, 1), hp_max))
-                    rep.append("  Akses drop lewat jalan depan (jalan lokal %s): %d HP drop > %.0f m (reject), %d HP "
+                    if AKSES_DROP_AKTIF:
+                      rep.append("  Akses drop lewat jalan depan (jalan lokal %s): %d HP drop > %.0f m (reject), %d HP "
                                "%.0f-%.0f m (cek)%s" % (src_a.split(";")[0][:60], n_err_ad, hp_max + _adrop.GPS_MARGIN_M,
                                                         n_warn_ad, hp_max, hp_max + _adrop.GPS_MARGIN_M,
                                                         ("; %d HP jalan depannya belum ada di OSM (tidak dinilai)" % n_unk_ad)
