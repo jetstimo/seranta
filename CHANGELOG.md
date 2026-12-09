@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.34
+
+KMZ files with a leftover Google Earth Pro tag whose namespace prefix is not declared (for example <ns2:link rel="app" ...>) are now read normally; before, the whole cluster failed with "unbound prefix" and was missing from the batch report. The survey content (homepasses, poles, routes, boundary) is read exactly as before. The batch HTML now names every cluster that could not be processed, with the reason, so none silently disappears. No QC rule changed.
+
 ## 3.15.33
 
 The Word file you download now holds only the reject findings on one page, written in plain language so it can be passed on to designers or vendors. Per cluster: one page with every reject reason, its evidence, coordinates with a Google Maps link and a small map; the page tightens its layout as needed so it stays on one page. For a one-PIC design group (and for each group in a batch): one page for the whole group - the same problem found in several clusters is written once, with the evidence for each cluster, plus a status table that points each cluster to the problems it must fix; reviewer status changes and extra remarks are filled in when downloading. Standalone clusters in a batch get one page each. The full list of all findings (locations, Maps links, map pictures) is kept as a separate RINCIAN_TEMUAN.docx for reviewers. Word and Excel outputs no longer name the tool, its version or internal working files, and carry no author name. Pole-to-pole span: the reject limit is always > 60 m for every area; the old "strict local regulation" choice no longer makes 50-60 m spans a reject. A 50-60 m span is now a warning (not a reject reason) only for clusters whose HPDB city has a 50 m Perwal - Kota Yogyakarta, Kota Pekalongan (not Kab. Pekalongan) and Kota Tangerang Selatan; elsewhere it is not reported. The second choice of the span option warns 50-60 m for any area (for a city with its own 50 m rule) and never rejects. All other rules are unchanged.

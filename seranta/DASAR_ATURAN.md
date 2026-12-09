@@ -668,3 +668,10 @@ karena diteruskan ke pihak lain.
 - Pilihan kedua 'always warn 50-60 m' untuk kota lain yang punya aturan 50 m sendiri: tetap peringatan, tidak reject.
 - Aturan lain tidak berubah: uji ketahanan 48 kasus dibandingkan dengan acuan beku (status, remarks, jumlah temuan per kode
   sama; hanya INFO_RENTANG_REGULASI yang hilang).
+
+## Tambahan 3.15.34 - KMZ dengan awalan namespace tanpa deklarasi (9 Des 2026)
+
+- KML berisi elemen sisa ekspor Google Earth Pro seperti '<ns2:link rel="app" ...>' tanpa 'xmlns:ns2' dulu gagal dibaca
+  ('unbound prefix') dan cluster hilang dari laporan batch (BANCARKEMBAR RW 08). xml_toleran.py menambahkan deklarasi
+  pengganti untuk awalan itu hanya bila parser gagal; isi survei terbaca sama. Tidak ada aturan QC yang berubah.
+- HTML batch menyebut cluster yang gagal diproses beserta alasannya (baris 'Gagal diproses (cek ulang)').

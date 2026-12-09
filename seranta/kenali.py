@@ -22,6 +22,10 @@ import os
 import re
 import zipfile
 from xml.etree import ElementTree as ET  # nosec B405 - hanya membaca XML dari berkas pengguna sebagai data
+try:
+    from . import xml_toleran as _xt   # 3.15.34: KML dengan awalan namespace tanpa deklarasi
+except ImportError:
+    import xml_toleran as _xt
 
 MAX_XML = 64 * 1024 * 1024          # batas isi XML yang dibaca dari satu KMZ/XLSX
 _CACHE = {}
@@ -289,7 +293,7 @@ def _kml_stream(path):
             raise ValueError("KML terlalu besar")
         data = z.read(main)
         z.close()
-        return io.BytesIO(data)
+        return io.BytesIO(_xt.perbaiki(data)[0])
     return open(path, "rb")
 
 

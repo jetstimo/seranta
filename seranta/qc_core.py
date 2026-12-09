@@ -23,11 +23,11 @@ import math
 import os
 import re
 import zipfile
-try:  # defusedxml bila terpasang; bila tidak, ElementTree standar (expat >= 2.4.1 menolak entity expansion / billion laughs,
-    # entity eksternal tidak pernah diunduh). Data yang dibaca: KMZ/XLSX/.sdproj milik pengguna sendiri.
-    import defusedxml.ElementTree as ET
+try:
+    from . import xml_toleran as _xt   # 3.15.34: KML dengan awalan namespace tanpa deklarasi
 except ImportError:
-    import xml.etree.ElementTree as ET  # nosec B405
+    import xml_toleran as _xt
+# 3.15.34: KML dibaca lewat xml_toleran (defusedxml bila terpasang)
 
 RULE_VERSION = "2026.11-r13"
 SEVERITIES = ("ERROR", "WARNING", "UNVERIFIED", "INFO", "PASS")
@@ -808,7 +808,7 @@ def read_kmz(path, net=None, role=""):
     """Baca KMZ/KML APD ke objek Net. Mencatat folder, atribut, warna kabel, ikon (cek ikon X)."""
     net = net or Net(os.path.basename(path))
     data, zip_names = _kml_bytes(path)
-    root = ET.fromstring(data)  # nosec B314
+    root = _xt.fromstring(data)
     styles, smaps = {}, {}
     for el in root.iter():
         tg = _t(el.tag)

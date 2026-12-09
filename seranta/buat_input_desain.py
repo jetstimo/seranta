@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.33"
+__version__ = "3.15.34"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -41,6 +41,10 @@ except ImportError:  # dijalankan sebagai modul lepas (uji unit)
 import os
 import re
 from collections import Counter
+try:
+    from . import xml_toleran as _xt   # 3.15.34: KML dengan awalan namespace tanpa deklarasi
+except ImportError:
+    import xml_toleran as _xt
 
 from osgeo import gdal, ogr
 from qgis.PyQt.QtCore import QCoreApplication
@@ -192,7 +196,7 @@ def kml_root(path):
     else:
         with open(path, "rb") as fh:
             data = fh.read()
-    return ET.fromstring(data)  # nosec B314
+    return _xt.fromstring(data)
 
 
 def _coords(text):
@@ -4694,7 +4698,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         st_.count("REJECT"), st_.count("APPROVE DENGAN CATATAN"), st_.count("APPROVE"),
                         (", %d gagal diproses" % (len(rekap) - len(res_))) if len(rekap) > len(res_) else ""),
                     [("Folder", outdir), ("Cluster", len(res_)), ("Total HP", n_hp_),
-                     ("Grup 1 PIC / berdampingan", len(_grup.groups(res_))), ("Dibuat", when_)],
+                     ("Grup 1 PIC / berdampingan", len(_grup.groups(res_))), ("Dibuat", when_)]
+                    # 3.15.34: cluster yang gagal diproses disebut namanya dan alasannya (dulu hanya angka di subjudul,
+                    # cluster itu seolah hilang dari laporan - BANCARKEMBAR RW 08, 9 Des 2026)
+                    + [("Gagal diproses (cek ulang)", "%s - %s" % (nm_g, st_g[7:].strip() or "tidak diketahui"))
+                       for nm_g, st_g, _r in rekap if str(st_g).startswith("GAGAL")],
                     lk_, sorted(res_, key=lambda r_: _grup.short_id(r_.get("label"), r_.get("cl_id"))),
                     "%s v%s" % (__product__, __version__), when_, kind="batch", groups=ginfo_)
                 feedback.pushInfo("Batch HTML (all clusters, extra remarks, one Word download): %s" % rk_html)

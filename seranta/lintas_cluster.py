@@ -27,16 +27,17 @@ import math
 import os
 import re
 import zipfile
+try:
+    from . import xml_toleran as _xt   # 3.15.34: KML dengan awalan namespace tanpa deklarasi
+except ImportError:
+    import xml_toleran as _xt
 
 try:
     from . import geodesi as _geo
 except ImportError:          # diuji tanpa paket
     import geodesi as _geo
 
-try:
-    import defusedxml.ElementTree as ET
-except ImportError:  # pragma: no cover
-    import xml.etree.ElementTree as ET  # nosec B405
+# 3.15.34: KML dibaca lewat xml_toleran (defusedxml bila terpasang)
 
 RULE_VERSION = "2026.11-r17"
 
@@ -483,7 +484,7 @@ def read_kmz(path):
     data = _kml_bytes(path)
     if not data:
         return res
-    root = ET.fromstring(data)  # nosec B314 - KMZ milik pengguna sendiri
+    root = _xt.fromstring(data)   # KMZ milik pengguna sendiri
 
     def walk(el, folders, is_doc=False):
         for ch in el:
