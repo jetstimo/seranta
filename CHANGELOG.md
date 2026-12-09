@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.35
+
+The OpenStreetMap road download no longer uses the maps.mail.ru Overpass mirror. On some laptops its certificate chain is not trusted by Windows, so QGIS stopped the QC with an "SSL Errors ... self-signed root certificate" dialog. Roads are taken from overpass-api.de and overpass.private.coffee (with the 30-day cache) as before. No QC rule changed.
+
 ## 3.15.34
 
 KMZ files with a leftover Google Earth Pro tag whose namespace prefix is not declared (for example <ns2:link rel="app" ...>) are now read normally; before, the whole cluster failed with "unbound prefix" and was missing from the batch report. The survey content (homepasses, poles, routes, boundary) is read exactly as before. The batch HTML now names every cluster that could not be processed, with the reason, so none silently disappears. No QC rule changed.

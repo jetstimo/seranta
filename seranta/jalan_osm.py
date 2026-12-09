@@ -45,7 +45,7 @@ try:
 except ImportError:          # diuji tanpa paket
     import _log
 
-# Server Overpass publik, dicoba BERURUTAN (tiga operator berbeda; daftar resmi: wiki.openstreetmap.org/wiki/Overpass_API,
+# Server Overpass publik, dicoba BERURUTAN (dua operator berbeda; daftar resmi: wiki.openstreetmap.org/wiki/Overpass_API,
 # "Public Overpass API instances"). overpass.kumi.systems tidak dipakai: itu nama lama overpass.private.coffee.
 # Kepatuhan kebijakan (kajian 10 Nov 2026, sumber resmi):
 #   * tidak ada permintaan paralel ("No parallel running of multiple scripts"), satu kueri kecil per wilayah, hasil
@@ -54,8 +54,9 @@ except ImportError:          # diuji tanpa paket
 #   * API penyuntingan api.openstreetmap.org (/api/0.6/map) TIDAK dipakai: OSMF API Usage Policy menyatakan API itu
 #     "not for read-only purposes or projects" (operations.osmfoundation.org/policies/api/);
 #   * pemakaian banyak/rutin -> paket data lokal dari ekstrak Geofabrik (lihat PAKET DATA JALAN LOKAL di bawah).
-OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter")
+# 3.15.35: maps.mail.ru dikeluarkan - rantai sertifikatnya tidak dipercaya Windows di sebagian laptop, sehingga QGIS
+# memunculkan dialog "SSL Errors ... self-signed root" di tengah QC (9 Des 2026). Dua server utama + cache 30 hari tetap.
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 ATTRIBUTION = "(c) OpenStreetMap contributors, ODbL - openstreetmap.org/copyright"
 CACHE_DAYS = 30
 MARGIN_DEG = 0.003           # +-300 m di sekitar jalur

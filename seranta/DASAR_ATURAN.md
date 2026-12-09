@@ -675,3 +675,8 @@ karena diteruskan ke pihak lain.
   ('unbound prefix') dan cluster hilang dari laporan batch (BANCARKEMBAR RW 08). xml_toleran.py menambahkan deklarasi
   pengganti untuk awalan itu hanya bila parser gagal; isi survei terbaca sama. Tidak ada aturan QC yang berubah.
 - HTML batch menyebut cluster yang gagal diproses beserta alasannya (baris 'Gagal diproses (cek ulang)').
+
+## Tambahan 3.15.35 - Server Overpass maps.mail.ru dikeluarkan (9 Des 2026)
+
+- Rantai sertifikat maps.mail.ru tidak dipercaya Windows di sebagian laptop; QGIS memunculkan dialog 'SSL Errors' di tengah QC.
+  Data jalan OSM diambil dari overpass-api.de dan overpass.private.coffee (+ cache 30 hari). Tidak ada aturan QC yang berubah.
