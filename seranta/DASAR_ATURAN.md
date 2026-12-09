@@ -108,7 +108,7 @@ ada di FINDIM usang.
 | ID cluster dipakai cluster lain | ID 9–12 digit di nama file HPDB/KMZ sama | WARNING/INFO | ID cluster unik |
 | HP di luar Funnel | > **15 m** dari tepi = ERROR; ≤ 15 m = INFO tepi (naik dari 10 m) | ERROR/INFO | RISET: 7–13 m urban |
 | Rentang tiang NP–NP / NP–EP (sepanjang jalur) | > 60 m | ERROR | INTERNAL (Handbook kasus 9) |
-| Rentang 50–60 m | di atas Perwal | **WARNING** (sebelumnya info) | REGULASI daerah |
+| Rentang 50–60 m | di atas Perwal | **WARNING** hanya di kota ber-Perwal 50 m (Kota Yogyakarta/Pekalongan/Tangsel); daerah lain tidak ditulis (3.15.33) | REGULASI daerah |
 | Profil "Perwal ketat" | > 50 m | ERROR | Perwal Yogyakarta/Pekalongan |
 | Kabel rendah tengah bentang | tinggi klem − **2 %**·L < 5 m (6 m pada profil Perwal) | INFO | Permen PU 20/2010; praktik operator 2 % |
 | Ujung jalur tanpa tiang (derajat 1) | ada | ERROR | praktik operator: tambat akhir di tiang |
@@ -634,3 +634,37 @@ Acuan: HPDB_202505IFT_.xlsx sheet HP MANAGEMENT. Isian lanjutan "Strict standard
   menyebut nama resmi Kemendagri beserta ejaan FINDIM.
 - Kelurahan yang ada di kota yang sama tetapi kecamatan lain tetap BEDA_KECAMATAN; saran ejaan mirip di kecamatan yang ditulis
   HPDB kini ikut disebut (mis. MEKARJAYA Kec. Karawang Barat -> 'Mekarjati').
+
+## Tambahan 3.15.33 - Word temuan reject 1 halaman & keluaran berbahasa umum (arahan pengguna 9 Des 2026)
+
+Dasar: arahan pengguna - Word yang diunduh hanya bagian reject, 1 halaman, lebih detail, bahasa tidak kaku; untuk 1 PIC
+desain (cluster yang tidak berdiri sendiri) semua bukti reject terangkum dalam 1 halaman; Word dan Excel bersifat umum
+karena diteruskan ke pihak lain.
+
+- Word per cluster (`<KODE>_LAPORAN_QC.docx`): 1 halaman, hanya alasan reject yang sama persis dengan keputusan remarks
+  (tidak ada penilaian baru). Tiap alasan: apa yang salah, rincian, bukti (isi data / titik), koordinat + tautan Google
+  Maps, peta kecil, dan cara membetulkan. Kepadatan huruf dan peta menyesuaikan (4 tingkat, terkecil 7 pt) agar tetap 1
+  halaman; bila alasan terlalu banyak, sisanya tetap disebut satu per satu di baris "Juga harus dibetulkan".
+- Rincian semua temuan (dulu lampiran mulai halaman 2) tidak dibuang: berkas terpisah `<KODE>_RINCIAN_TEMUAN.docx`
+  (lokasi, Google Maps, gambar peta tiap temuan) dan tombol "Rincian semua temuan (Word)" di HTML.
+- Grup 1 PIC desain: 1 halaman untuk seluruh grup. Masalah yang sama di beberapa cluster ditulis sekali, kolom bukti
+  menyebut cluster yang kena dan buktinya masing-masing; tabel status per cluster menunjuk nomor poin yang harus
+  dibetulkan. Batch: 1 halaman per grup 1 PIC dan 1 halaman per cluster berdiri sendiri yang reject. Status dan remarks
+  tambahan yang diubah reviewer di HTML ikut diisi saat Word diunduh; salinan tanpa isian reviewer ditulis ke
+  `<nama>_HASIL_REVIEW.docx` di samping HTML gabungan.
+- Word dan Excel tanpa nama alat, versi, nama pembuat (properti dokumen), atau nama berkas kerja internal (HTML,
+  QC_TEMUAN, QC_GAMBAR, Navigator). Nomor temuan F-xxxx tidak ditulis di Word 1 halaman (hanya berarti di laporan internal).
+
+## Tambahan 3.15.33 - Jarak tiang ke tiang: reject > 60 m, Perwal 50 m hanya peringatan (arahan pengguna 9 Des 2026)
+
+- Batas reject jarak tiang ke tiang (RENTANG_NP_NP / RENTANG_NP_EP) selalu > 60 m untuk semua daerah. Pilihan lama
+  'Strict local regulation: span > 50 m ERROR' (profil REGULASI_KETAT) tidak lagi dipakai untuk deteksi: pilihan itu
+  tertinggal di dialog QGIS dan membuat cluster Kota Serang (SUKAJAYA PONTANG RW 02) reject karena span 50-60 m.
+- Rentang 50-60 m: WARN_RENTANG_REGULASI_DAERAH (peringatan, masuk remarks sebagai catatan, BUKAN alasan reject) hanya bila
+  kolom CITY HPDB = kota yang Perwal-nya membatasi 50 m: Kota Yogyakarta (Perwal 13/2018), Kota Pekalongan (Perwal
+  21/2024; KAB. PEKALONGAN tidak termasuk, 'PEKALONGAN' tanpa awalan hanya bila kecamatannya Pekalongan Barat/Timur/
+  Utara/Selatan), Kota Tangerang Selatan (Perwal 47/2019). Daerah lain: tidak ditulis (dulu INFO_RENTANG_REGULASI di
+  semua cluster).
+- Pilihan kedua 'always warn 50-60 m' untuk kota lain yang punya aturan 50 m sendiri: tetap peringatan, tidak reject.
+- Aturan lain tidak berubah: uji ketahanan 48 kasus dibandingkan dengan acuan beku (status, remarks, jumlah temuan per kode
+  sama; hanya INFO_RENTANG_REGULASI yang hilang).

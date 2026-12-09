@@ -791,7 +791,7 @@ def write_xlsx(path, results, prof, meta):
             gs.add([x["fdt"], x["status_fdt"], x["kelompok_kode"], x["kelompok_sekitar"], x["jumlah_fdt_sekitar"], x["fdt_terdekat"],
                     x["kode_kandidat"], x["hasil"]], [0, 0, 0, 0, 0, 0, 0, 9 if x["hasil"].startswith("SESUAI") else (6 if x["hasil"].startswith("BEDA") else 8)])
         sheets.append(gs)
-    return XL.write(path, sheets, "QC APD %s" % meta.get("cluster", ""), "Seranta")
+    return XL.write(path, sheets, "QC APD %s" % meta.get("cluster", ""))
 
 
 def read_xlsx_reviews(path):
@@ -931,15 +931,14 @@ def _word_rest(path, results, prof, meta, out_dir, sc, recs, shots, S, D, X, max
                      (r.unverified or "")[:160] if r.status == "UNVERIFIED" else (", ".join("%s %d" % kv for kv in sorted(c.items())) or (
                          ("catatan: " + next(n for n in r.notes if n))[:160] if [n for n in r.notes if n] else ""))))
     rows.sort(key=lambda t: Q.SEV_RANK.get(t[1], 9))
+    # 3.15.33: Word bahasa umum (bisa diteruskan): tanpa nama/versi alat dan tanpa nama berkas kerja internal
     D.qc_report(path, "Laporan QC APD - %s" % str(meta.get("cluster", "")).replace("_", " "),
-                "QC paket desain APD pasca-desain - %s" % meta.get("produk", ""),
+                "Pemeriksaan paket desain APD pasca-desain",
                 [("Cluster", meta.get("cluster", "")), ("Status FDT", meta.get("status_fdt", "")),
-                 ("Profil standar", "%s (versi aturan %s)" % (prof.get("profile_id"), prof.get("rule_version"))),
-                 ("Dibuat", str(meta.get("dibuat", "")).replace("T", " ")),
-                 ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs))),
-                 ("Berkas pendukung", "QC_APD.html, QC_APD_TEMUAN.xlsx, folder QC_GAMBAR")],
-                rows, [r for r in recs if r["sev"] != "PASS"], {k: v[0] for k, v in imgs.items()},
-                footer="%s - hasil QC adalah alat bantu; keputusan tetap pada desainer dan reviewer" % meta.get("produk", ""))
+                 ("Standar", "%s (versi %s)" % (prof.get("profile_id"), prof.get("rule_version"))),
+                 ("Tanggal", str(meta.get("dibuat", "")).replace("T", " ")),
+                 ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs)))],
+                rows, [r for r in recs if r["sev"] != "PASS"], {k: v[0] for k, v in imgs.items()})
     return os.path.basename(path), {k: S.data_uri(v[0]) for k, v in imgs.items()}
 
 

@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.32"
+__version__ = "3.15.33"
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
 # WARN_HP_IRISAN_FUNNEL_LAIN, bukan reject (SUMURPECUNG RW 22 H00117). HP hanya di Funnel lain / RFS DONE tetap reject.
 # 3.15.16: tampilan saja - layer FUNNEL (existing + new city terbaru, +-1 km, termasuk RFS EXTENSION, dengan sumber file)
@@ -1714,6 +1714,30 @@ def pole_height(folders, name):
 
 SPAN_REG = 50.0           # batas jarak antar tiang di regulasi daerah (Perwal Yogyakarta/Tangsel/Pekalongan, rancangan Permen Kominfo 2018)
 
+# 3.15.33: kota yang Perwal-nya membatasi jarak tiang 50 m. Rentang 50-60 m di kota ini = PERINGATAN (tidak reject);
+# di daerah lain tidak ditulis sama sekali. Batas reject tetap > 60 m (Handbook) untuk semua daerah.
+PERWAL_SPAN_50 = (("YOGYAKARTA", "Perwal Kota Yogyakarta 13/2018"),
+                  ("TANGERANG SELATAN", "Perwal Kota Tangerang Selatan 47/2019"),
+                  ("TANGSEL", "Perwal Kota Tangerang Selatan 47/2019"),
+                  ("PEKALONGAN", "Perwal Kota Pekalongan 21/2024"))
+
+
+def perwal_span_50(kota, kecamatan=""):
+    """Nama Perwal 50 m yang berlaku untuk kota HPDB, atau None. KAB. PEKALONGAN tidak termasuk (Perwal hanya Kota);
+    'PEKALONGAN' tanpa awalan dianggap Kota hanya bila kecamatannya Pekalongan Barat/Timur/Utara/Selatan."""
+    s = " ".join(re.sub(r"[_.]+", " ", str(kota or "")).split()).upper()
+    if not s or re.match(r"^(KAB|KABUPATEN)\b", s):
+        return None
+    is_kota = bool(re.match(r"^(KOTA|KOTAMADYA)\b", s))
+    nm = re.sub(r"^(KOTAMADYA|KOTA)\s+(ADM\s+|ADMINISTRASI\s+)?", "", s).strip()
+    for k_, lab_ in PERWAL_SPAN_50:
+        if nm == k_:
+            if k_ == "PEKALONGAN" and not is_kota and \
+                    not " ".join(str(kecamatan or "").split()).upper().startswith("PEKALONGAN"):
+                return None
+            return lab_
+    return None
+
 
 def remarks_data_kosong(msg):
     """Remarks Reject untuk cluster yang KMZ-nya tidak memuat tiang atau garis jalur (alat berhenti sebelum QC).
@@ -2416,6 +2440,9 @@ QC_LABELS = [
     # 3.15.19: catatan (INFO), bukan peringatan - masih <= 60 m Handbook; muncul di 25 dari 26 cluster nyata (audit 3 Des 2026)
     (r"^INFO_RENTANG_REGULASI", 9, "Rentang 50-60 m (di atas regulasi daerah)", "I9_RENTANG_50_60M",
      "Perwal Yogyakarta 13/2018, Tangsel 47/2019, Pekalongan 21/2024; rancangan Permenkominfo 2018; pedoman konstruksi jaringan distribusi TR: maks 50 m"),
+    # 3.15.33: hanya kota yang Perwal-nya membatasi 50 m (Kota Yogyakarta/Pekalongan/Tangerang Selatan) - peringatan
+    (r"^WARN_RENTANG_REGULASI_DAERAH", 9, "Rentang 50-60 m di kota ber-Perwal 50 m (peringatan)", "W9_RENTANG_PERWAL_50M",
+     "Perwal Kota Yogyakarta 13/2018, Kota Tangerang Selatan 47/2019, Kota Pekalongan 21/2024: jarak tiang maks 50 m"),
     (r"^WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", 8, "Nama file BAKP menyebut kelurahan/kecamatan lain",
      "W8_BAKP_WILAYAH_LAIN", "wilayah BAKP wajib sama dengan FINDIM"),
     (r"^UNV_BAKP_NOT_SUPPLIED", 8, "BAKP (izin warga) tidak dilampirkan", "E8_BAKP_TIDAK_ADA",
@@ -3771,8 +3798,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
     BAKP = "BAKP"
     BAKP_FILE = "BAKP_FILE"
     QC_PROF = "QC_PROF"
-    QC_PROF_OPTS = ["Internal rule: span > 60 m ERROR, 50-60 m WARNING for local regulation (recommended)",
-                    "Strict local regulation: span > 50 m ERROR, 6 m cable clearance"]
+    # 3.15.33: pilihan ini TIDAK lagi mengubah batas reject (selalu > 60 m). Indeks tetap (0/1) agar setelan lama terbaca.
+    QC_PROF_OPTS = ["Span > 60 m = reject; 50-60 m = warning only for cities with a 50 m Perwal "
+                    "(Kota Yogyakarta, Kota Pekalongan, Kota Tangerang Selatan) (recommended)",
+                    "Span > 60 m = reject; always warn 50-60 m (city has its own 50 m regulation)"]
     COLO_BASIS = "COLO_BASIS"
     COLO_BASIS_OPTS = ["Straight line from the FDT to the nearest cluster pole (entry point)",
                        "Estimated cable length from the FDT to the farthest homepass (entry point + along the route)"]
@@ -4306,21 +4335,20 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if remarks is not None:
             remarks["ringkas"] = ringkas
         path = outp("LAPORAN_QC.docx")
-        # 3.15.30 (arahan pengguna 7 Des 2026: 'copy koordinat dan lain-lain yang tadinya ada ... jangan hilang'):
-        # halaman 1 tetap ringkasan reject untuk desainer (+ koordinat & Google Maps tiap alasan berpeta); mulai halaman 2
-        # lampiran lengkap seperti sebelum 3.15.29: ringkasan per aturan dan SEMUA temuan dengan lokasi, tautan Maps, peta.
+        # 3.15.33 (arahan pengguna 9 Des 2026): Word yang diunduh/diteruskan = SATU HALAMAN temuan reject, bahasa umum
+        # (tanpa nama alat, versi, berkas kerja). Rincian semua temuan (lampiran 3.15.30: lokasi, Google Maps, peta tiap
+        # temuan) tetap dibuat, tetapi sebagai berkas TERPISAH <KODE>_RINCIAN_TEMUAN.docx untuk reviewer.
         _docx.ringkasan_reject(
             path, cluster.replace("_", " "), (remarks or {}).get("status") or "", (remarks or {}).get("text") or "",
-            "Kode %s  ·  dicek %s  ·  %s v%s" % (kode, _dt.datetime.now().strftime("%d-%m-%Y %H:%M"), __product__,
-                                                   __version__),
+            "ID cluster %s  ·  direview %s" % (kode, _dt.datetime.now().strftime("%d-%m-%Y")),
             [dict(r_, img=(imgs.get(r_["fid_img"]) or (None,))[0] if r_.get("fid_img") else None) for r_ in ringkas],
-            footer="%s v%s - halaman 1: alasan reject; lampiran: semua temuan" % (__product__, __version__),
-            lampiran={"meta_rows": [("Cluster", cluster), ("Kode", kode),
-                                    ("Dibuat", _dt.datetime.now().strftime("%d-%m-%Y %H:%M")),
-                                    ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs))),
-                                    ("Berkas pendukung", "RINGKASAN_QC.html, QC_TEMUAN.shp/.kmz, folder QC_GAMBAR")],
-                      "summary_rows": rows, "findings": recs, "images": {k: v[0] for k, v in imgs.items()}})
-        feedback.pushInfo("Word report (page 1: reject reasons; appendix: all findings): %s" % path)
+            lampiran={"meta_rows": [("Cluster", cluster), ("ID cluster", kode),
+                                    ("Tanggal", _dt.datetime.now().strftime("%d-%m-%Y %H:%M")),
+                                    ("Jumlah temuan", "%d (gambar peta: %d)" % (len(recs), len(imgs)))],
+                      "summary_rows": rows, "findings": recs, "images": {k: v[0] for k, v in imgs.items()}},
+            rincian_path=outp("RINCIAN_TEMUAN.docx"))
+        feedback.pushInfo("Word report (1 page, reject findings only): %s; all findings: %s"
+                          % (path, outp("RINCIAN_TEMUAN.docx")))
         from . import mapview as _mv
         map_data = _mv.data_from_scene(sc, recs)
         map_data["EV"] = _qc_evidence(recs, hp_rows or {}, poles, names, kinds, heights or [], src or {})
@@ -4374,8 +4402,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             "hp_tol": self.parameterAsDouble(parameters, self.HP_TOL, context),
             "fun_tol": self.parameterAsDouble(parameters, self.FUN_TOL, context),
             "bakp_file": self.parameterAsFile(parameters, self.BAKP_FILE, context) if self.BAKP_FILE in parameters else "",
-            "qc_profile": _qc.get_profile("REGULASI_KETAT" if (self.parameterAsEnum(parameters, self.QC_PROF, context)
-                                                            if self.QC_PROF in parameters else 0) == 1 else "APD_1X4")[0],
+            # 3.15.33: deteksi selalu memakai profil bawaan (span > 60 m reject); regulasi daerah 50 m hanya peringatan
+            "qc_profile": _qc.get_profile("APD_1X4")[0],
+            "span_reg_mode": self.parameterAsEnum(parameters, self.QC_PROF, context) if self.QC_PROF in parameters else 0,
             "bakp": self.parameterAsEnum(parameters, self.BAKP, context) if self.BAKP in parameters else 0,
             "colo_basis": self.parameterAsEnum(parameters, self.COLO_BASIS, context) if self.COLO_BASIS in parameters else 0,
             "cross": self.parameterAsBool(parameters, self.CROSS, context) if self.CROSS in parameters else True,
@@ -5944,7 +5973,24 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if n_dup_span:
             rep.append("  Rentang ganda (garis jalur bertumpuk) diabaikan: %d" % n_dup_span)
         rep.append("  > %.0f m (CEK)       : %d" % (span_max, long_n))
-        rep.append("  %.0f-%.0f m (catatan regulasi daerah %.0f m): %d" % (span_reg, span_max, span_reg, n_reg))
+        # 3.15.33: regulasi daerah 50 m hanya untuk kota yang Perwal-nya membatasi 50 m (peringatan, bukan reject)
+        def _maj_kol(*names_):
+            i_ = self._pick(headers, list(names_), "\x00") if headers else None
+            cnt_ = Counter()
+            for r_, _p in data:
+                v_ = str(r_[i_] or "").strip() if i_ is not None and i_ < len(r_) else ""
+                if v_ and v_ != "-":
+                    cnt_[v_] += 1
+            return cnt_.most_common(1)[0][0] if cnt_ else ""
+        try:
+            kota_reg = _maj_kol("CITY", "KOTA")
+            perwal_reg = ("regulasi daerah pilihan reviewer" if opt.get("span_reg_mode", 0) == 1 else
+                          perwal_span_50(kota_reg, _maj_kol("DISTRICT", "KECAMATAN")))
+        except Exception as e:
+            _log.note(e)
+            kota_reg, perwal_reg = "", None
+        if perwal_reg:
+            rep.append("  %.0f-%.0f m (PERINGATAN %s, bukan alasan reject): %d" % (span_reg, span_max, perwal_reg, n_reg))
         if n_low6:
             rep.append("  Info: %d rentang antar tiang 6 m -> kabel tengah bentang < %.1f m (tinggi klem +-%.1f m): hanya untuk "
                        "gang/jalan kecil; crossing jalan raya pakai tiang 9 m (Permen PU 20/2010; Perwal Pekalongan 34/2025). "
@@ -9651,6 +9697,21 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 std[8] = (None, "cek manual BAKP (otomatis gagal: %s)" % str(e)[:60])
         else:
             std[8] = (None, "dilewati (pilihan pengguna) - tetap pastikan BAKP sudah dicek")
+        # 3.15.33: rentang 50-60 m (<= 60 m = bukan reject). Kota ber-Perwal 50 m -> PERINGATAN (WARN_RENTANG_REGULASI_DAERAH,
+        # remarks catatan); daerah lain -> tidak ditulis. Temuan > 60 m dan semua aturan lain tidak berubah.
+        pw_ = locals().get("perwal_reg")
+        qc_reg_ = []
+        for it_ in qc:
+            if it_[1] == "INFO_RENTANG_REGULASI":
+                if not pw_:
+                    continue
+                ket_ = str(it_[2]).replace("(Perwal/rancangan Permen Kominfo)", "(%s)" % pw_)
+                if pw_ not in ket_:
+                    ket_ += " [%s]" % pw_
+                it_ = (it_[0], "WARN_RENTANG_REGULASI_DAERAH", ket_ + "; peringatan, bukan alasan reject") + tuple(it_[3:])
+            qc_reg_.append(it_)
+        qc[:] = qc_reg_
+        n_reg = sum(1 for it_ in qc if it_[1] == "WARN_RENTANG_REGULASI_DAERAH")
         lmax = max([x[0] for x in long_list] or [0])
         n_np_spans = len({(frozenset((ka, kb)), int(round(L / 2.0))) for ka, kb, L, pts in spans
                           if ka[0] == "P" and kb[0] == "P"
@@ -9663,10 +9724,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                       % (lmax - span_max, span_max))
                      if lmax - span_max < hp_tol else "sisipkan tiang di tengah"))]
         if n_reg:
-            # 3.15.19: catatan (INFO) - masih <= 60 m Handbook; ditegakkan hanya oleh sebagian pemda
-            seg9.append(("Rentang %.0f-%.0f m" % (SPAN_REG, span_max), "INFO",
-                         "%d rentang di atas batas regulasi daerah %.0f m (masih <= %.0f m Handbook; sisipkan tiang hanya "
-                         "bila pemda setempat menegakkan %.0f m)" % (n_reg, SPAN_REG, span_max, SPAN_REG)))
+            # 3.15.33: hanya kota ber-Perwal 50 m - PERINGATAN, status standar 9 tetap ditentukan > 60 m
+            seg9.append(("Rentang %.0f-%.0f m" % (SPAN_REG, span_max), "WARNING",
+                         "%d rentang di atas batas %.0f m %s (masih <= %.0f m: peringatan, bukan alasan reject; minta "
+                         "justifikasi/izin pemda atau sisipkan tiang)" % (n_reg, SPAN_REG, pw_, span_max)))
         std[9] = (long_n == 0, seg_text(seg9, ["Catatan: rentang antar-tiang existing (EP-EP) tidak dinilai"]))
         std[10] = locals().get("std10") or (None, "tidak dicek")
         judul = {1: "Jarak HP ke tiang (<= %.0f m)" % hp_max, 2: "Boundary RFS / Funnel / cluster lain",

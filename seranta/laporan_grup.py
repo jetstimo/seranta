@@ -10,8 +10,9 @@ Satu berkas HTML mandiri untuk beberapa cluster sekaligus, agar reviewer tidak m
   * tabel REMARKS per cluster: remarks otomatis + kolom REMARKS TAMBAHAN reviewer + pilihan status, dirangkai menjadi
     remarks final dengan penghitung 255 karakter dan tombol salin (isian tersimpan di browser ini);
   * rincian setiap cluster (standar review 1-9, daftar temuan ber-ID F-0001 yang sama dengan laporan per cluster);
-  * tombol UNDUH WORD: satu .docx berisi semua cluster beserta remarks final dan catatan reviewer (dibuat di browser,
-    tanpa internet, tanpa pustaka luar), tombol CSV remarks dan cetak/PDF.
+  * tombol UNDUH WORD (3.15.33): hanya temuan reject, 1 halaman per grup 1 PIC (masalah sama di beberapa cluster ditulis
+    sekali dengan bukti tiap cluster) dan 1 halaman per cluster berdiri sendiri, bahasa umum tanpa nama alat; status
+    dan remarks tambahan reviewer ikut diisi saat diunduh (dirangkai di browser), tombol CSV remarks dan cetak/PDF.
 Modul murni Python (tanpa QGIS) agar bisa diuji otomatis. Masukan: hasil per cluster dari alat 1 (dict _run_cluster).
 """
 import html as _h
@@ -21,8 +22,10 @@ import re
 
 try:
     from . import report_ui as _ui
+    from . import docx_writer as _dw
 except ImportError:          # diuji tanpa paket
     import report_ui as _ui
+    import docx_writer as _dw
 
 E = _h.escape
 MAX_LEN = 255
@@ -65,12 +68,27 @@ def _rel(target, base_dir):
         return "file:///" + os.path.abspath(target).replace(os.sep, "/")
 
 
+def _items(rm):
+    """3.15.33: alasan reject cluster (sama dengan Word 1 halaman cluster itu) untuk Word gabungan 1 halaman per grup."""
+    out = []
+    for it in rm.get("ringkas") or []:
+        out.append({k: it.get(k) for k in ("key", "judul", "rincian", "bukti", "aksi", "n_lain")})
+    if not out:
+        for a in rm.get("alasan") or []:
+            tm = [t.get("ket") for t in (a.get("temuan") or []) if t.get("ket")]
+            out.append({"key": a.get("key"), "judul": a.get("judul"), "rincian": a.get("rincian"), "bukti": tm[:2],
+                        "aksi": "", "n_lain": max(0, len(tm) - 2)})
+    return out
+
+
 def member_data(r, base_dir):
     """Ringkas hasil satu cluster menjadi data JSON untuk laporan gabungan."""
     rm = r.get("remarks") or {}
     st = rm.get("status") or ("BELUM DIJALANKAN" if r.get("missing") else "-")
+    sid = _sid(r)
     return {
-        "id": _sid(r), "label": r.get("label") or "", "hp": r.get("hp"), "poles": r.get("poles"),
+        "id": sid, "tok": _dw.tok(sid), "nama": _dw.nama_pendek(r.get("label"), sid), "items": _items(rm),
+        "label": r.get("label") or "", "hp": r.get("hp"), "poles": r.get("poles"),
         "status": st, "auto": rm.get("text") or "", "body": _body(rm.get("text")),
         "notes": list(rm.get("notes") or []), "dropped": list(rm.get("dropped") or []),
         "kmz_only": bool(r.get("kmz_only")), "missing": bool(r.get("missing")),
@@ -259,69 +277,26 @@ function zip(files){
 }
 function x(s){return String(s==null?'':s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;')
  .replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function run(t,o){o=o||{};var p='';if(o.b)p+='<w:b/>';if(o.i)p+='<w:i/>';if(o.c)p+='<w:color w:val="'+o.c+'"/>';
- if(o.sz)p+='<w:sz w:val="'+o.sz+'"/>';return '<w:r>'+(p?'<w:rPr>'+p+'</w:rPr>':'')+'<w:t xml:space="preserve">'+x(t)+'</w:t></w:r>';}
-function P(runs,st){return '<w:p>'+(st?'<w:pPr><w:pStyle w:val="'+st+'"/></w:pPr>':'')+(typeof runs==='string'?run(runs):runs.join(''))+'</w:p>';}
-function H(t,l){return P([run(t)],'Heading'+l);}
-function T(rows,w){var tw=w.reduce(function(a,b){return a+b;},0);
- var g='<w:tblGrid>'+w.map(function(v){return '<w:gridCol w:w="'+v+'"/>';}).join('')+'</w:tblGrid>';
- var b='<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(function(s){
-  return '<w:'+s+' w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>';}).join('')+'</w:tblBorders>';
- return '<w:tbl><w:tblPr><w:tblW w:w="'+tw+'" w:type="dxa"/>'+b+'<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr>'+g+
-  rows.map(function(r,ri){return '<w:tr>'+(ri===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map(function(c,ci){
-   var sh=ri===0?'<w:shd w:val="clear" w:color="auto" w:fill="E3F2F3"/>':'';
-   return '<w:tc><w:tcPr><w:tcW w:w="'+w[ci]+'" w:type="dxa"/>'+sh+'</w:tcPr>'+String(c==null?'':c).split('\n').map(function(line){
-    return '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'+run(line,{b:ri===0,sz:17})+'</w:p>';}).join('')+'</w:tc>';}).join('')+'</w:tr>';}).join('')+
-  '</w:tbl>'+P('');}
+/* 3.15.33: Word = 1 halaman temuan reject per grup 1 PIC / per cluster berdiri sendiri, bahasa umum (disusun di Python:
+   docx_writer.dokumen_grup). Di sini penanda diisi status & remarks tambahan reviewer saat diunduh (= isi_penanda). */
+var byTok={};D.members.forEach(function(m){byTok[m.tok]=m;});
+function stOf(m){return (store[m.id]&&store[m.id].st)||m.status;}
+function keep(t){var m=byTok[t];return !m||stOf(m)==='REJECT';}
+function pS(parts){return '<w:p><w:pPr><w:spacing w:after="20"/></w:pPr>'+parts.map(function(p){
+ return p[0]?'<w:r><w:rPr>'+(p[1]?'<w:b/>':'')+'<w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr><w:t xml:space="preserve">'+x(p[0])+'</w:t></w:r>':'';}).join('')+'</w:p>';}
+function fillDoc(s){
+ s=s.replace(/\[\[R:([^\]]*)\]\]([\s\S]*?)\[\[\/R\]\]/g,function(_,ids,b){return ids.split('|').some(keep)?b:'';});
+ s=s.replace(/\[\[C:([^\]]*)\]\]([\s\S]*?)\[\[\/C:\1\]\]/g,function(_,t,b){return keep(t)?b:'';});
+ s=s.replace(/\{\{ST:([^}]*)\}\}/g,function(_,t){var m=byTok[t];return x(m?stTitle(stOf(m)):'-');});
+ s=s.replace(/\{\{PN:([^:}]*):([^}]*)\}\}/g,function(_,t,n){return keep(t)?n:'-';});
+ s=s.replace(/\{\{UST:([^}]*)\}\}/g,function(_,ids){return ids.split('|').some(keep)?'REJECT':'APPROVE';});
+ s=s.replace(/\{\{CATATAN:([^}]*)\}\}/g,function(_,ids){return ids.split('|').map(function(t){var m=byTok[t];
+  var a=m&&store[m.id]&&(store[m.id].add||'').trim();return a?pS([['Catatan reviewer ('+m.id+'): ',1],[a,0]]):'';}).join('');});
+ var g=(store.__note||'').split('\n').filter(function(l){return l.trim();});
+ s=s.replace('{{GNOTE}}',function(){return g.map(function(l,i){return pS([[i?'':'Catatan reviewer: ',1],[l,0]]);}).join('');});
+ return s;}
 var wd=document.getElementById('word'); if(wd)wd.addEventListener('click',function(){
- var b=[],W=9638;
- b.push(P([run(D.tool,{c:'0B6E79',b:true,sz:18})]));
- b.push(H(D.title,1));
- b.push(P([run('Status grup: ',{b:true}),run(D.status)]));
- D.meta.forEach(function(kv){b.push(P([run(kv[0]+': ',{b:true}),run(String(kv[1]))]));});
- if(D.links.length){b.push(H('Hubungan antar cluster',2));
-  b.push(T([['Cluster','Cluster','Bukti']].concat(D.links),[2300,2300,W-4600]));}
- b.push(H('Remarks per cluster',2));
- var rr=[['Cluster','HP','Status','Remarks final']];
- D.members.forEach(function(m){var st=(store[m.id]&&store[m.id].st)||m.status;
-  rr.push([m.id+(m.id!==m.label?'\n'+m.label:''),m.hp==null?'-':m.hp,stTitle(st),finalOf(m)+'\n('+finalOf(m).length+' karakter)']);});
- b.push(T(rr,[2100,700,1500,W-4300]));
- if(store.__note){b.push(H('Catatan reviewer untuk grup',2));store.__note.split('\n').forEach(function(l){b.push(P(l));});}
- D.members.forEach(function(m){
-  b.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-  b.push(H(m.id+(m.id!==m.label?' - '+m.label:''),2));
-  if(m.missing){b.push(P('Cluster ini terhubung dengan grup tetapi belum dijalankan: '+m.dir));return;}
-  var st=(store[m.id]&&store[m.id].st)||m.status,add=(store[m.id]&&store[m.id].add)||'';
-  b.push(T([['Data','Nilai'],['Homepass',m.hp],['Tiang',m.poles],['Temuan',m.qc],['BAKP',m.bakp],['Colo FDT',m.colo],
-   ['Sumber HP',m.kmz_only?'KMZ saja (tanpa HPDB)':'HPDB']],[2600,W-2600]));
-  b.push(P([run('Status: ',{b:true}),run(stTitle(st))]));
-  b.push(P([run('Remarks otomatis: ',{b:true}),run(m.auto)]));
-  if(add.trim())b.push(P([run('Remarks tambahan reviewer: ',{b:true}),run(add.trim())]));
-  b.push(P([run('Remarks final ('+finalOf(m).length+' karakter): ',{b:true}),run(finalOf(m))]));
-  if(m.notes.length){b.push(P([run('Catatan (bukan alasan reject):',{b:true})]));m.notes.forEach(function(n){b.push(P('- '+n));});}
-  if(m.dropped.length){b.push(P([run('Temuan lain yang tidak muat 255 karakter:',{b:true})]));m.dropped.forEach(function(n){b.push(P('- '+n));});}
-  if(m.std.length){b.push(H('Standar review strand',3));
-   b.push(T([['No','Standar','Status','Keterangan']].concat(m.std.map(function(s){
-    return [s[0],s[1],s[2]===true?'OK':(s[2]===false?'CEK':'--'),s[3]];})),[500,2400,700,W-3600]));}
-  if(m.find.length){b.push(H('Temuan ('+m.find.length+')',3));
-   b.push(T([['ID','Tingkat','Temuan','Keterangan']].concat(m.find.map(function(f){
-    return [f.fid,f.sev,(f.std?'['+f.std+'] ':'')+f.label,f.ket];})),[900,1000,2400,W-4300]));}
- });
- b.push(P([run('Dibuat '+D.tool+' - '+D.when+'. Remarks final memuat remarks tambahan reviewer pada saat diunduh.',{i:true,sz:16,c:'6F6F6F'})]));
- var doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+
-  b.join('')+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>';
- var sty='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
-  '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="20"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault>'+
-  '<w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'+
-  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+
-  [[1,32,'06294F'],[2,26,'0B6E79'],[3,22,'161616']].map(function(h){return '<w:style w:type="paragraph" w:styleId="Heading'+h[0]+'"><w:name w:val="heading '+h[0]+'"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="'+(h[0]-1)+'"/></w:pPr><w:rPr><w:b/><w:color w:val="'+h[2]+'"/><w:sz w:val="'+h[1]+'"/></w:rPr></w:style>';}).join('')+
-  '</w:styles>';
- var files=[
-  ['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'],
-  ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
-  ['word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-  ['word/document.xml',doc],['word/styles.xml',sty]];
- dl(D.file+'.docx',zip(files));
+ dl(D.word_name,zip(D.docx.map(function(f){return [f[0],f[0]==='word/document.xml'?fillDoc(f[1]):f[1]];})));
 });
 })();
 """
@@ -353,9 +328,34 @@ def _embed(r, base_dir):
     if w:
         bn = os.path.basename(w)
         h = h.replace("href='%s'" % E(bn), "href='%s'" % E(quote(_rel(w, base_dir), safe="/:")))
+        if bn.endswith("LAPORAN_QC.docx"):         # 3.15.33: tombol rincian semua temuan (berkas Word kedua)
+            w2 = w[:-len("LAPORAN_QC.docx")] + "RINCIAN_TEMUAN.docx"
+            h = h.replace("href='%s'" % E(os.path.basename(w2)), "href='%s'" % E(quote(_rel(w2, base_dir), safe="/:")))
     import gzip
     # gzip: laporan gabungan 7 cluster +-20 MB -> +-10 MB; dibuka dengan DecompressionStream (browser modern)
     return base64.b64encode(gzip.compress(h.encode("utf-8"), 9, mtime=0)).decode("ascii")
+
+
+def word_units(mem, title, kind, groups, when):
+    """Pembagian halaman Word gabungan: grup 1 PIC = satu halaman berisi semua anggotanya; cluster yang berdiri sendiri =
+    satu halaman masing-masing."""
+    tgl = (when or "").split(" ")[0]
+    ada = [m for m in mem if not m.get("missing")]
+    if kind == "grup 1 PIC" or (groups is None and kind != "batch"):
+        return [{"judul": title, "sub": "%d cluster · direview %s" % (len(ada), tgl), "members": ada}]
+    units, dipakai = [], set()
+    for g in groups or []:
+        ids = set(g.get("ids") or [])
+        ms = [m for m in ada if m["id"] in ids]
+        if ms:
+            units.append({"judul": g.get("title") or title, "sub": "%d cluster, satu paket desain · direview %s" % (
+                len(ms), tgl), "members": ms})
+            dipakai |= {m["id"] for m in ms}
+    for m in ada:
+        if m["id"] not in dipakai:
+            units.append({"judul": (m.get("label") or m["id"]).replace("_", " "),
+                          "sub": "ID cluster %s · direview %s" % (m["id"], tgl), "members": [m]})
+    return units
 
 
 def build(path, title, status, meta, links, members, tool="Seranta", when="", kind="grup", groups=None, embed=True):
@@ -375,9 +375,20 @@ def build(path, title, status, meta, links, members, tool="Seranta", when="", ki
             gof[i] = "Grup %d" % gi
     embs = [(_embed(r, base) if embed and not r.get("missing") else None) for r in members]
     fname = os.path.splitext(os.path.basename(path))[0]
+    # 3.15.33 (arahan pengguna 9 Des 2026): Word gabungan = HANYA temuan reject, SATU HALAMAN per grup 1 PIC (masalah yang
+    # sama di beberapa cluster ditulis sekali dengan bukti tiap cluster) dan satu halaman per cluster berdiri sendiri;
+    # bahasa umum tanpa nama alat. Juga ditulis ke berkas <nama>_HASIL_REVIEW.docx di samping HTML ini.
+    units = word_units(mem, title, kind, groups, when)
+    doc_ = _dw.dokumen_grup(units, "Hasil review data survei")
+    word_name = fname.replace("REKAP_", "") + "_HASIL_REVIEW.docx"
+    try:
+        _dw.tulis_grup(os.path.join(base, word_name), units)
+    except OSError:
+        pass                     # berkas Word sedang dibuka: tombol unduh di HTML tetap bisa dipakai
     data = {"key": fname, "file": fname, "title": title, "status": status, "meta": [list(m) for m in meta],
             "links": [list(lk) for lk in links], "members": mem, "max_len": MAX_LEN, "prefix": PREFIX,
-            "tool": tool, "when": when}
+            "tool": tool, "when": when, "word_name": word_name,
+            "docx": [[n_, d_] for n_, d_ in doc_.parts() if isinstance(d_, str)]}
     n_rej = sum(1 for m in mem if m["status"] == "REJECT")
     n_ok = sum(1 for m in mem if m["status"].startswith("APPROVE"))
     verdict = "%d cluster: <b>%d reject</b>, %d approve%s. Lengkapi remarks tambahan bila perlu, lalu unduh Word atau CSV." % (
@@ -445,7 +456,7 @@ def build(path, title, status, meta, links, members, tool="Seranta", when="", ki
         if m["html"]:
             lk.append("<a class='btn' href='%s' target='_blank' rel='noopener'>Laporan HTML cluster</a>" % E(m["html"]))
         if m["word"]:
-            lk.append("<a class='btn' href='%s'>Word cluster (dengan gambar peta)</a>" % E(m["word"]))
+            lk.append("<a class='btn' href='%s'>Word cluster (1 halaman, dengan peta)</a>" % E(m["word"]))
         notes = "".join("<li>%s</li>" % E(n) for n in m["notes"])
         dropped = "".join("<li>%s</li>" % E(n) for n in m["dropped"])
         details.append(
@@ -467,8 +478,10 @@ def build(path, title, status, meta, links, members, tool="Seranta", when="", ki
                 f_rows or "<tr><td colspan='5'>Tidak ada temuan</td></tr>"))
 
     body = (
-        "<div class='tools2'><button class='btn pri' id='word' type='button' title='Satu dokumen Word berisi semua cluster, "
-        "remarks final (termasuk remarks tambahan) dan catatan grup'>Unduh Word (semua cluster + remarks)</button>"
+        "<div class='tools2'><button class='btn pri' id='word' type='button' title='Hanya temuan reject, satu halaman per grup "
+        "1 PIC (masalah yang sama di beberapa cluster ditulis sekali dengan bukti tiap cluster) dan satu halaman per cluster "
+        "berdiri sendiri. Bahasa umum, siap diteruskan. Status dan remarks tambahan yang Anda isi ikut masuk.'>"
+        "Unduh Word temuan reject (1 halaman per grup)</button>"
         "<button class='btn' id='csv' type='button' title='Remarks final semua cluster untuk Excel'>Unduh CSV remarks</button>"
         "<button class='btn' id='copyall' type='button' title='ID cluster + remarks final, satu baris per cluster'>"
         "Salin semua remarks</button><button class='btn' type='button' onclick='window.print()'>Cetak / PDF</button>"

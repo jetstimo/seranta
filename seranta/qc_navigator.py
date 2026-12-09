@@ -528,10 +528,10 @@ class QcNavigator(QDockWidget):
             by.setdefault((r["title"], r["sev"]), []).append(r)
         rows = [(t, sv, len(v), "") for (t, sv), v in sorted(by.items(), key=lambda kv: sev_rank.get(kv[0][1], 9))]
         try:
-            proj = QgsProject.instance().baseName() or "Proyek QGIS"
-            D.qc_report(path, "Laporan Temuan QC - %s" % proj, "Temuan terpilih dari panel Navigator QC Seranta (gambar dari peta QGIS)",
-                        [("Proyek", proj), ("Jumlah temuan", str(len(recs))), ("Filter", "sesuai filter Navigator saat ekspor")],
-                        rows, recs, imgs, footer="Seranta - Navigator QC")
+            proj = QgsProject.instance().baseName() or "Proyek"
+            D.qc_report(path, "Laporan Temuan QC - %s" % proj, "Temuan terpilih (gambar dari peta)",
+                        [("Proyek", proj), ("Jumlah temuan", str(len(recs))), ("Filter", "sesuai filter saat ekspor")],
+                        rows, recs, imgs)
             self.info.setText("Word report saved: %s (%d findings)" % (path, len(recs)))
         except OSError as e:
             self.info.setText("Cannot save (file open in Word?): %s" % e)

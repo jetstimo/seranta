@@ -575,7 +575,7 @@ def write_reports(out_dir, results, ref_info):
             s2.add([r["nama"]] + list(x))
         for x in r["manual"]:
             s3.add([r["nama"]] + list(x))
-    _xw.write(xl, [s1, s2, s3], title="Cek HPDB", author="Seranta")
+    _xw.write(xl, [s1, s2, s3], title="Cek HPDB")
     # HTML ringkas dan informatif
     rows = []
     for r in results:
@@ -779,7 +779,7 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
             except Exception as e:
                 _log.note(e)
                 r = {"folder": d, "nama": os.path.basename(d), "hpdb": "", "id": "", "status": "GAGAL", "n": 0,
-                     "temuan": [("ERROR", "Seranta", "gagal dibaca: %s" % str(e)[:160])], "ubah": [], "manual": [],
+                     "temuan": [("ERROR", "Berkas", "gagal dibaca: %s" % str(e)[:160])], "ubah": [], "manual": [],
                      "buang": []}
             for t in r["temuan"]:
                 feedback.pushInfo("   [%s] %s: %s" % t)

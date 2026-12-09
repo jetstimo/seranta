@@ -357,7 +357,7 @@ TOOL1_STD = {
             tindakan="Sisipkan tiang baru di tengah bentang yang terlalu panjang."),
     10: dict(cek="Jalur kabel tidak memotong jalan tol, rel kereta api, atau jalan besar (jalan nasional/arteri, >= 4 lajur "
                  "atau >= 14 m) tanpa izin, dan tiang baru tidak berdiri di ruang milik jalan tol (< 15 m) atau terlalu dekat "
-                 "rel (< 10 m). Dibaca dari data jalan OpenStreetMap (jenis jalan, lajur, lebar). Standar tambahan Seranta.",
+                 "rel (< 10 m). Dibaca dari data jalan OpenStreetMap (jenis jalan, lajur, lebar). Standar tambahan.",
              alasan="Jalan tol dan rel kereta punya ruang milik sendiri: memasang kabel melintasinya wajib izin pusat "
                     "(Dirjen Bina Marga + BPJT/BUJT untuk tol; Dirjen Perkeretaapian + izin prinsip KAI untuk rel) dengan "
                     "syarat teknis ketat (rel: >= 6,20 m di atas kepala rel atau >= 150 cm di bawah subgrade). Desain yang "
@@ -506,7 +506,7 @@ TOOL1_KIND = [
     ("WARN_HPDB_KARAKTER_TERSEMBUNYI", "Sel HPDB memuat karakter tak terlihat (mis. zero-width space dari aplikasi survei). "
      "Tidak tampak di Excel, tetapi membuat nomor rumah/alamat tidak cocok saat dicari atau dibandingkan.",
      "Hapus karakter itu (ketik ulang isi sel, atau Find & Replace karakter tersembunyi)."),
-    ("INFO_BAKP_HASIL_SCAN", "BAKP berupa gambar hasil scan: tulisan tangan di dalamnya tidak dibaca otomatis oleh Seranta.",
+    ("INFO_BAKP_HASIL_SCAN", "BAKP berupa gambar hasil scan: tulisan tangan di dalamnya tidak terbaca otomatis.",
      "Baca manual: Cluster ID & homepass, RT/RW di stempel, nominal kompensasi, centang verifikasi, dan tanda tangan."),
     # --- 3.6.0 (review Jambi, Tegal, Minahasa Oktober 2026) ---
     ("BOUNDARY_MEMUAT_CLUSTER_LAIN", "BOUNDARY di KMZ cluster ini memuat sebagian besar rumah cluster lain: BOUNDARY masih "
@@ -612,8 +612,8 @@ TOOL1_KIND = [
      "toleransi GPS ponsel).", "Cukup dicatat; bila mau rapi, geser garis BOUNDARY bersama."),
     ("WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "BOUNDARY cluster ini tumpang tindih dengan BOUNDARY cluster saudara dan di "
      "irisan itu ada rumah.", "Gambar ulang garis batas bersama sehingga tidak ada rumah yang masuk dua BOUNDARY."),
-    ("INFO_BOUNDARY_NAMA_FOLDER", "Folder poligon batas cluster di KMZ tidak bernama BOUNDARY (mis. salah ketik). Seranta "
-     "mengenali poligon batas dari isinya (poligon yang melingkupi titik homepass KMZ) dan memakainya sebagai BOUNDARY.",
+    ("INFO_BOUNDARY_NAMA_FOLDER", "Folder poligon batas cluster di KMZ tidak bernama BOUNDARY (mis. salah ketik). Poligon "
+     "batas tetap dikenali dari isinya (poligon yang melingkupi titik homepass KMZ) lalu dipakai sebagai BOUNDARY.",
      "Ganti nama folder menjadi BOUNDARY; pastikan poligon itu memang batas cluster ini."),
     ("INFO_BOUNDARY_BERIRISAN_CLUSTER_LAIN","Irisan tipis antara BOUNDARY cluster ini dan cluster saudara, tanpa rumah di "
      "dalamnya.", "Cukup dicatat (garis batas digambar tangan)."),
@@ -664,7 +664,7 @@ TOOL1_KIND = [
     ("WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "Jalur berakhir tepat di batas Funnel cluster tetangga di kelurahan yang sama: "
      "itu titik sambung ke jaringan cluster tetangga, dan tiang tambatnya tercatat di KMZ cluster itu. Karena data cluster "
      "tetangga tidak ikut dijalankan, tiangnya belum bisa dipastikan.",
-     "Pastikan di KMZ cluster tetangga ada tiang di titik ini dan jalurnya bersambung; paling mudah jalankan Seranta "
+     "Pastikan di KMZ cluster tetangga ada tiang di titik ini dan jalurnya bersambung; paling mudah periksa "
      "bersama cluster tetangga (satu folder induk)."),
     ("WARN_HP_IRISAN_FUNNEL_LAIN", "Rumah ini berada di dalam Funnel cluster ini, tetapi data Funnel tim juga memasukkan "
      "lokasinya ke Funnel cluster lain (dua Funnel tumpang tindih). Rumahnya sah untuk cluster ini; yang perlu dirapikan "
@@ -727,6 +727,9 @@ TOOL1_KIND = [
     ("INFO_BELOKAN_KECIL_TANPA_TIANG", "Belokan kecil tanpa tiang.", "Opsional: pertimbangkan tiang sudut."),
     ("INFO_RENTANG_REGULASI", "Catatan: bentang 50-60 m, masih dalam batas Handbook 60 m tetapi di atas batas 50 m "
      "regulasi sebagian daerah (Perwal).", "Sisipkan tiang hanya bila pemda setempat menegakkan batas 50 m."),
+    ("WARN_RENTANG_REGULASI_DAERAH", "Peringatan: jarak antar tiang 50-60 m. Masih dalam batas 60 m (bukan alasan reject), "
+     "tetapi kota ini punya Perwal yang membatasi jarak tiang 50 m.",
+     "Minta izin/justifikasi pemda, atau sisipkan tiang supaya jaraknya paling jauh 50 m."),
     ("INFO_HP_TEPI_BOUNDARY", "Rumah beberapa meter di luar garis BOUNDARY, masih dalam toleransi GPS ponsel.",
      "Tidak perlu dikeluarkan; bila mau rapi, lebarkan sedikit poligon BOUNDARY."),
     ("INFO_HP_TEPI_FUNNEL", "Rumah tepat di tepi luar Funnel (masih dalam toleransi GPS).", "Cukup dicatat."),

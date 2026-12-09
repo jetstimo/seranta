@@ -7,7 +7,15 @@ tautan (HYPERLINK) dan daftar pilihan (data validation) untuk kolom status revie
 Part of Seranta - FTTH Design Assistant.
 Copyright (C) 2026 Joseph Edward Timothy Siahaan. Licensed under GPL-3.0-or-later (see LICENSE).
 """
+import re
 import zipfile
+
+try:
+    from .docx_writer import umum as _umum
+except ImportError:          # dipakai tanpa paket (uji / Simpul)
+    from docx_writer import umum as _umum
+
+_PATH_RX = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
 
 def escape(text):
@@ -66,7 +74,10 @@ def _cell(ref, v, style=0):
         return '<c r="%s" s="%d"><v>%r</v></c>' % (ref, style, v)
     if isinstance(v, tuple) and v and v[0] == "=":           # ("=", formula, cached_text)
         return '<c r="%s" s="%d" t="str"><f>%s</f><v>%s</v></c>' % (ref, style, escape(v[1]), escape(str(v[2])))
-    t = escape(str(v)).replace("\r", "")
+    v = str(v)
+    if not _PATH_RX.match(v):
+        v = _umum(v)        # 3.15.33: Excel bisa diteruskan ke pihak lain: tanpa nama alat / berkas kerja internal
+    t = escape(v).replace("\r", "")
     return '<c r="%s" s="%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>' % (ref, style, t[:32000])
 
 
@@ -114,7 +125,7 @@ class Sheet(object):
 
 
 def write(path, sheets, title="", author=""):
-    """sheets: [Sheet]. Menulis berkas .xlsx yang terbaca spreadsheet umum dan oleh pembaca xlsx Seranta."""
+    """sheets: [Sheet]. Menulis berkas .xlsx yang terbaca spreadsheet umum. author kosong = tanpa nama pembuat."""
     wb = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<workbook %s><sheets>' % _NS]
     rels = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">']
@@ -138,8 +149,8 @@ def write(path, sheets, title="", author=""):
     ct.append('</Types>')
     core = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties '
             'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
-            'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>%s</dc:title><dc:creator>%s</dc:creator></cp:coreProperties>'
-            % (escape(title), escape(author)))
+            'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>%s</dc:title>%s</cp:coreProperties>'
+            % (escape(title), ("<dc:creator>%s</dc:creator>" % escape(author)) if author else ""))
     root_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '

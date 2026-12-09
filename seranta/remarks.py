@@ -80,6 +80,7 @@ PRIORITY = [
     "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM", "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI",                     # 3.15.32
     "WARN_JALUR_LINTAS_FUNNEL_1PIC", "WARN_HP_KOORDINAT_BEDA_KMZ", "WARN_JALUR_MELINTAS_REL_NONAKTIF",  # 3.15.8
     "WARN_TIANG_DEKAT_REL_NONAKTIF",
+    "WARN_RENTANG_REGULASI_DAERAH",       # 3.15.33: span 50-60 m hanya di kota ber-Perwal 50 m - peringatan, bukan reject
     "COLO_TITIK_MASUK_TIDAK_DI_JALUR", "COLO_HP_TIDAK_TERJANGKAU_JALUR", "WARN_TIANG_LUAR_BOUNDARY", "WARN_JALUR_LUAR_BOUNDARY",
     "WARN_JALUR_BERTUMPUK",
     "WARN_TSSR_ID_BEDA", "WARN_TSSR_HP_BEDA", "WARN_TSSR_DIPAKAI_BERSAMA", "INFO_HP_TERCOVER_TIANG_SAUDARA", "INFO_HP_DI_BOUNDARY_SAUDARA_1PIC", "INFO_RENTANG_DITUMPU_TIANG_SAUDARA",
@@ -984,6 +985,12 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             oth = sorted({short_cluster(m.group(1)) for f in L for m in [re.search(r"dan cluster (\S+)", f["ket"] or "")] if m})
             notes.append("%d HP bernomor sama dgn cluster %s tetapi di deret penomoran RT/RW berbeda (bukan duplikat; cek "
                          "citra bila ragu)" % (n, ", ".join(oth[:2]) or "lain"))
+        elif key == "WARN_RENTANG_REGULASI_DAERAH":
+            vmax_ = max((f.get("val") or 0) for f in L)
+            m_ = re.search(r"[(\[]((?:Perwal|regulasi daerah) [^)\]]+)[)\]]", L[0].get("ket") or "")
+            lab_ = m_.group(1) if m_ else "regulasi daerah 50 m"
+            add(key, "%d span 50-60 m (maks %s m) di atas batas 50 m %s: peringatan, minta izin pemda" % (n, num(vmax_), lab_),
+                "%d span 50-60 m (%s)" % (n, lab_), blocking=False)
         elif key == "INFO_BAKP_HASIL_SCAN":
             notes.append("BAKP hasil scan: baca manual Cluster ID/HP, RT/RW, kompensasi, centang verifikasi & ttd")
     out.sort(key=lambda t: t[0])
@@ -1027,6 +1034,7 @@ SIMPLE = {
     "HP_JAUH_DARI_TIANG": "ada homepass yang jaraknya dari tiang lebih dari {lim} m",
     "RENTANG_NP_NP": "ada jarak antar tiang lebih dari {lim} m",
     "RENTANG_NP_EP": "ada jarak antar tiang lebih dari {lim} m",
+    "WARN_RENTANG_REGULASI_DAERAH": "ada jarak antar tiang 50-60 m (Perwal kota ini membatasi 50 m), minta izin pemda atau tambah tiang",
     "JALUR_TANPA_TIANG": "ada jalur kabel tanpa tiang",
     "JALUR_TERPUTUS": "ada jalur kabel yang terputus",
     "UJUNG_JALUR_TANPA_TIANG": "ada ujung jalur kabel tanpa tiang",

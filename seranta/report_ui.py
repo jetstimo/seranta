@@ -436,8 +436,16 @@ def toolbar(placeholder="Cari ID temuan, kode perangkat, tiang, atau kata kunci"
                 E(placeholder),
                 # 3.15.0: nama unduhan memuat kode cluster (dulu selalu 'LAPORAN_QC.docx' -> 'LAPORAN_QC (5).docx' di folder
                 # Download, tidak ketahuan milik cluster mana)
-                ("<a class='btn pri' href='%s' download%s title='Laporan Word berisi gambar peta setiap temuan'>"
-                 "Unduh laporan Word</a>" % (E(word_href), (" ='%s'" % E(word_name)).replace(" =", "=") if word_name else ""))
+                # 3.15.33: Word utama = 1 halaman temuan reject (bahasa umum, bisa diteruskan); rincian semua temuan
+                # (lokasi, Google Maps, peta tiap temuan) = berkas terpisah untuk reviewer
+                ("<a class='btn pri' href='%s' download%s title='Satu halaman: hanya temuan reject beserta bukti dan "
+                 "lokasinya, bahasa umum (siap diteruskan ke desainer/vendor)'>Unduh Word temuan reject (1 halaman)</a>"
+                 % (E(word_href), (" ='%s'" % E(word_name)).replace(" =", "=") if word_name else "")
+                 + (("<a class='btn' href='%s' download='%s' title='Semua temuan (juga yang bukan alasan reject) dengan "
+                     "lokasi, tautan Google Maps dan gambar peta'>Rincian semua temuan (Word)</a>" % (
+                         E(word_href.replace("LAPORAN_QC.docx", "RINCIAN_TEMUAN.docx")),
+                         E((word_name or "LAPORAN_QC.docx").replace("LAPORAN_QC.docx", "RINCIAN_TEMUAN.docx"))))
+                    if word_href.endswith("LAPORAN_QC.docx") else ""))
                 if word_href else "",
                 # 3.15.16: paket Google Earth (Funnel existing + new city terbaru, KMZ cluster); path absolut agar tetap
                 # jalan di tab laporan gabungan
