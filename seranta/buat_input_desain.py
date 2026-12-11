@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.40"
+__version__ = "3.15.41"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2368,7 +2368,7 @@ QC_LABELS = [
     (r"^INFO_ID_CLUSTER_SAMA_DI_CLUSTER_LAIN", 4, "ID cluster juga muncul di file cluster lain", "I4_ID_CLUSTER_SAMA",
      "ID cluster unik per cluster"),
     (r"^ADMIN_BEDA_EJAAN_KELURAHAN", 3, "Ejaan kelurahan HPDB beda FINDIM (kota & kecamatan benar)",
-     "S3_EJAAN_KELURAHAN", "FINDIM + data resmi Kemendagri (KARANGPAWITAN Karawang, 8 Des 2026)"),
+     "S3_EJAAN_KELURAHAN", "FINDIM (3.15.41: hanya FINDIM, tanpa Kemendagri; arahan pengguna 11 Des 2026)"),
     (r"^ADMIN_", 3, "Wilayah HPDB beda dengan FINDIM", "S3_WILAYAH_FINDIM", "FINDIM"),
     # --- 3.15.18: arahan pengguna 'UPDATE SERANTA 2 DES 2026' (template HPDB_202505IFT_ sheet HP MANAGEMENT) ---
     (r"^HPDB_HEADER_TIDAK_SESUAI", 3, "Header HPDB beda template HP MANAGEMENT", "S3_HEADER_HPDB",
@@ -2381,7 +2381,7 @@ QC_LABELS = [
      "template HP MANAGEMENT: kolom AC-AG sama dengan FINDIM"),
     (r"^HPDB_WILAYAH_BEDA_FINDIM", 3, "Tulisan wilayah HPDB tidak identik dengan FINDIM", "S3_WILAYAH_TULISAN",
      "arahan pengguna 4 Des 2026: HPDB tiap cluster identik FINDIM (kolom AC-AF, KOTA/KAB ikut dibedakan); beda = REJECT "
-     "dengan penjelasan per kolom; kelurahan tidak ada di FINDIM -> data resmi Kemendagri sebagai cadangan"),
+     "dengan penjelasan per kolom; acuan hanya FINDIM (3.15.41)"),
     (r"^INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", 3, "FINDIM kolom final kosong: tulisan wilayah belum bisa dipastikan",
      "I3_FINDIM_FINAL_KOSONG", "kolom final FINDIM; daftar wilayah template sebagai catatan"),
     (r"^HPDB_ISI_DI_LUAR_TABEL", 3, "Isian / catatan di luar tabel HPDB (kolom tanpa judul)", "S3_ISI_LUAR_TABEL",
@@ -3220,9 +3220,16 @@ def findim_tulisan(att, best):
 _KMD_CACHE = {}
 
 
+KEMENDAGRI_AKTIF = False   # 3.15.41 (arahan pengguna 11 Des 2026): "lepas dari Kemendagri, fokus pada FINDIM saja"
+
+
 def find_kemendagri(ref_dir):
     """Berkas data wilayah resmi Kemendagri di folder referensi (WILAYAH_KEMENDAGRI_*.sql/.csv, format kode,nama
-    seperti Kepmendagri No 300.2.2-2138 Tahun 2025). None bila tidak ada."""
+    seperti Kepmendagri No 300.2.2-2138 Tahun 2025). None bila tidak ada.
+    3.15.41: SELALU None (KEMENDAGRI_AKTIF=False) - wilayah HPDB hanya dinilai terhadap FINDIM: tidak ada arbitrase
+    ejaan (HPDB beda ejaan FINDIM = beda FINDIM) dan tidak ada cadangan bila kelurahan belum ada di FINDIM."""
+    if not KEMENDAGRI_AKTIF:
+        return None
     c = sorted(f for f in os.listdir(ref_dir) if re.search(r"kemendagri.*\.(sql|csv)$|^wilayah\.sql$", f, re.I)) \
         if ref_dir and os.path.isdir(ref_dir) else []
     if c:

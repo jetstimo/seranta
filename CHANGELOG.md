@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.41
+
+Administrative area of the HPDB is judged against FINDIM only. The Kemendagri reference is no
+
 ## 3.15.40
 
 KMZ POLE check accepts a POLE that is a Document (globe icon in Google Earth, folder pasted

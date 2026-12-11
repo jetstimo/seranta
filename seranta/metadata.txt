@@ -2,7 +2,7 @@
 name=Seranta - FTTH Design Assistant
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
-version=3.15.40
+version=3.15.41
 author=Joseph Edward Timothy Siahaan
 email=edwardtimoo@gmail.com
 description=One-folder FTTH/GPON survey QC for QGIS: checks the field survey (homepasses, poles, routes, permits, road and railway crossings) and prepares the design input.
@@ -17,7 +17,10 @@ hasProcessingProvider=yes
 experimental=False
 deprecated=False
 server=False
-changelog=3.15.40: KMZ POLE check accepts a POLE that is a Document (globe icon in Google Earth, folder pasted
+changelog=3.15.41: Administrative area of the HPDB is judged against FINDIM only. The Kemendagri reference is no
+ longer used: no spelling arbitration (HPDB spelling different from FINDIM = different from FINDIM) and no
+ fallback when a kelurahan is missing from FINDIM. Home page no longer lists Kemendagri data.
+ 3.15.40: KMZ POLE check accepts a POLE that is a Document (globe icon in Google Earth, folder pasted
  from another KMZ) like a Folder; before, such a KMZ was rejected as having no POLE folder. Wrong subfolder
  names and points directly under POLE are still rejected. Tidier FINDIM Google Sheets line in the report.
  FINDIM link with a sheet (gid, e.g. FINDIM 2024): only that sheet is downloaded (CSV, about 11 s instead of

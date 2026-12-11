@@ -546,8 +546,8 @@ TOOL1_KIND = [
      "kemungkinan rumah yang sama dengan koordinat sedikit bergeser. Jarak ke tiang juga dinilai dengan titik KMZ.",
      "Samakan koordinat HPDB dengan titik KMZ (atau sebaliknya) setelah dicek di lapangan/citra."),
     ("ADMIN_BEDA_EJAAN_KELURAHAN", "Kota dan kecamatan di HPDB sudah benar, tetapi ejaan nama kelurahan berbeda dengan FINDIM "
-     "di kecamatan yang sama (bukan kelurahan bernama sama di kota lain). Bila data resmi Kemendagri sama dengan FINDIM, "
-     "ejaan HPDB yang salah.", "Tulis nama kelurahan di HPDB persis seperti FINDIM."),
+     "di kecamatan yang sama (bukan kelurahan bernama sama di kota lain). Acuan wilayah hanya FINDIM.",
+     "Tulis nama kelurahan di HPDB persis seperti FINDIM."),
     ("WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI", "Ejaan kelurahan di HPDB sama dengan nama resmi Kemendagri (Kepmendagri "
      "300.2.2-2138/2025), sedangkan FINDIM menulisnya berbeda di kecamatan dan kota yang sama: kemungkinan salah ketik di "
      "FINDIM. Wilayah HPDB dinilai benar terhadap data resmi; ini bukan alasan reject.",
@@ -691,8 +691,8 @@ TOOL1_KIND = [
      "tidak identik dengan FINDIM, walaupun wilayahnya sama. Laporan menyebut tiap kolom: tertulis apa, FINDIM apa, dan "
      "letak bedanya (tanda hubung, spasi, titik, awalan KOTA/KAB., huruf, ejaan). Contoh: 'MANEMBO NEMBO ATAS' "
      "seharusnya 'MANEMBO-NEMBO ATAS' (tanda hubung tidak ditulis), 'BITUNG' seharusnya 'KOTA BITUNG' (awalan KOTA "
-     "tidak ditulis). Bila kolom final FINDIM kosong, acuan diambil dari kolom deskriptif FINDIM. Bila kelurahan tidak "
-     "ada di FINDIM, acuan cadangan = data resmi Kemendagri (berkas WILAYAH_KEMENDAGRI_*.sql di folder referensi).",
+     "tidak ditulis). Bila kolom final FINDIM kosong, acuan diambil dari kolom deskriptif FINDIM. Acuan hanya FINDIM "
+     "(tanpa data Kemendagri).",
      "Salin tulisan persis dari FINDIM (yang disebut di bukti). HPDB perbaikan di folder HPDB_PERBAIKAN hasil QC sudah "
      "disamakan dengan FINDIM."),
     ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
