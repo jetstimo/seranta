@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.37"
+__version__ = "3.15.38"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -76,6 +76,7 @@ try:
     from . import jalan_osm as _osm
     from . import integritas_jalur as _integ
     from . import kenali as _kenali
+    from . import findim_online as _fonline
     from . import obstacle as _obst
     from . import arsip as _arsip
     from . import hpdb_template as _tpl
@@ -94,6 +95,7 @@ except ImportError:          # dijalankan sebagai skrip tunggal
     import jalan_osm as _osm
     import integritas_jalur as _integ
     import kenali as _kenali
+    import findim_online as _fonline
     import obstacle as _obst
     import arsip as _arsip
     import hpdb_template as _tpl
@@ -262,6 +264,16 @@ def ref_files(ref_dir, kind, depth=2):
     out = []
     if not ref_dir or not os.path.isdir(ref_dir):
         return out
+    if kind == "attributes":
+        # 3.15.38: tautan Google Sheets FINDIM di folder referensi -> salinan terbaru (cache laptop) menggantikan
+        # file Excel FINDIM; gagal diunduh & belum ada salinan -> file Excel seperti dulu
+        try:
+            on_ = _fonline.siapkan(ref_dir, _cache_root())
+        except Exception as e:
+            _log.note(e)
+            on_ = None
+        if on_ and os.path.exists(on_["path"]):
+            return [on_["path"]]
     for root, dirs, files in os.walk(ref_dir):
         rel = os.path.relpath(root, ref_dir)
         d = 0 if rel == "." else rel.count(os.sep) + 1
@@ -7041,12 +7053,23 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         if kmz_only:
             rep.append("  DILEWATI: tidak ada HPDB (mode QC KMZ saja)")
         if funnel_dir and not kmz_only:
+            try:
+                _fonline.siapkan(funnel_dir, _cache_root(), feedback)     # pesan unduhan tampil di log proses
+            except Exception as e:
+                _log.note(e)
             ac = ref_files(funnel_dir, "attributes")
             for pth, tgl, nver in latest_per_kind(ac)[:1]:
-                umur = (_dt.date.today() - tgl).days
-                rep.append("  File attributes    : %s (tanggal %s%s)" % (
-                    os.path.basename(pth), tgl.strftime("%d-%m-%Y"),
-                    ", %d versi lama diabaikan" % (nver - 1) if nver > 1 else ""))
+                on_ = _fonline.keterangan(pth)
+                if on_:
+                    # 3.15.38: FINDIM dari tautan Google Sheets; umur = sejak salinan terakhir berhasil diperiksa
+                    umur = int((_dt.datetime.now().timestamp() - on_["cek"]) // 86400)
+                    rep.append("  File attributes    : FINDIM Google Sheets (%s)" % on_["pesan"].replace(
+                        "FINDIM Google Sheets ", ""))
+                else:
+                    umur = (_dt.date.today() - tgl).days
+                    rep.append("  File attributes    : %s (tanggal %s%s)" % (
+                        os.path.basename(pth), tgl.strftime("%d-%m-%Y"),
+                        ", %d versi lama diabaikan" % (nver - 1) if nver > 1 else ""))
                 if umur > 90:
                     findim_stale_ = True
                     rep.append("  ! Nama file bertanggal %d hari lalu; pastikan ini versi FINDIM terbaru." % umur)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.38
+
+FINDIM can be read straight from its Google Sheets link: put a .url or .txt file with the
+
 ## 3.15.37
 
 Faster first run with new reference data: the Funnel, Design Lite and Obstacle caches and road data are written with the fast JSON encoder (same file contents, results unchanged).
