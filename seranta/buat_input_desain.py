@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.45"
+__version__ = "3.15.46"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -8429,17 +8429,26 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         L0_ = acc_
                                         if L0_ <= 0:
                                             continue
-                                        cuts_, used_ = [], set()
+                                        cuts_, used_, n_tp_ = [], set(), 0
+                                        # 3.15.46 (BITUNG 1 PIC, 11 Des 2026): tiang saudara memotong SETIAP lintasan garis
+                                        # (_cut_pos, sama dengan cut_gaps 3.15.44). Dulu hanya segmen terdekat: jalur yang
+                                        # digambar bolak-balik melewati NP 6M 2547740356 di sudut dua kali, lintasan kedua
+                                        # tampak tanpa tiang -> bentang palsu 72,3 m (sebenarnya 37,2 + 35,1 m).
+                                        xy_m_ = [(q_.x() * _kxs_, q_.y() * _kys_) for q_ in line_]
+                                        cum_m_ = [0.0]
+                                        for a_, b_ in zip(xy_m_, xy_m_[1:]):
+                                            cum_m_.append(cum_m_[-1] + ((b_[0] - a_[0]) ** 2 + (b_[1] - a_[1]) ** 2) ** 0.5)
+                                        sc_ = L0_ / cum_m_[-1] if cum_m_[-1] > 0 else 1.0
                                         for t in sib_on:
-                                            best_ = None
-                                            for si_, (a_, b_) in enumerate(zip(line_, line_[1:])):
-                                                seg_ = cum_[si_ + 1] - cum_[si_]
-                                                dd_ = _lintas._pt_seg_m(t[0], t[1], (a_.x(), a_.y()), (b_.x(), b_.y()))
-                                                if dd_ <= POLE_ON_LINE_M and (best_ is None or dd_ < best_[0]):
-                                                    da_ = _lintas.dist_m(a_.x(), a_.y(), t[0], t[1])
-                                                    best_ = (dd_, cum_[si_] + min(seg_, max(0.0, da_ * da_ - dd_ * dd_) ** 0.5))
-                                            if best_ and 1.0 < best_[1] < L0_ - 1.0:
-                                                cuts_.append(best_[1])
+                                            hit_t_ = False
+                                            for s_ in _integ._cut_pos(xy_m_, cum_m_, (t[0] * _kxs_, t[1] * _kys_),
+                                                                      POLE_ON_LINE_M):
+                                                s_ *= sc_
+                                                if 1.0 < s_ < L0_ - 1.0:
+                                                    cuts_.append(s_)
+                                                    hit_t_ = True
+                                            if hit_t_:
+                                                n_tp_ += 1
                                                 used_.add(t[3])
                                         if not cuts_:
                                             continue
@@ -8450,7 +8459,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                                                         (it_[2].split("rentang ")[1].split(" ")[0]
                                                                                          if "rentang " in it_[2] else "NP-NP"))
                                         tail_ = ("%d tiang cluster saudara %s menumpu jalur ini (<= %.0f m dari garis); tanpa tiang "
-                                                 "saudara %.1f m" % (len(cuts_), ", ".join(sorted(used_)), POLE_ON_LINE_M, L0_))
+                                                 "saudara %.1f m" % (n_tp_, ", ".join(sorted(used_)), POLE_ON_LINE_M, L0_))
                                         if route_int:
                                             # 3.13.0: semua bagian > batas disebut (dulu hanya yang terpanjang; review Suka
                                             # Karya RT 16: bagian 65,6 m di rentang yang sama tidak terlihat)

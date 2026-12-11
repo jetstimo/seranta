@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.46
+
+1 PIC shared network: a sibling cluster pole now splits every pass of a cable route drawn back and forth (as already done for 'route without pole' gaps since 3.15.44); before, only the nearest pass was cut, so a pole at a corner of a doubled route was missed and a false NP-NP span > 60 m was reported (BITUNG 2547740355 72.3 m, 2547740356 147.5 m, 2547740357 78.0 m). No other rule changed.
+
 ## 3.15.45
 
 BAKP whose file name has no BAKP keyword is now recognised from inside the PDF (compressed text and ToUnicode fonts are decoded, so 'Berita Acara Kesepakatan Perizinan' is found), from the cluster area name in the file name, and also when the file is named like another document (e.g. HPDB_*.pdf) but its PDF text carries the BAKP form title; such files become a BAKP candidate to confirm instead of 'BAKP not supplied'. No other rule changed.
