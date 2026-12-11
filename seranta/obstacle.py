@@ -27,8 +27,10 @@ from xml.etree import ElementTree as ET  # nosec B405 - data referensi tim, diba
 
 try:
     from . import _log
+    from . import xml_toleran as _xt   # 3.15.39: KML dengan awalan namespace tanpa deklarasi
 except ImportError:          # diuji tanpa paket
     import _log
+    import xml_toleran as _xt
 
 TILE = 0.25
 INDEX_VER = 2
@@ -127,7 +129,17 @@ def _tiles_of(coords):
 
 
 def ensure_index(kmz, cache_dir, feedback=None):
-    """Indeks petak obstacle di cache (dibuat sekali per versi berkas). -> folder indeks atau None."""
+    """Indeks petak obstacle di cache (dibuat sekali per versi berkas). -> folder indeks atau None.
+    3.15.39: KML dengan awalan namespace tanpa deklarasi ('unbound prefix') dibaca ulang sekali lewat xml_toleran."""
+    try:
+        return _ensure_index(kmz, cache_dir, feedback)
+    except ET.ParseError as e:
+        if not _xt.is_unbound(e):
+            raise
+        return _ensure_index(kmz, cache_dir, feedback, bersih=True)
+
+
+def _ensure_index(kmz, cache_dir, feedback=None, bersih=False):
     st = os.stat(kmz)
     stem = re.sub(r"[^A-Za-z0-9]+", "_", os.path.splitext(os.path.basename(kmz))[0])[:40]
     out = os.path.join(cache_dir, "obstacle", "%s_%d_%d_v%d" % (stem, st.st_size, int(st.st_mtime), INDEX_VER))
@@ -141,7 +153,8 @@ def ensure_index(kmz, cache_dir, feedback=None):
     with zipfile.ZipFile(kmz) as z:
         n = next((x for x in z.namelist() if x.lower() == "doc.kml"), None) or \
             next(x for x in z.namelist() if x.lower().endswith(".kml"))
-        with z.open(n) as fh:
+        with z.open(n) as fh0:
+            fh = _xt.stream_bersih(fh0) if bersih else fh0
             for ev, el in ET.iterparse(fh, events=("start", "end")):  # nosec B314
                 t = _st(el.tag)
                 if ev == "start" and t in ("Folder", "Document"):

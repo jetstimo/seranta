@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.39
+
+Seranta opens quickly again with a FINDIM Google Sheets link: the Home page only uses the
+
 ## 3.15.38
 
 FINDIM can be read straight from its Google Sheets link: put a .url or .txt file with the

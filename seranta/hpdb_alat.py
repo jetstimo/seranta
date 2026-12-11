@@ -730,6 +730,11 @@ class CekPerbaikiHpdb(QgsProcessingAlgorithm):
         ref = self.parameterAsFile(parameters, self.REF, context) or ""
         if not ref or not os.path.isdir(ref):
             ref = _b.find_ref_dir(root) or ""
+        if ref:
+            try:            # 3.15.39: FINDIM dari tautan Google Sheets diperbarui di sini (proses berjalan dengan progres)
+                _b._fonline.siapkan(ref, _b._cache_root(), feedback)
+            except Exception as e:
+                _log.note(e)
         fpath, fdate = find_findim(ref) if ref else (None, None)
         att = None
         if fpath:

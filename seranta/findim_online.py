@@ -178,6 +178,26 @@ def siapkan(ref_dir, cache_root, feedback=None, paksa=False):
     return hasil
 
 
+def salinan(ref_dir, cache_root):
+    """3.15.39: salinan FINDIM online yang SUDAH ada di laptop, TANPA jaringan (dipakai ref_files, mis. saat Beranda
+    Seranta dibuka - dulu memicu unduhan +-50 detik di layar QGIS). None bila tidak ada tautan / belum pernah diunduh.
+    Unduhan hanya lewat siapkan() di proses QC / Cek & Perbaiki HPDB (berjalan dengan progres)."""
+    lf, sid = cari_tautan(ref_dir)
+    if not sid:
+        return None
+    s_ = _SESI.get(sid)
+    if s_ and s_[1]:
+        return s_[1]
+    nm = "FINDIM_GoogleSheets_%s" % hashlib.sha256(sid.encode("ascii")).hexdigest()[:8]
+    xl = os.path.join(cache_root, "findim_online", nm + ".xlsx")
+    if not os.path.exists(xl):
+        return None
+    meta = _baca_meta(os.path.splitext(xl)[0] + ".json")
+    if not meta.get("cek"):
+        return None
+    return dict(meta, path=xl, tautan=lf, status="cache", pesan="FINDIM Google Sheets diunduh %s" % _waktu(meta["cek"]))
+
+
 def keterangan(path):
     """Dict meta bila `path` adalah salinan FINDIM online (untuk baris laporan), selain itu None."""
     for _t, v in _SESI.values():

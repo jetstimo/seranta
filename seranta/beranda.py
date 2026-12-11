@@ -134,7 +134,10 @@ def _ref_status():
         fp, fd = _h.find_findim(ref)
         if fp:
             age = (_dt.date.today() - fd).days if fd else None
-            rows.append(("FINDIM", OK if age is not None and age <= 90 else WARN, os.path.basename(fp),
+            nm_ = os.path.basename(fp)
+            if nm_.startswith("FINDIM_GoogleSheets_"):      # 3.15.39: salinan dari tautan Google Sheets
+                nm_ = "Google Sheets (diperbarui saat QC)"
+            rows.append(("FINDIM", OK if age is not None and age <= 90 else WARN, nm_,
                          ("%s (%d hari)%s" % (fd.strftime("%d-%m-%Y"), age, " - minta yang terbaru" if age > 90 else ""))
                          if age is not None else ""))
         else:

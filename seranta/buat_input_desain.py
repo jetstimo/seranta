@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.38"
+__version__ = "3.15.39"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -226,6 +226,10 @@ class _kml_stream(object):
             self._f = self._z.open("doc.kml" if "doc.kml" in names else names[0])
         else:
             self._f = open(self.path, "rb")
+        if os.path.abspath(self.path) in _KML_BERSIH:      # 3.15.39: berkas yang gagal 'unbound prefix'
+            raw_ = self._f
+            self._f = _xt.stream_bersih(raw_)
+            raw_.close()
         return self._f
 
     def __exit__(self, *a):
@@ -236,6 +240,28 @@ class _kml_stream(object):
             except Exception as _e:
                 _log.note(_e)
         return False
+
+
+_KML_BERSIH = set()
+
+
+def _tahan_awalan(fn):
+    """3.15.39 (DESIGN LITE DAILY CURRENT 10-12-2026: '<ns2:link ...>' sisa ekspor Google Earth Pro tanpa xmlns:ns2 ->
+    'unbound prefix', cluster gagal di batch): pembaca KML referensi besar (Funnel, Design Lite, kabel, feeder) diulang
+    sekali dengan deklarasi awalan pengganti (xml_toleran, sama seperti KML cluster sejak 3.15.34). Hanya bila gagal;
+    berkas yang sah dibaca seperti dulu (tanpa pemeriksaan tambahan) dan isi KML tidak berubah."""
+    import functools
+
+    @functools.wraps(fn)
+    def bungkus(paths, *a, **kw):
+        try:
+            return fn(paths, *a, **kw)
+        except Exception as e:
+            if not _xt.is_unbound(e):
+                raise
+            _KML_BERSIH.update(os.path.abspath(p_) for p_ in paths)
+            return fn(paths, *a, **kw)
+    return bungkus
 
 
 # Data referensi: pola nama file per jenis (dicari juga di subfolder, KMZ atau KML)
@@ -266,9 +292,10 @@ def ref_files(ref_dir, kind, depth=2):
         return out
     if kind == "attributes":
         # 3.15.38: tautan Google Sheets FINDIM di folder referensi -> salinan terbaru (cache laptop) menggantikan
-        # file Excel FINDIM; gagal diunduh & belum ada salinan -> file Excel seperti dulu
+        # file Excel FINDIM; gagal diunduh & belum ada salinan -> file Excel seperti dulu.
+        # 3.15.39: di sini TANPA unduhan (Beranda membuka lambat); unduhan di proses QC (_fonline.siapkan + feedback)
         try:
-            on_ = _fonline.siapkan(ref_dir, _cache_root())
+            on_ = _fonline.salinan(ref_dir, _cache_root())
         except Exception as e:
             _log.note(e)
             on_ = None
@@ -1055,6 +1082,7 @@ def polys_overlap(P, Q):
 FUNNEL_GRP_RX = re.compile(r"^\s*(RFS\s*(DONE|EXT)|BOUNDARY\s*FUNNEL)", re.IGNORECASE)
 
 
+@_tahan_awalan
 def read_funnel(paths, extent, feedback=None):
     """Baca poligon Funnel yang bbox-nya bersinggungan dengan `extent` (xmin, ymin, xmax, ymax).
     Grup diambil dari folder level-1: Boundary Funnel, RFS DONE, RFS EXTENSION."""
@@ -1247,6 +1275,7 @@ def _int(v):
         return None
 
 
+@_tahan_awalan
 def read_dl_cables(paths, extent, feedback=None):
     """3.15.8: garis kabel Design Lite per desain (folder DROP/REJECT dilewati). Dipakai untuk mengenali area yang sudah
     didesain walaupun Design Lite tidak memuat titik HP desain itu (review Jambi 20-11-2026: desain 21100223893 hanya
@@ -1320,6 +1349,7 @@ def route_overlap(segs, cables, tol_m=5.0, step_m=2.0):
     return total, hit
 
 
+@_tahan_awalan
 def read_design_lite(paths, extent, feedback=None):
     """Titik FDT existing di Design Lite yang berada di dalam `extent`.
     Folder DROP/REJECT dilewati. Satu FDT bisa muncul di beberapa desain
@@ -1599,6 +1629,7 @@ def cached_read(kind, path, extent, parser, feedback=None):
         return parser([path], extent, feedback)
 
 
+@_tahan_awalan
 def read_feeder(paths, extent, feedback=None):
     """Semua garis (LineString) di KMZ feeder: jalur feeder/kabel existing."""
     out = []
