@@ -1425,7 +1425,10 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                                # 3.15.8: juga untuk SATU JARINGAN lintas funnel (topologi jalur dinilai bersama, lihat
                                # buat_input_desain 'WARN_JALUR_LINTAS_FUNNEL_1PIC'); toleransi tiang/HP tetap hanya satu funnel
                                "lines": [list(ln_) for ln_ in (s.get("lines") or [])] if (tol or one_net) else [],
-                               "bnd": list(s.get("bnd") or []) if tol else []})
+                               "bnd": list(s.get("bnd") or []) if tol else [],
+                               # 3.15.44: BOUNDARY saudara SATU JARINGAN (juga lintas funnel) hanya untuk menentukan di
+                               # wilayah cluster mana bagian jalur bersama > batas berada (dinilai sekali, di cluster itu)
+                               "bnd_net": list(s.get("bnd") or []) if (tol or one_net) else []})
         # Jalur berimpit TANPA tiang ganda bukan kesalahan: dua kabel distribusi boleh lewat ruas tiang yang sama
         # (Tomohon 2026: jalur Lingk. 2 berimpit 572 m dengan Lingk. 4 di atas 14 tiang Lingk. 4, tiang hanya tercatat
         # sekali). Yang salah adalah tiang yang dicatat di dua KMZ (temuan tiang ganda di atas). Jalur berimpit hanya

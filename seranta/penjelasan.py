@@ -407,6 +407,9 @@ TOOL1_KIND = [
     ("INFO_BOUNDARY_BERIRISAN_1PIC", "BOUNDARY cluster ini bertumpuk dengan BOUNDARY cluster saudara dalam 1 PIC / berdampingan "
      "dan satu funnel (atau satu wilayah induk): diterima, bukan alasan reject. Yang tetap salah adalah boundary yang masuk "
      "funnel lain.", "Tidak wajib dirapikan; cukup pastikan rumah di area bertumpuk hanya ada di satu HPDB."),
+    ("INFO_JALUR_BERSAMA_DI_SAUDARA", "Garis jalur ini adalah jalur kabel bersama 1 PIC. Bagian yang bentangnya lebih dari 60 m "
+     "berada di wilayah (BOUNDARY) cluster saudara dan kedua ujungnya tiang cluster saudara, jadi dinilai di cluster itu.",
+     "Tidak perlu diperbaiki di cluster ini; pastikan cluster saudara memasang tiang sisipan di bentang tersebut."),
     ("INFO_RENTANG_DITUMPU_TIANG_SAUDARA", "Rentang antartiang cluster ini panjang, tetapi jalurnya melewati tiang cluster saudara "
      "1 PIC / berdampingan yang menumpu kabel; diukur antar titik tumpu berurutan, rentang terpanjang masih dalam batas.",
      "Pastikan kabel memang diikat di tiang saudara itu (tiang bersama) dan dicatat sekali di BOQ."),

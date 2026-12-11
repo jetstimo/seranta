@@ -404,6 +404,29 @@ def merge_overlaps(ovs, join_m=1.0):
     return out
 
 
+def _cut_pos(xy, cum, p, tol):
+    """3.15.44: posisi (sepanjang polyline) tempat titik tumpu p memotong xy, SATU per LINTASAN. Garis yang digambar
+    bolak-balik / bertumpuk melewati tiang yang sama dua kali; dulu hanya lintasan terdekat yang dipotong, sehingga
+    lintasan lainnya tampak 'tanpa tiang' (BITUNG: NP-25 2547740358 0,6 m dari jalur bersama, bentang palsu 83,7 m
+    NP-02 - NP-24 di 3 cluster saudara). Kandidat yang berdekatan (<= 2*tol + 1 m sepanjang garis) = lintasan yang sama."""
+    cand = []
+    for i, (a, b) in enumerate(zip(xy, xy[1:])):
+        d, t = _pt_seg(p, a, b)
+        if d <= tol:
+            cand.append((cum[i] + t * (cum[i + 1] - cum[i]), d))
+    cand.sort()
+    out = []
+    for s, d in cand:
+        if out and s - out[-1][2] <= 2.0 * tol + 1.0:
+            if d < out[-1][1]:
+                out[-1] = (s, d, s)
+            else:
+                out[-1] = (out[-1][0], out[-1][1], s)
+        else:
+            out.append((s, d, s))
+    return [s for s, _d, _l in out]
+
+
 def cut_gaps(xy, supports, tol):
     """Panjang terpanjang tanpa tumpuan pada polyline xy setelah dipotong di titik tumpu (<= tol m dari garis).
     -> (panjang terpanjang, jumlah titik potong, posisi potong)"""
@@ -413,12 +436,42 @@ def cut_gaps(xy, supports, tol):
     L = cum[-1]
     cuts = []
     for p in supports:
-        best = None
-        for i, (a, b) in enumerate(zip(xy, xy[1:])):
-            d, t = _pt_seg(p, a, b)
-            if d <= tol and (best is None or d < best[0]):
-                best = (d, cum[i] + t * (cum[i + 1] - cum[i]))
-        if best and 1.0 < best[1] < L - 1.0:
-            cuts.append(best[1])
+        cuts += [s for s in _cut_pos(xy, cum, p, tol) if 1.0 < s < L - 1.0]
     pos = sorted([0.0, L] + cuts)
     return (max(b - a for a, b in zip(pos, pos[1:])) if L > 0 else 0.0), len(cuts), cuts
+
+
+def gap_parts(xy, supports, tol, limit):
+    """3.15.44: bagian polyline xy yang tanpa tumpuan > limit, setelah dipotong di titik tumpu (<= tol m dari garis).
+    -> [dict(a, b, panjang, ia, ib, mid)] ia/ib = indeks tumpu di ujung bagian itu (None = ujung polyline xy),
+    mid = titik tengah bagian (koordinat yang sama dengan xy)."""
+    cum = [0.0]
+    for a, b in zip(xy, xy[1:]):
+        cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    L = cum[-1]
+    if L <= 0:
+        return []
+    cuts = []                       # (posisi, indeks tumpu)
+    for j, p in enumerate(supports):
+        cuts += [(min(max(s, 0.0), L), j) for s in _cut_pos(xy, cum, p, tol)]
+    cuts.sort()
+    # tumpu <= 1 m dari ujung polyline = ujung itu ditumpu (sama dengan cut_gaps)
+    pos = [(0.0, next((j for s, j in cuts if s <= 1.0), None))]
+    pos += [(s, j) for s, j in cuts if 1.0 < s < L - 1.0]
+    pos.append((L, next((j for s, j in reversed(cuts) if s >= L - 1.0), None)))
+
+    def at(s):
+        for i in range(len(xy) - 1):
+            if cum[i + 1] >= s:
+                seg = cum[i + 1] - cum[i]
+                t = 0.0 if seg <= 0 else (s - cum[i]) / seg
+                return (xy[i][0] + t * (xy[i + 1][0] - xy[i][0]), xy[i][1] + t * (xy[i + 1][1] - xy[i][1]))
+        return xy[-1]
+    out = []
+    for (sa, ja), (sb, jb) in zip(pos, pos[1:]):
+        if sb - sa > limit:
+            n = max(2, int((sb - sa) // 10.0))
+            out.append({"a": sa, "b": sb, "panjang": sb - sa, "ia": ja, "ib": jb, "mid": at((sa + sb) / 2.0),
+                        # titik contoh tiap +-10 m di sepanjang bagian ini (tanpa kedua ujungnya)
+                        "pts": [at(sa + (sb - sa) * k / n) for k in range(1, n)]})
+    return out

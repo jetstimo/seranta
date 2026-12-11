@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.44
+
+1-PIC groups: a shared cable route span over 60 m that lies in a sibling cluster's BOUNDARY,
+
 ## 3.15.43
 
 HTML report: every reject evidence line that cites coordinates now has its own Copy

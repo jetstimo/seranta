@@ -85,6 +85,7 @@ PRIORITY = [
     "WARN_JALUR_BERTUMPUK",
     "WARN_TSSR_ID_BEDA", "WARN_TSSR_HP_BEDA", "WARN_TSSR_DIPAKAI_BERSAMA", "INFO_HP_TERCOVER_TIANG_SAUDARA", "INFO_HP_DI_BOUNDARY_SAUDARA_1PIC", "INFO_RENTANG_DITUMPU_TIANG_SAUDARA",
     "INFO_TITIK_JALUR_DI_TIANG_SAUDARA", "INFO_JALUR_TERSAMBUNG_LEWAT_SAUDARA", "INFO_TIANG_JALUR_DI_BOUNDARY_SAUDARA",
+    "INFO_JALUR_BERSAMA_DI_SAUDARA",      # 3.15.44: bentang jalur bersama di wilayah saudara 1 PIC, dinilai di sana
     "INFO_BOUNDARY_BERIRISAN_1PIC", "WARN_HPDB_KARAKTER_TERSEMBUNYI", "INFO_BAKP_HASIL_SCAN",
     "INFO_HP_BENAR_BOUNDARY_SAUDARA_MASUK", "INFO_BOUNDARY_SAUDARA_MASUK_FUNNEL_INI", "INFO_TIANG_MILIK_CLUSTER_INI_DICATAT_SAUDARA",
     "INFO_HP_NOMOR_SAMA_DERET_BEDA",      # hanya catatan (bukan alasan reject, tidak mengubah status)
@@ -933,6 +934,9 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         elif key == "INFO_TIANG_JALUR_DI_BOUNDARY_SAUDARA":
             notes.append("%d tiang/bentangan jalur di boundary cluster saudara 1 PIC: bukan alasan reject, catat sebagai "
                          "tiang/jalur bersama" % n)
+        elif key == "INFO_JALUR_BERSAMA_DI_SAUDARA":
+            notes.append("%d bentang jalur bersama > 60 m ada di wilayah cluster saudara 1 PIC: dinilai di cluster itu, bukan "
+                         "alasan reject di sini" % n)
         elif key == "INFO_JALUR_TERSAMBUNG_LEWAT_SAUDARA":
             notes.append("%d bagian jalur tersambung lewat jalur cluster saudara 1 PIC: bukan alasan reject, pastikan "
                          "sambungan kabel di tiang" % n)

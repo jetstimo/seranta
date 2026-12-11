@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.43"
+__version__ = "3.15.44"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2297,6 +2297,8 @@ QC_LABELS = [
      "I2_TIANG_DICATAT_SAUDARA", "tiang di funnel cluster ini; BOQ ganda diperbaiki di cluster saudara"),
     (r"^INFO_BOUNDARY_BERIRISAN_1PIC", 2, "BOUNDARY bertumpuk dengan cluster saudara 1 PIC (diterima)",
      "I2_BOUNDARY_BERTUMPUK_1PIC", "boundary wilayah dalam 1 PIC/berdampingan boleh bertumpuk; yang salah = lintas funnel"),
+    (r"^INFO_JALUR_BERSAMA_DI_SAUDARA", 9, "Bentang jalur bersama di wilayah cluster saudara 1 PIC (dinilai di sana)",
+     "I9_JALUR_BERSAMA_DI_SAUDARA", "satu bentang dinilai sekali di cluster pemilik wilayahnya; tiang bersama (UU 36/1999 ps. 34B)"),
     (r"^INFO_RENTANG_DITUMPU_TIANG_SAUDARA", 9, "Rentang ditumpu tiang cluster saudara 1 PIC (<= batas)",
      "I9_RENTANG_TIANG_SAUDARA", "bentang = jarak titik tumpu berurutan (USDA RUS 1751F-630); tiang bersama (UU 36/1999 ps. 34B)"),
     (r"^INFO_TITIK_JALUR_DI_TIANG_SAUDARA", None, "Belokan/ujung/percabangan jalur di tiang cluster saudara 1 PIC",
@@ -8488,6 +8490,148 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     rep.append("  Jalur ditumpu tiang cluster saudara 1 PIC: %d titik belok/ujung/simpang, %d rentang "
                                                "dihitung ulang dengan tiang saudara" % (n_node_sib, n_span_sib))
                             node_span_sib = (n_node_sib, n_span_sib)
+                            # ===== 3.15.44: BAGIAN JALUR BERSAMA dinilai SEKALI, di cluster pemilik wilayahnya =====
+                            # Kajian BITUNG Girian Weru Dua (11 Des 2026, 4 cluster 1 PIC): KMZ tiap cluster memuat jalur
+                            # kabel bersama yang sama (+-7,4 km), sehingga satu bentang > 60 m di wilayah cluster saudara
+                            # tercatat 'jalur tanpa tiang' di 3-4 cluster sekaligus (29 temuan = +-21 lokasi; 2547740358
+                            # reject hanya karena bentang milik saudara). Setelah tiang saudara dihitung (di atas), bagian
+                            # > batas yang KEDUA ujungnya tiang saudara (bukan tiang cluster ini, bukan ujung jalur lepas),
+                            # titik tengahnya di BOUNDARY cluster saudara X (bukan BOUNDARY sendiri), X memiliki salah satu
+                            # tiang ujungnya, dan garis jalur KMZ X sendiri melewati seluruh bagian itu (tiang ujung X juga
+                            # <= POLE_ON_LINE_M dari garis X) adalah bentang jaringan X: X pasti menilainya (ujung = tiang
+                            # sendiri), di cluster ini INFO. Selain itu tetap alasan reject di sini. Diperiksa silang di
+                            # BITUNG: 9 bagian dialihkan, 9 dilaporkan pemiliknya, 0 hilang. Batas & toleransi tidak berubah
+                            # (span_max, POLE_ON_LINE_M, boundary_edge_tol_m).
+                            bnd_own_ = list(own_bnd or [])
+                            bnd_net_ = [(g_["label"], b_) for g_ in pic_group
+                                        for b_ in (g_.get("bnd_net") or g_.get("bnd") or [])]
+                            n_bagi_ = 0
+                            if sib_on and route_sup_ and bnd_net_ and bool(qcp("cross_1pic_shared_route_owner", True)):
+                                # Tumpuan = tiang saudara di jalur + TIANG SENDIRI (<= POLE_ON_LINE_M dari garis; gap_parts
+                                # menyaring jaraknya). Tanpa tiang sendiri, bentang di antara tiang cluster ini terpotong di
+                                # tiang saudara lalu dioper ke saudara, dan saudara mengopernya balik (BITUNG 2547740358:
+                                # bentang 80,5/83,7 m di antara tiang 2547740358 sendiri hilang dari keempat cluster).
+                                n_sib_ = len(sib_on)
+                                own_p_ = list(own_c.get("poles") or [])
+                                sup_b_ = [(t[0] * _kxs_, t[1] * _kys_) for t in sib_on] + \
+                                         [(t[0] * _kxs_, t[1] * _kys_) for t in own_p_]
+
+                                def _sup_nm_(j_):
+                                    if j_ < n_sib_:
+                                        return "%s %s" % (sib_on[j_][2], (re.search(r"\d{9,}", str(sib_on[j_][3])) or
+                                                                           [str(sib_on[j_][3])])[0])
+                                    return "%s (cluster ini)" % (own_p_[j_ - n_sib_][2] or "tiang")
+
+                                lines_by_ = {g_["label"]: (g_.get("lines") or []) for g_ in pic_group}
+
+                                def _on_lines_(x_, y_, ln_):
+                                    return any(_lintas._pt_seg_m(x_, y_, a_, b_) <= POLE_ON_LINE_M
+                                               for l_ in ln_ for a_, b_ in zip(l_, l_[1:]))
+
+                                def _milik_(pt_, lab_):
+                                    """Bagian pt_ (kedua ujungnya tiang cluster saudara lab_) dinilai di cluster lab_ hanya
+                                    bila: (1) titik tengahnya bukan di BOUNDARY sendiri, (2) di BOUNDARY lab_, dan (3) garis
+                                    jalur KMZ lab_ sendiri melewati seluruh bagian itu (<= POLE_ON_LINE_M) - jadi cluster lab_
+                                    benar-benar menilai bentang tiang-tiangnya sendiri. Uji Tomohon Kakaskasen: kabel Lingk. 1
+                                    yang hanya digambar di KMZ Lingk. 1 lewat tiang Lingk. 2 TIDAK dialihkan (Lingk. 2 tidak
+                                    punya garis itu, bentangnya tidak pernah dinilai di sana)."""
+                                    x_, y_ = pt_["mid"][0] / _kxs_, pt_["mid"][1] / _kys_
+                                    if any(in_poly(x_, y_, b_) for b_ in bnd_own_):
+                                        return False
+                                    bl_ = [b_ for lb_, b_ in bnd_net_ if lb_ == lab_]
+                                    if not any(in_poly(x_, y_, b_) or dist_to_poly_m(x_, y_, b_) <= bnd_tol for b_ in bl_):
+                                        return False
+                                    ln_ = lines_by_.get(lab_) or []
+                                    if not ln_:
+                                        return False
+                                    for q_ in pt_["pts"] + [pt_["mid"]]:
+                                        if not _on_lines_(q_[0] / _kxs_, q_[1] / _kys_, ln_):
+                                            return False
+                                    # (4) tiang ujung milik lab_ juga <= POLE_ON_LINE_M dari garis KMZ lab_ sendiri, jadi di
+                                    # cluster lab_ tiang itu pasti menjadi ujung bentang (tiang sendiri) dan bentangnya dinilai
+                                    mine_ = [j_ for j_ in (pt_["ia"], pt_["ib"]) if sib_on[j_][3] == lab_]
+                                    return bool(mine_) and all(_on_lines_(sib_on[j_][0], sib_on[j_][1], ln_) for j_ in mine_)
+                                for i_q, it_ in enumerate(list(qc)):
+                                    if it_[1] != "JALUR_TANPA_TIANG" or not it_[3] or len(it_[3]) < 2:
+                                        continue
+                                    head_ = str(it_[2])
+                                    own_a_ = " - ujung jalur:" in head_.split(";")[0] or ": rentang" in head_.split(";")[0]
+                                    own_b_ = ": rentang" in head_.split(";")[0] and " - ujung jalur:" not in head_.split(";")[0]
+                                    xy_b_ = [(q_.x() * _kxs_, q_.y() * _kys_) for q_ in it_[3]]
+                                    parts_ = _integ.gap_parts(xy_b_, sup_b_, POLE_ON_LINE_M, span_max)
+                                    if not parts_:
+                                        # potongan 'jalur tanpa tiang' yang KEDUA ujungnya di tiang saudara dan semua
+                                        # bentangnya <= batas: ditumpu tiang saudara (cut_gaps hanya menghitung tiang di
+                                        # TENGAH garis). BITUNG: potongan 29,3 m di antara 2 tiang saudara tercatat di 3 cluster.
+                                        all_ = _integ.gap_parts(xy_b_, sup_b_, POLE_ON_LINE_M, -1.0)
+                                        if head_.startswith("Jalur tanpa tiang") and all_ and all_[0]["ia"] is not None \
+                                                and all_[-1]["ib"] is not None:
+                                            Lm_ = max(p_["panjang"] for p_ in all_)
+                                            tl_ = "kedua ujung ditumpu tiang di jalur: %s" % ", ".join(
+                                                _sup_nm_(j_) for j_ in (all_[0]["ia"], all_[-1]["ib"]))
+                                            n_bagi_ += 1
+                                            if Lm_ <= span_reg:
+                                                qc[i_q] = (it_[0], "INFO_RENTANG_DITUMPU_TIANG_SAUDARA",
+                                                           "%s: bagian tanpa tiang terpanjang %.1f m <= %.0f m (%s) - bukan "
+                                                           "alasan reject" % (head_.split(":")[0], Lm_, span_reg, tl_),
+                                                           it_[3], round(Lm_, 1), span_reg)
+                                            else:
+                                                qc[i_q] = (it_[0], "INFO_RENTANG_REGULASI",
+                                                           "%s: bagian tanpa tiang terpanjang %.1f m, di atas batas regulasi daerah "
+                                                           "%.0f m tetapi <= %.0f m Handbook (%s): perlu justifikasi/izin pemda" % (
+                                                               head_.split(":")[0], Lm_, span_reg, span_max, tl_),
+                                                           it_[3], round(Lm_, 1), span_reg)
+                                        continue
+                                    sisa_, bagi_ = [], []
+                                    for pt_ in parts_:
+                                        ea_ = "own" if ((pt_["ia"] is None and own_a_) or
+                                                        (pt_["ia"] is not None and pt_["ia"] >= n_sib_)) else (
+                                            "sib" if pt_["ia"] is not None else "ujung")
+                                        eb_ = "own" if ((pt_["ib"] is None and own_b_) or
+                                                        (pt_["ib"] is not None and pt_["ib"] >= n_sib_)) else (
+                                            "sib" if pt_["ib"] is not None else "ujung")
+                                        lb_ = None
+                                        # kedua ujung tiang cluster saudara, dan cluster pemilik wilayah bagian itu memiliki
+                                        # salah satu tiang ujungnya (bentang tiang-tiangnya sendiri, mis. lintas cluster
+                                        # NP-57 2547740355 - NP-26 2547740356 di BOUNDARY 2547740356 dinilai di 2547740356).
+                                        # Ujung jalur lepas tetap tanggungan cluster ini.
+                                        if ea_ == "sib" and eb_ == "sib":
+                                            for lab_ in dict.fromkeys((sib_on[pt_["ia"]][3], sib_on[pt_["ib"]][3])):
+                                                if _milik_(pt_, lab_):
+                                                    lb_ = lab_
+                                                    break
+                                        nm_ = [_sup_nm_(j_) if j_ is not None else
+                                               ("tiang cluster ini" if e_ == "own" else "ujung jalur")
+                                               for j_, e_ in ((pt_["ia"], ea_), (pt_["ib"], eb_))]
+                                        (bagi_ if lb_ else sisa_).append((pt_, lb_, nm_))
+                                    if not bagi_:
+                                        continue
+                                    n_bagi_ += 1
+                                    txt_b_ = "; ".join("%.1f m (%s) di BOUNDARY %s" % (
+                                        p_["panjang"], " - ".join(n_) or "ujung jalur",
+                                        (re.search(r"\d{9,}", l_) or [l_])[0])
+                                        for p_, l_, n_ in bagi_)
+                                    if not sisa_:
+                                        Lb_ = max(p_["panjang"] for p_, _l, _n in bagi_)
+                                        qc[i_q] = (it_[0], "INFO_JALUR_BERSAMA_DI_SAUDARA",
+                                                   "%s -> semua bagian > %.0f m ada di jaringan cluster saudara 1 PIC (%s): "
+                                                   "bentang itu dinilai di cluster pemilik wilayahnya (rentang tiang-tiangnya "
+                                                   "sendiri), bukan alasan reject di cluster ini. Jalur bersama: pastikan "
+                                                   "tiang sisipannya dipasang oleh cluster tersebut." % (
+                                                       head_.split(";")[0], span_max, txt_b_),
+                                                   it_[3], round(Lb_, 1), span_max)
+                                    else:
+                                        Ls_ = max(p_["panjang"] for p_, _l, _n in sisa_)
+                                        txt_s_ = "; ".join("%.1f m (%s) tengah %.6f, %.6f" % (
+                                            p_["panjang"], " - ".join(n_),
+                                            p_["mid"][1] / _kys_, p_["mid"][0] / _kxs_) for p_, _l, n_ in sisa_)
+                                        qc[i_q] = (it_[0], it_[1], "%s; bagian di jaringan cluster saudara dinilai di sana (%s); "
+                                                   "yang menjadi tanggungan cluster ini %.1f m > %.0f m: %s" % (
+                                                       head_, txt_b_, Ls_, span_max, txt_s_), it_[3], round(Ls_, 1), span_max)
+                                if n_bagi_:
+                                    rep.append("  Jalur bersama 1 PIC: %d bagian jalur tanpa tiang yang bentangnya > %.0f m berada di "
+                                               "BOUNDARY cluster saudara -> dinilai di cluster itu, bukan alasan reject di sini"
+                                               % (n_bagi_, span_max))
                             # 3.13.0: tiang/jalur di luar BOUNDARY cluster ini tetapi di BOUNDARY cluster saudara 1 PIC
                             bnd_sib_ = [(g_["label"], b_) for g_ in cov_sib for b_ in (g_.get("bnd") or [])]
                             if route_int and bnd_sib_:
