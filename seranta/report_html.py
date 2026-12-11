@@ -7,6 +7,7 @@ Copyright (C) 2026 Joseph Edward Timothy Siahaan. Licensed under GPL-3.0-or-late
 """
 import html as _h
 import os
+import re
 
 _E = _h.escape
 _ST = {True: ("OK", "ok"), False: ("CEK", "bad"), None: ("--", "na")}
@@ -129,6 +130,7 @@ _RINGKAS_CSS = """<style>
 .rj table{width:100%;border-collapse:collapse}.rj td,.rj th{border-top:1px solid #e0e0e0;padding:8px 6px;vertical-align:top;text-align:left}
 .rj th{font-size:12px;color:#393939;background:#f4f4f4;border-top:0}.rj td.no{width:28px;font-weight:700;text-align:center}
 .rj .jd{font-weight:700;color:#a2191f}.rj .ri{margin:2px 0}.rj .bk{margin:2px 0;font-size:13px}.rj .bk b{color:#161616}
+.rj .bk .btn{padding:1px 7px;font-size:12px;margin-left:4px}.rj .bk .map{font-size:12px}
 .rj .fx{margin:3px 0 0;color:#0043ce;font-size:13px}.rj .ln{font-size:12px;color:#6f6f6f}
 .rj td.pt{width:230px}.rj td.pt img{width:220px;border:1px solid #e0e0e0;border-radius:6px;display:block}
 .rj .np{font-size:12px;color:#8d8d8d;font-style:italic}.rj .ok{color:#198038;font-weight:700}
@@ -139,6 +141,10 @@ _RINGKAS_CSS = """<style>
 @media print{.lipat:not(.buka){display:none}.dt-btn{display:none}.rj td.pt img{width:180px}}
 @media (max-width:720px){.rj td.pt{width:auto;display:block}.rj td.pt img{width:100%}}
 </style>"""
+
+
+# koordinat desimal "lat, lon" di teks bukti (tikor 0.580599, 123.072988 / -6.2345678,107.1234567)
+_LL_RX = re.compile(r"(?<![\d.])(-?\d{1,2}\.\d{4,}),\s*(-?\d{1,3}\.\d{4,})(?![\d.])")
 
 
 def _ringkasan(rm, snaps):
@@ -157,8 +163,21 @@ def _ringkasan(rm, snaps):
         return ("<section class='rj'><h2 style='color:#198038'>Tidak ada alasan reject</h2><p class='lead'>Status: "
                 "<span class='ok'>%s</span>. Data survei bisa dilanjutkan ke desain.</p></section>" % _E(st or "-"))
     trs = []
+
+    def _bukti(b):
+        # 3.15.43 (arahan pengguna 11 Des 2026): setiap bukti yang menyebut tikor punya tombol salin + tautan peta,
+        # juga alasan tanpa gambar peta (mis. jarak HP ke tiang: 'tikor 0.580599, 123.072988'); dulu hanya baris Lokasi
+        # alasan bergambar yang punya tombol, jadi tikor harus disalin manual
+        t = "<p class='bk'><b>Bukti:</b> %s" % _E(b)
+        for m in _LL_RX.finditer(b or ""):
+            la, lo = float(m.group(1)), float(m.group(2))
+            if abs(la) <= 90 and abs(lo) <= 180:
+                ll_ = "%s, %s" % (m.group(1), m.group(2))
+                t += (" <button class='btn' type='button' data-copy='%s' title='Salin koordinat lat, lon %s'>Salin "
+                      "koordinat</button> %s" % (ll_, ll_, U.map_link(lo, la)))
+        return t + "</p>"
     for k, r in enumerate(rows, 1):
-        bk = "".join("<p class='bk'><b>Bukti:</b> %s</p>" % _E(b) for b in (r.get("bukti") or [])[:2])
+        bk = "".join(_bukti(b) for b in (r.get("bukti") or [])[:2])
         if r.get("n_lain"):
             bk += "<p class='ln'>+%d lokasi lain dengan masalah sama (lihat detail di bawah)</p>" % r["n_lain"]
         fx = ("<p class='fx'><b>Perbaikan:</b> %s</p>" % _E(r["aksi"])) if r.get("aksi") else ""

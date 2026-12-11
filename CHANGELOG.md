@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.43
+
+HTML report: every reject evidence line that cites coordinates now has its own Copy
+
 ## 3.15.42
 
 Faster reference cache build for new daily Funnel/Design Lite files (Funnel EXISTING about
