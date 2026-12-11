@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.42
+
+Faster reference cache build for new daily Funnel/Design Lite files (Funnel EXISTING about
+
 ## 3.15.41
 
 Administrative area of the HPDB is judged against FINDIM only. The Kemendagri reference is no

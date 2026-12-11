@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.41"
+__version__ = "3.15.42"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -1483,7 +1483,7 @@ def design_cluster_name(design):
 # ---------- Cache data referensi harian (Funnel / Design Lite / Feeder) ----------
 # File harian dibaca penuh SEKALI per tanggal-versi, lalu disimpan per tile 0,2 derajat (~22 km).
 # Run berikutnya (cluster lain, batch, rekan setim di laptop sama) hanya membuka tile di sekitar cluster.
-_CACHE_VER = 6
+_CACHE_VER = 7     # 3.15.42: deret titik ringkas ({"__p__": [...]}) + gzip level 1
 _TILE = 0.2
 _WORLD = (-180.0, -90.0, 180.0, 90.0)
 
@@ -1534,8 +1534,30 @@ def _rec_bb(r):
     return r["bb"] if "bb" in r else (r["x"], r["y"], r["x"], r["y"])
 
 
+_ANGKA = (float, int)
+from itertools import chain as _chain  # noqa: E402
+
+
 def _jenc(o):
-    """Ubah objek cache ke bentuk JSON tanpa kehilangan tipe (tuple/set) - pengganti pickle (aman untuk data cache)."""
+    """Ubah objek cache ke bentuk JSON tanpa kehilangan tipe (tuple/set) - pengganti pickle (aman untuk data cache).
+    3.15.42: jalur cepat untuk titik koordinat (tuple berisi angka saja, jutaan buah di poligon Funnel): hasilnya sama
+    persis, tanpa memanggil _jenc per angka (dulu +-37 detik untuk Funnel EXISTING)."""
+    t = type(o)
+    if t is tuple:
+        if all(type(v) in _ANGKA for v in o):
+            return {"__t__": list(o)}
+        return {"__t__": [_jenc(v) for v in o]}
+    if t is list:
+        # 3.15.42 (cache v7): deret titik [(x, y), ...] float -> {"__p__": [x0, y0, x1, y1, ...]}. Dulu tiap titik jadi
+        # objek {"__t__": [x, y]} (jutaan objek: Funnel EXISTING +-60 detik encode + tulis). _jdec mengembalikannya ke
+        # list tuple (x, y) yang sama persis. Pemeriksaan tipe memakai map/set (tingkat C), bukan loop Python.
+        if o and set(map(type, o)) == {tuple} and set(map(len, o)) == {2}:
+            flat = list(_chain.from_iterable(o))
+            if set(map(type, flat)) == {float}:
+                return {"__p__": flat}
+        return [_jenc(v) for v in o]
+    if t is float or t is int or t is str or o is None:
+        return o
     if isinstance(o, dict):
         return {str(k): _jenc(v) for k, v in o.items()}
     if isinstance(o, tuple):
@@ -1548,6 +1570,9 @@ def _jenc(o):
 
 
 def _jdec(d):
+    if "__p__" in d and len(d) == 1:
+        it = iter(d["__p__"])
+        return list(zip(it, it))
     if "__t__" in d and len(d) == 1:
         return tuple(d["__t__"])
     if "__s__" in d and len(d) == 1:
@@ -1558,9 +1583,15 @@ def _jdec(d):
 def _jdump(obj, path, gz=False):
     import gzip
     import json
-    op = gzip.open if gz else open
-    with op(path, "wt", encoding="utf-8") as fh:
-        fh.write(json.dumps(_jenc(obj), separators=(",", ":")))  # dumps = encoder C (dump selalu Python murni, lambat)
+    s = json.dumps(_jenc(obj), separators=(",", ":"))   # dumps = encoder C (dump selalu Python murni, lambat)
+    if gz:
+        # 3.15.42: kompresi level 1 (dulu bawaan 9: 66 detik untuk cache Funnel EXISTING, kini +-4 detik; berkas +-10%
+        # lebih besar). Isi setelah dibuka sama persis, jadi pembacaan cache dan hasil QC tidak berubah.
+        with gzip.open(path, "wt", encoding="utf-8", compresslevel=1) as fh:
+            fh.write(s)
+    else:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(s)
 
 
 def _jload(path, gz=False):
