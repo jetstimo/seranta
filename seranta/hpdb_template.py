@@ -348,7 +348,9 @@ def check_pole_folders(root, strip=None):
     def walk(el):
         for ch in el:
             tg = loc(ch.tag)
-            if tg == "Folder" and POLE_RX.match(name(ch)):
+            # 3.15.40 (KARANGPAWITAN 2296533789, 11 Des 2026): POLE bisa <Document> (ikon bola dunia di Google Earth,
+            # folder ditempel dari KMZ lain) - itu sah, sama seperti <Folder>; dulu dianggap 'tidak punya folder POLE'
+            if tg in ("Folder", "Document") and POLE_RX.match(name(ch)):
                 poles.append(ch)
             elif tg in ("Folder", "Document"):
                 walk(ch)
@@ -357,7 +359,7 @@ def check_pole_folders(root, strip=None):
         loose = []
         for ch in pf:
             tg = loc(ch.tag)
-            if tg == "Folder":
+            if tg in ("Folder", "Document"):
                 nm = name(ch)
                 if nm not in POLE_SUB_OK:
                     issues.append(("subfolder '%s'" % nm, pts(ch)))

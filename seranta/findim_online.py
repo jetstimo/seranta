@@ -31,6 +31,8 @@ SEGAR_JAM = 6.0
 LINK_RX = re.compile(r"https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})")
 NAMA_RX = re.compile(r"attribut|atribut|FINDIM", re.IGNORECASE)
 _SESI = {}           # sid -> hasil siapkan() dalam satu sesi (QGIS/batch): tidak memeriksa ulang tiap cluster
+GID_RX = re.compile(r"[#?&]gid=(\d+)")
+_GID = {}            # 3.15.40: sid -> gid sheet di tautan (FINDIM 2024); None = seluruh workbook (xlsx)
 
 
 def cari_tautan(ref_dir, depth=2):
@@ -50,11 +52,16 @@ def cari_tautan(ref_dir, depth=2):
                 if os.path.getsize(p_) > 65536:
                     continue
                 with open(p_, "r", encoding="utf-8-sig", errors="replace") as fh:
-                    m = LINK_RX.search(fh.read())
+                    isi_ = fh.read()
+                m = LINK_RX.search(isi_)
             except OSError as e:
                 _log.note(e)
                 continue
             if m:
+                # 3.15.40 (arahan pengguna 11 Des 2026): FINDIM terbaru = HANYA sheet yang ditunjuk tautan (gid, mis.
+                # FINDIM 2024), diunduh sebagai CSV satu sheet (+-11 detik, dulu seluruh workbook 51 MB +-50 detik)
+                gm_ = GID_RX.search(isi_[m.end():m.end() + 400])
+                _GID[m.group(1)] = gm_.group(1) if gm_ else None
                 return p_, m.group(1)
     return None, None
 
@@ -80,8 +87,23 @@ def _tulis_meta(path, meta):
     os.replace(tmp, path)
 
 
+def _berkas(d, sid):
+    """Path salinan di cache: nama tanpa ID spreadsheet (nama berkas tampil di laporan; ID = kunci akses tautan)."""
+    nm = "FINDIM_GoogleSheets_%s" % hashlib.sha256(sid.encode("ascii")).hexdigest()[:8]
+    gid = _GID.get(sid)
+    return os.path.join(d, nm + ("_sheet%s.csv" % gid if gid else ".xlsx"))
+
+
 def _sah(path):
-    """Ekspor yang sah: workbook .xlsx dengan sheet FINDIM atau OLT CLUSTER (bukan halaman login/galat)."""
+    """Ekspor yang sah: workbook .xlsx dengan sheet FINDIM atau OLT CLUSTER, atau CSV satu sheet FINDIM berkolom id &
+    KELURAHAN (bukan halaman login/galat)."""
+    if path.lower().endswith(".csv"):
+        try:
+            with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+                kepala = [x.strip().lower() for x in fh.readline().split(",")]
+        except OSError:
+            return False
+        return "id" in kepala and "kelurahan" in kepala
     try:
         with zipfile.ZipFile(path) as z:
             wb = z.read("xl/workbook.xml").decode("utf-8", "replace")
@@ -104,7 +126,9 @@ def _bersihkan(cache_root, sekarang):
 
 def _unduh(sid, tujuan, timeout=900):
     import urllib.request
-    url = "https://docs.google.com/spreadsheets/d/%s/export?format=xlsx" % sid
+    gid = _GID.get(sid)
+    url = ("https://docs.google.com/spreadsheets/d/%s/export?format=csv&gid=%s" % (sid, gid) if gid else
+           "https://docs.google.com/spreadsheets/d/%s/export?format=xlsx" % sid)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Seranta FINDIM)"})
     with urllib.request.urlopen(req, timeout=timeout) as r, open(tujuan, "wb") as fh:  # nosec B310 (https tetap)
         while True:
@@ -130,10 +154,8 @@ def siapkan(ref_dir, cache_root, feedback=None, paksa=False):
     if s_ and not paksa and time.time() - s_[0] < 600:      # QGIS terbuka lama: meta diperiksa lagi tiap 10 menit
         return s_[1]
     d = _folder(cache_root)
-    # nama tanpa ID spreadsheet (nama berkas tampil di laporan; ID = kunci akses tautan)
-    nm = "FINDIM_GoogleSheets_%s" % hashlib.sha256(sid.encode("ascii")).hexdigest()[:8]
-    xl = os.path.join(d, nm + ".xlsx")
-    mp = os.path.join(d, nm + ".json")
+    xl = _berkas(d, sid)
+    mp = os.path.splitext(xl)[0] + ".json"
     meta = _baca_meta(mp) if os.path.exists(xl) else {}
     umur_jam = (time.time() - meta.get("cek", 0)) / 3600.0
     hasil = None
@@ -144,13 +166,13 @@ def siapkan(ref_dir, cache_root, feedback=None, paksa=False):
     else:
         if feedback:
             feedback.pushInfo("Mengunduh FINDIM terbaru dari Google Sheets (bisa beberapa menit)...")
-        fd, tmp = tempfile.mkstemp(suffix=".xlsx", dir=d)
+        fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(xl)[1], dir=d)
         os.close(fd)
         try:
             t0 = time.time()
             _unduh(sid, tmp)
             if not _sah(tmp):
-                raise ValueError("isi unduhan bukan workbook FINDIM (akses tautan mungkin dibatasi; pastikan "
+                raise ValueError("isi unduhan bukan sheet/workbook FINDIM (akses tautan mungkin dibatasi; pastikan "
                                  "'Siapa saja yang memiliki link' dapat melihat)")
             # ekspor Google tidak deterministik (urutan teks bersama & gaya berubah tiap ekspor), jadi tiap unduhan
             # yang sah selalu menggantikan salinan; pembacaan ulang FINDIM (+-45 detik) paling sering tiap SEGAR_JAM
@@ -188,8 +210,7 @@ def salinan(ref_dir, cache_root):
     s_ = _SESI.get(sid)
     if s_ and s_[1]:
         return s_[1]
-    nm = "FINDIM_GoogleSheets_%s" % hashlib.sha256(sid.encode("ascii")).hexdigest()[:8]
-    xl = os.path.join(cache_root, "findim_online", nm + ".xlsx")
+    xl = _berkas(os.path.join(cache_root, "findim_online"), sid)
     if not os.path.exists(xl):
         return None
     meta = _baca_meta(os.path.splitext(xl)[0] + ".json")

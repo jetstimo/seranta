@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.39"
+__version__ = "3.15.40"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -3002,10 +3002,19 @@ def load_attributes(path, feedback=None):
             return att
     except Exception:
         cpath = cpath if cpath else None
-    import zipfile as _z
-    with _z.ZipFile(path) as z:
-        wbx = ET.parse(z.open("xl/workbook.xml")).getroot()  # nosec B314
-        names = [sh.get("name") or "" for sh in wbx.iter() if _local(sh.tag) == "sheet"]
+    csv_rows = None
+    if path.lower().endswith(".csv"):
+        # 3.15.40: FINDIM dari tautan Google Sheets = SATU sheet (FINDIM 2024) sebagai CSV; baris diproses sama persis
+        # dengan sheet FINDIM di Excel. Tidak ada sheet OLT CLUSTER -> cek ID cluster ke OLT CLUSTER dilewati.
+        import csv as _csv
+        with open(path, "r", encoding="utf-8-sig", newline="") as fh:
+            csv_rows = [r for r in _csv.reader(fh)]
+        names = ["FINDIM (Google Sheets)"]
+    else:
+        import zipfile as _z
+        with _z.ZipFile(path) as z:
+            wbx = ET.parse(z.open("xl/workbook.xml")).getroot()  # nosec B314
+            names = [sh.get("name") or "" for sh in wbx.iter() if _local(sh.tag) == "sheet"]
     fnd = [n for n in names if re.search(r"findim", n, re.IGNORECASE)]
 
     def yr(n):
@@ -3015,7 +3024,8 @@ def load_attributes(path, feedback=None):
     pick = set(fnd[:1]) | {n for n in names if re.search(r"olt\s*cluster", n, re.IGNORECASE)}
     if feedback:
         feedback.pushInfo("Reading area register (%s): %s" % (os.path.basename(path), ", ".join(sorted(pick))))
-    sheets = dict(read_xlsx(path, want=lambda n: n in pick, max_empty=500))
+    sheets = ({names[0]: csv_rows} if csv_rows is not None else
+              dict(read_xlsx(path, want=lambda n: n in pick, max_empty=500)))
     att = {"findim": [], "olt": {}, "sheets": sorted(pick)}
     for n in fnd[:1]:
         rows = sheets.get(n, [])
@@ -7094,8 +7104,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 if on_:
                     # 3.15.38: FINDIM dari tautan Google Sheets; umur = sejak salinan terakhir berhasil diperiksa
                     umur = int((_dt.datetime.now().timestamp() - on_["cek"]) // 86400)
-                    rep.append("  File attributes    : FINDIM Google Sheets (%s)" % on_["pesan"].replace(
-                        "FINDIM Google Sheets ", ""))
+                    rep.append("  File attributes    : FINDIM Google Sheets, salinan %s%s" % (
+                        _dt.datetime.fromtimestamp(on_["cek"]).strftime("%d-%m-%Y %H:%M"),
+                        " (unduhan terbaru gagal, salinan terakhir dipakai)" if on_.get("status") == "gagal" else ""))
                 else:
                     umur = (_dt.date.today() - tgl).days
                     rep.append("  File attributes    : %s (tanggal %s%s)" % (
@@ -7391,7 +7402,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             sname.strip(), n, kel, kec, city, prov, stt,
                             (" (FINDIM: Kec. %s, %s, %s)" % (best["kec"], best["city"], best["prov"])) if best else ""))
             # cluster terdaftar di OLT CLUSTER?
-            if cl_id:
+            # 3.15.40: hanya bila sheet OLT CLUSTER memang dibaca (FINDIM dari tautan = sheet FINDIM 2024 saja; tanpa
+            # sheet OLT semua cluster akan keliru dianggap 'tidak terdaftar')
+            if cl_id and not any(re.search(r"olt\s*cluster", s_, re.IGNORECASE) for s_ in att.get("sheets") or []):
+                rep.append("  ID cluster %s tidak dicek ke OLT CLUSTER (FINDIM hanya sheet %s)" % (
+                    cl_id, ", ".join(att.get("sheets") or []) or "-"))
+            elif cl_id:
                 olt_reg = att["olt"].get(cl_id)
                 if olt_reg:
                     rep.append("  ID cluster %s terdaftar: %s -> %s" % (cl_id, olt_reg[0], olt_reg[1]))

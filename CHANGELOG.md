@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.40
+
+KMZ POLE check accepts a POLE that is a Document (globe icon in Google Earth, folder pasted
+
 ## 3.15.39
 
 Seranta opens quickly again with a FINDIM Google Sheets link: the Home page only uses the
