@@ -57,7 +57,7 @@ def find_bakp(folder):
 
 _AREA_STOP = {"BAKP", "BA", "KP", "KELURAHAN", "KEL", "DESA", "GAMPONG", "NAGARI", "KECAMATAN", "KEC", "PDF", "SCAN",
               "IZIN", "WARGA", "BERITA", "ACARA", "PERIZINAN", "PERIJINAN", "KESEPAKATAN", "RT", "RW", "LINGKUNGAN", "LK",
-              "DUSUN", "FINAL", "REV", "HP", "RPS", "IOH", "BMI", "DGT", "PULSAR", "JL", "JALAN"}
+              "DUSUN", "FINAL", "REV", "HP", "LINGK", "RPS", "IOH", "BMI", "DGT", "PULSAR", "JL", "JALAN"}
 
 
 def _area_tokens(name):
@@ -102,12 +102,152 @@ def _typo_bakp(name):
 OTHER_DOC_RX = re.compile(r"HPDB|KMZ|TSSR|EVID[AE]N[CS]E|FOTO|PHOTO|SURVEY|BOQ|BOM|INVOICE|QC_|RINGKASAN|LAPORAN",
                           re.IGNORECASE)
 CONTENT_RX = re.compile(rb"BERITA\s*ACARA|KESEPAKATAN|PERI[JZ]INAN|PERSETUJUAN\s+WARGA", re.IGNORECASE)
+# 3.15.45: kata kunci pada TEKS PDF yang sudah diurai (huruf saja, tanpa spasi; potongan TJ/kerning ikut tersambung)
+TEXT_RX = re.compile(r"BERITAACARA|KESEPAKATAN|PERI[JZ]INAN|PERSETUJUANWARGA|IZINWARGA")
+# judul formulir BAKP: cukup kuat untuk mengenali BAKP walau nama berkasnya seperti dokumen lain (mis. 'HPDB_....pdf')
+TITLE_RX = re.compile(r"BERITAACARAKESEPAKATAN|KESEPAKATANPERI[JZ]INAN|BERITAACARAPERI[JZ]INAN")
+PDF_READ_MAX = 40000000     # byte PDF yang diurai untuk mencari teks/halaman (BAKP hasil scan 5-14 MB)
+_STREAM_RX = re.compile(rb"<<((?:[^<>]|<<(?:[^<>]|<<[^<>]*>>)*>>|<[0-9A-Fa-f\s]*>)*)>>\s*stream\r?\n", re.S)
+
+
+def _pdf_streams(data):
+    """Isi setiap stream PDF (FlateDecode diurai; stream gambar dilewati). -> [bytes]."""
+    out = []
+    for m in _STREAM_RX.finditer(data):
+        d = m.group(1)
+        if re.search(rb"/Subtype\s*/Image|/DCTDecode|/JPXDecode|/CCITTFax|/JBIG2", d):
+            continue
+        a = m.end()
+        b = data.find(b"endstream", a)
+        if b < 0:
+            continue
+        raw = data[a:b]
+        if b"/FlateDecode" in d:
+            try:
+                raw = zlib.decompressobj().decompress(raw, 4000000)
+            except zlib.error:
+                continue
+        elif re.search(rb"/Filter", d):
+            continue                      # filter lain (LZW/ASCII85) jarang di teks BAKP: dilewati
+        out.append(raw)
+    return out
+
+
+def _pdf_literal(s):
+    """Isi string literal PDF '(...)' (tanpa kurung) -> bytes, escape diurai."""
+    out, i, n = bytearray(), 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == 0x5C and i + 1 < n:       # backslash
+            e = s[i + 1]
+            if 0x30 <= e <= 0x37:
+                j = i + 1
+                while j < n and j < i + 4 and 0x30 <= s[j] <= 0x37:
+                    j += 1
+                out.append(int(s[i + 1:j], 8) & 0xFF)
+                i = j
+                continue
+            out += {0x6E: b"\n", 0x72: b"\r", 0x74: b"\t", 0x62: b"\b", 0x66: b"\f"}.get(e, bytes([e]))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return bytes(out)
+
+
+_LIT_RX = re.compile(rb"\(((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*)\)", re.S)
+_HEX_RX = re.compile(rb"<([0-9A-Fa-f\s]+)>")
+
+
+def _cmaps(streams):
+    """Peta ToUnicode (bfchar/bfrange) setiap font: [{kode_hex_huruf_besar: teks}]."""
+    maps = []
+    for s in streams:
+        if b"begincmap" not in s:
+            continue
+        m = {}
+        for blk in re.findall(rb"beginbfchar(.*?)endbfchar", s, re.S):
+            for a, b in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>", blk):
+                m[a.upper()] = _u16(b)
+        for blk in re.findall(rb"beginbfrange(.*?)endbfrange", s, re.S):
+            for a, b, rest in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]+>|\[[^\]]*\])", blk):
+                lo, hi, w = int(a, 16), int(b, 16), len(a)
+                if hi - lo > 4096:
+                    continue
+                if rest.startswith(b"["):
+                    for k, d in enumerate(re.findall(rb"<([0-9A-Fa-f]+)>", rest)):
+                        m[("%0*X" % (w, lo + k)).encode()] = _u16(d)
+                else:
+                    base = int(rest[1:-1], 16)
+                    for k in range(hi - lo + 1):
+                        m[("%0*X" % (w, lo + k)).encode()] = chr(base + k) if base + k < 0x110000 else ""
+        if m:
+            maps.append(m)
+    return maps
+
+
+def _u16(h):
+    try:
+        return bytes.fromhex(h.decode()).decode("utf-16-be", "ignore")
+    except ValueError:
+        return ""
+
+
+def pdf_text(path, max_bytes=PDF_READ_MAX):
+    """Teks PDF (huruf besar, HANYA huruf A-Z; tanpa pustaka luar) dari string literal dan string hex (ToUnicode) di
+    content stream yang sudah diurai FlateDecode. Cukup untuk mengenali judul formulir; bukan ekstraksi tata letak.
+    PDF hasil scan (gambar saja) menghasilkan teks kosong."""
+    return pdf_info(path, max_bytes)[0]
+
+
+def pdf_info(path, max_bytes=PDF_READ_MAX):
+    """(teks seperti pdf_text, jumlah halaman). Halaman juga dihitung di object stream terkompresi (/ObjStm): PDF scan
+    modern menyimpan objek /Page di sana sehingga hitungan dari byte mentah = 0."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(max_bytes)
+    except OSError:
+        return "", 0
+    streams = _pdf_streams(data)
+    n_pages = len(re.findall(rb"/Type\s*/Page[^s]", data)) + sum(
+        len(re.findall(rb"/Type\s*/Page[^s]", s)) for s in streams if b"/Type" in s and b"begincmap" not in s)
+    return _pdf_text_streams(streams), n_pages
+
+
+def _pdf_text_streams(streams):
+    maps = _cmaps(streams)
+    parts = []
+    for s in streams:
+        if b"begincmap" in s or (b"Tj" not in s and b"TJ" not in s and b"'" not in s):
+            continue
+        for bt in re.findall(rb"BT(.*?)ET", s, re.S):
+            for lit in _LIT_RX.findall(bt):
+                parts.append(_pdf_literal(lit).decode("latin-1"))
+            hexes = [h for h in _HEX_RX.findall(bt)]
+            if hexes and maps:
+                for m in maps:                    # font tidak dipetakan per halaman: tiap peta dicoba, teks digabung
+                    t = []
+                    for h in hexes:
+                        h = re.sub(rb"\s+", b"", h).upper()
+                        w = 4 if any(len(k) == 4 for k in list(m)[:5]) else 2
+                        t.append("".join(m.get(h[i:i + w], "") for i in range(0, len(h) - w + 1, w)))
+                    parts.append("".join(t))
+            elif hexes:
+                for h in hexes:
+                    try:
+                        parts.append(bytes.fromhex(re.sub(rb"\s+", b"", h).decode()).decode("latin-1"))
+                    except ValueError:
+                        continue
+    # 3.15.45: huruf saja, agar 'BERITA  ACARA' / 'BE RI TA' (kerning TJ) tetap cocok
+    return re.sub(r"[^A-Z]+", "", "\n".join(parts).upper())
 
 
 def find_candidates(folder, cluster_id=""):
     """Kandidat BAKP yang namanya TIDAK memuat kata BAKP (spesifikasi X-01 / O.1 / UAT-14): dokumen PDF/gambar di
     folder cluster yang bukan HPDB/KMZ/TSSR/foto evidence. Skor: ID cluster di nama (+3), teks PDF memuat 'Berita
-    Acara/Kesepakatan/Perijinan' (+3), PDF hasil scan 1-6 halaman (+1). -> [(skor, path, alasan)] urut skor."""
+    Acara/Kesepakatan/Perijinan' (+3; 3.15.45: teks diurai dari stream terkompresi), PDF hasil scan 1-6 halaman (+1),
+    3.15.45: nama wilayah cluster di nama file (+2); nama seperti dokumen lain (HPDB/KMZ/...) tetap dipertimbangkan bila
+    isi PDF memuat judul formulir BAKP. -> [(skor, path, alasan)] urut skor."""
     out = []
     try:
         files = [(folder, f) for f in sorted(os.listdir(folder))]
@@ -119,24 +259,40 @@ def find_candidates(folder, cluster_id=""):
                 files += [(pd_, f) for f in sorted(os.listdir(pd_))]
     except OSError:
         return out
+    # 3.15.45: nama wilayah cluster (dari nama folder cluster & induknya) untuk mengenali scan BAKP bernama wilayah saja
+    mine = set()
+    for p_ in (os.path.abspath(folder), os.path.dirname(os.path.abspath(folder))):
+        mine |= _area_tokens(os.path.basename(p_))
     for dd_, f in files:
         p = os.path.join(dd_, f)
         if f.startswith("~$") or not os.path.isfile(p) or not f.lower().endswith(IMG_EXT) or BAKP_RX.search(f):
             continue
-        if OTHER_DOC_RX.search(f):
+        # 3.15.45: isi PDF dibaca (stream FlateDecode + ToUnicode), bukan hanya byte mentah: teks PDF hasil Word/iLovePDF
+        # terkompresi sehingga 'Berita Acara ... Perizinan' dulu tidak pernah ditemukan
+        txt, n_obj = pdf_info(p) if f.lower().endswith(".pdf") else ("", 0)
+        if OTHER_DOC_RX.search(f) and not TITLE_RX.search(txt):
             continue
         score, why = 0, []
+        if OTHER_DOC_RX.search(f):
+            score += 1
+            why.append("judul formulir BAKP di isi PDF walau nama file seperti dokumen lain")
         if cluster_id and cluster_id in f:
             score += 3
             why.append("ID cluster %s di nama file" % cluster_id)
+        tok_ = _area_tokens(f)
+        ids_ = ids_in_name(f)
+        if tok_ and mine and tok_ <= mine and (not ids_ or (cluster_id and cluster_id in ids_)) and \
+                not (cluster_id and cluster_id in f):
+            score += 2
+            why.append("nama wilayah cluster di nama file")
         if f.lower().endswith(".pdf"):
             try:
                 with open(p, "rb") as fh:
                     head = fh.read(2000000)
-                if CONTENT_RX.search(head):
+                if CONTENT_RX.search(head) or TEXT_RX.search(txt):
                     score += 3
                     why.append("teks 'Berita Acara/Kesepakatan/Perijinan' di PDF")
-                n = len(re.findall(rb"/Type\s*/Page[^s]", head))
+                n = len(re.findall(rb"/Type\s*/Page[^s]", head)) or n_obj
                 if 1 <= n <= SCAN_MAX_PAGES and re.search(rb"/Subtype\s*/Image", head):
                     score += 1
                     why.append("PDF hasil scan %d halaman" % n)

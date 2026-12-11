@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.45
+
+BAKP whose file name has no BAKP keyword is now recognised from inside the PDF (compressed text and ToUnicode fonts are decoded, so 'Berita Acara Kesepakatan Perizinan' is found), from the cluster area name in the file name, and also when the file is named like another document (e.g. HPDB_*.pdf) but its PDF text carries the BAKP form title; such files become a BAKP candidate to confirm instead of 'BAKP not supplied'. No other rule changed.
+
 ## 3.15.44
 
 1-PIC groups: a shared cable route span over 60 m that lies in a sibling cluster's BOUNDARY,

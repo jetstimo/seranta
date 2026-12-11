@@ -2,7 +2,7 @@
 name=Seranta - FTTH Design Assistant
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
-version=3.15.44
+version=3.15.45
 author=Joseph Edward Timothy Siahaan
 email=edwardtimoo@gmail.com
 description=One-folder FTTH/GPON survey QC for QGIS: checks the field survey (homepasses, poles, routes, permits, road and railway crossings) and prepares the design input.
@@ -17,7 +17,8 @@ hasProcessingProvider=yes
 experimental=False
 deprecated=False
 server=False
-changelog=3.15.44: 1-PIC groups: a shared cable route span over 60 m that lies in a sibling cluster's BOUNDARY,
+changelog=3.15.45: BAKP whose file name has no BAKP keyword is now recognised from inside the PDF (compressed text and ToUnicode fonts are decoded, so 'Berita Acara Kesepakatan Perizinan' is found), from the cluster area name in the file name, and also when the file is named like another document (e.g. HPDB_*.pdf) but its PDF text carries the BAKP form title; such files become a BAKP candidate to confirm instead of 'BAKP not supplied'. No other rule changed.
+ 3.15.44: 1-PIC groups: a shared cable route span over 60 m that lies in a sibling cluster's BOUNDARY,
  with both ends at sibling poles, is now judged once in that sibling cluster (INFO here) instead of being a
  'cable route without poles' reject reason in every cluster that carries the same shared route. Parts that
  touch this cluster's poles, lie in its own BOUNDARY or outside all boundaries stay reject reasons. A span is only
