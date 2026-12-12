@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.48
+
+The drop length behind HP_JAUH_LEWAT_JALUR is now the shortest realistic pull from a pole that does not cross another building (OpenStreetMap building footprints): straight pole-to-house if free, else along the route to the best point and then diagonally to the house. Limit exactly 50 m (no 5 m margin) when footprints are available; without footprints the 3.15.47 rule stays (along-route > 55 m) and the report says so. Also used in 1 PIC joined networks. Footprints come from a local offline package first (under 1 s), then the Overpass cache/servers (at most 10 s, kept separate from the road/rail checks); an area whose servers failed is queued and, when the offline road .osm.pbf is installed, its building package is extracted in the QGIS background after the Survey QC window closes, so the next run there is exact without the servers. Fix: an Overpass server answering HTTP 200 with an error (e.g. client banned) was taken as empty data and cached, so road/gang checks silently ran without data; it now counts as refused, the next server is tried and such cache files are ignored.
+
 ## 3.15.47
 
 A house whose drop measured along the surveyed route/access is over the limit (straight line <= 50 m, along the route > 55 m = 50 m + 5 m phone GPS error) is now a REJECT reason (HP_JAUH_LEWAT_JALUR, standard 1; was the warning WARN_HP_JAUH_LEWAT_JALUR). In a 1 PIC shared network the along-route distance is re-measured on the joined network (this cluster's and sibling clusters' routes and poles); a house within the limit from a sibling pole becomes a note (INFO_HP_AKSES_LEWAT_TIANG_SAUDARA). Detection threshold and all other rules unchanged.

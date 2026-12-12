@@ -703,3 +703,26 @@ karena diteruskan ke pihak lain.
   jalur yang berbeda (tiang bersama). Hasil <= 55 m -> INFO_HP_AKSES_LEWAT_TIANG_SAUDARA (catatan: desain drop dari tiang
   itu, catat sebagai tiang bersama); selebihnya tetap reject. Menggantikan catatan 'alternatif tiang saudara' 3.11.0.
 - Cek gang tanpa tiang (WARN_GANG_PERLU_TIANG, jarak lewat ruang jalan OSM > 30 m) tidak berubah: tetap WARNING PENTING.
+
+## Tambahan 3.15.48 - panjang drop realistis: tarikan terpendek yang tidak melintas rumah lain (kajian TOMOHON, 12 Des 2026)
+
+- Ukuran 'lewat jalur' 3.15.47 adalah jalur SIKU (menyusuri kabel lalu tegak lurus masuk) = panjang maksimum. Di lapangan
+  drop ditarik menyerong langsung dari tiang selama tidak melintas di atas rumah lain (H00071 Ling. 08: siku 56 m, lurus
+  39,7 m di atas jalan). Garis lurus juga keliru bila memotong rumah lain.
+- 3.15.48 (`drop_bebas.py`): penghalang = denah bangunan OpenStreetMap (way[building]) kecuali bangunan rumah itu sendiri
+  (memuat titik HP atau <= 3 m darinya, galat GPS). Tarikan sah bila potongannya di dalam bangunan lain <= 1 m (sentuhan
+  tepi/galat gambar). Drop = minimum dari garis lurus tiang -> rumah yang sah dan (susur jalur sampai titik r, tiap 1 m) +
+  serong r -> rumah yang sah. Tidak ada tarikan sah -> ukuran siku.
+- Hanya dinilai untuk HP yang garis lurusnya <= 50 m dan siku > 50 m. Batas **tegas 50 m** (arahan pengguna: kedua kondisi
+  reject, tanpa toleransi) bila denah bangunan tersedia; denah tidak tersedia (offline/OSM kosong) -> aturan 3.15.47
+  (siku > 55 m) dan laporan menulis 'denah bangunan tidak tersedia, cek manual'. 1 PIC: cara ukur sama pada jaringan gabungan.
+- Temuan membawa garis drop (rumah -> titik belok -> tiang) untuk peta temuan.
+- Sumber denah bangunan (berurutan, pemeriksaan tidak pernah menunggu lama): (1) paket offline lokal
+  `osm_bangunan_paket_*.gpkg` di cache Seranta (< 1 s); (2) cache/server Overpass, paling lama 10 detik, terpisah dari
+  pemutus sirkuit jalan/rel/gang; (3) bila gagal: aturan 3.15.47 + 'cek manual', wilayah (kotak 0,25 derajat) dicatat di
+  antrean dan, bila ada .osm.pbf data jalan offline, diekstrak di latar belakang QGIS setelah jendela Survey QC ditutup
+  (~4 menit untuk .pbf seluruh Indonesia). Uji 12 Des 2026: paket .pbf vs Overpass pada kotak yang sama 4.269 = 4.269
+  bangunan, identik. maps.mail.ru tidak dipakai (dicabut 3.15.35: sertifikat tidak dipercaya Windows di sebagian laptop).
+- Perbaikan jaringan: server Overpass yang menjawab HTTP 200 berisi "error" (mis. klien diblokir) dulu dianggap data kosong
+  dan disimpan ke cache -> cek jalan/gang/bangunan berjalan tanpa data tanpa tanda. Kini dianggap ditolak, server cadangan
+  dicoba, cache semacam itu diabaikan.

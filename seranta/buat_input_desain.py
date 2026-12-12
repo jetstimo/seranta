@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.47"
+__version__ = "3.15.48"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -6315,7 +6315,64 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         except Exception as _e:
             _log.note(_e)
             _ak = None
-        n_deep = n_via = 0
+        # 3.15.48 (kajian TOMOHON KAKASKASEN DUA, 12 Des 2026): panjang drop = tarikan terpendek dari tiang yang tidak
+        # melintas bangunan lain (denah bangunan OpenStreetMap, drop_bebas.py), bukan jalur siku. Data bangunan diambil
+        # sekali per cluster, hanya bila ada HP yang lewat jalur > batas.
+        try:
+            from . import drop_bebas as _dbb
+        except ImportError:
+            import drop_bebas as _dbb
+        _bld_st = {}
+
+        def _bld_get_():
+            if "v" in _bld_st:
+                return _bld_st["v"]
+            _bld_st["v"], _bld_st["src"] = None, "tidak dicek"
+            try:
+                xs_b = [p_.x() for _r_, p_ in data] + [q_.x() for q_ in poles]
+                ys_b = [p_.y() for _r_, p_ in data] + [q_.y() for q_ in poles]
+                bb_b = (min(xs_b) - 0.002, min(ys_b) - 0.002, max(xs_b) + 0.002, max(ys_b) + 0.002)
+                try:
+                    cdir_b = _cache_root()
+                except Exception as e_cr:
+                    _log.note(e_cr)
+                    cdir_b = None
+                feedback.setProgressText("Denah bangunan OpenStreetMap (panjang drop yang tidak melintas rumah lain)")
+                # urutan sumber: paket offline lokal (dari .osm.pbf, < 1 s) -> cache/server Overpass -> antrean ekstrak
+                bl_ = None
+                try:
+                    bl_, src_b = _dbb.load_paket(cdir_b, bb_b)
+                except Exception as e_pk:
+                    _log.note(e_pk)
+                    bl_ = None
+                if bl_:
+                    _bld_st["v"] = _dbb.Bangunan([[(x_ * _kx_a, y_ * _ky_a) for x_, y_ in b_["pts"]] for b_ in bl_])
+                    _bld_st["src"] = "%d bangunan, %s" % (len(bl_), src_b)
+                    return _bld_st["v"]
+                # tunggu server paling lama 10 detik (sekali per wilayah; berikutnya dari cache 30 hari; gagal = tidak
+                # dicoba lagi 30 menit) dan terpisah dari pemutus sirkuit jalan/rel/gang: data bangunan tidak boleh
+                # memperlambat atau mengubah cek lain
+                bl_, src_b = _osm.fetch(bb_b, cdir_b, feedback, prefix="osm_bangunan", query=_dbb.query,
+                                        parser=_dbb.parse, keep=_dbb.keep, limit_s=10.0, isolate=True)
+                if bl_:
+                    _bld_st["v"] = _dbb.Bangunan([[(x_ * _kx_a, y_ * _ky_a) for x_, y_ in b_["pts"]] for b_ in bl_])
+                    _bld_st["src"] = "%d bangunan, %s" % (len(bl_), src_b)
+                else:
+                    _bld_st["src"] = str(src_b)[:160] if bl_ is None else "OpenStreetMap belum memetakan bangunan di wilayah ini"
+                    if bl_ is None:
+                        # server gagal: wilayah dicatat; bila ada .osm.pbf, paket bangunan diekstrak di latar belakang
+                        # QGIS setelah jendela Survey QC ditutup -> run berikutnya akurat tanpa server
+                        try:
+                            _dbb.antre(cdir_b, bb_b)
+                        except Exception as e_an:
+                            _log.note(e_an)
+            except Exception as e_bl:
+                _log.note(e_bl)
+                _bld_st["src"] = "galat: %s" % str(e_bl)[:100]
+            return _bld_st["v"]
+        own_pole_m_ = {("P", i_): _m(q_) for i_, q_ in enumerate(poles)} if _ak is not None else {}
+        n_deep = n_via = n_via_ok = 0
+        via_ok_l_ = []
         for k_, (r, p) in enumerate(data):
             qi, d = nearest_idx(p)
             serve.setdefault(qi, []).append(p)
@@ -6339,15 +6396,46 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                            "Cek akses masuk drop (gang / izin melintas pekarangan) di lapangan atau street view; "
                            "tikor %.6f, %.6f" % (hid_, meta[k_][0], h_, access_max, p.y(), p.x()),
                            None, round(h_, 1), access_max))
-            if d <= hp_max and via_ is not None and via_ > hp_max + via_margin:
+            if d <= hp_max and via_ is not None and via_ > hp_max:
+                # 3.15.47: alasan reject (dulu WARN_). 3.15.48: panjang = drop terpendek yang tidak melintas bangunan
+                # lain; batas tegas 50 m (sama dengan garis lurus). Tanpa data bangunan: aturan 3.15.47 (> batas + 5 m).
+                bld_ = _bld_get_()
+                L_, pk2_, how_, rb_ = via_, pk_, "jalur siku", None
+                if bld_ is not None:
+                    try:
+                        res_ = _dbb.ukur(_ak, own_pole_m_, _m(p), bld_, via_)
+                    except Exception as e_db:
+                        _log.note(e_db)
+                        res_ = None
+                    if res_ is not None:
+                        L_, pk2_, how_, rb_ = res_[0], res_[1], ("garis lurus" if res_[2] == "lurus" else res_[2]), res_[3]
+                    else:
+                        how_ = "jalur siku; tarikan serong melintas rumah lain"
+                    thr_ = hp_max
+                else:
+                    how_ = "jalur siku; denah bangunan tidak tersedia, cek manual"
+                    thr_ = hp_max + via_margin
+                if L_ <= thr_:
+                    n_via_ok += 1
+                    via_ok_l_.append("%s %.1f m (%s)" % (hid_, L_, how_))
+                    continue
                 n_via += 1
-                pn_ = names[pk_[1]] if pk_ and pk_[0] == "P" else "tiang"
-                # 3.15.47: alasan reject (dulu WARN_); ambang deteksi sama
+                pn_ = names[pk2_[1]] if pk2_ and pk2_[0] == "P" else "tiang"
+                ln_ = None
+                if pk2_ and pk2_[0] == "P":
+                    pq_ = poles[pk2_[1]]
+                    ln_ = [p] + ([QgsPointXY(rb_[0] / _kx_a, rb_[1] / _ky_a)] if rb_ else []) + [pq_]
                 qc.append((p, "HP_JAUH_LEWAT_JALUR",
-                           "%s (baris %d HPDB): garis lurus %.0f m ke %s, tetapi lewat jalur/akses %.0f m dari %s "
-                           "(batas %.0f m): drop sebenarnya lebih panjang; tikor %.6f, %.6f"
-                           % (hid_, meta[k_][0], d, names[qi], via_, pn_, hp_max, p.y(), p.x()),
-                           None, round(via_, 1), hp_max))
+                           "%s (baris %d HPDB): lurus %.0f m ke %s, drop tanpa melintas rumah lain %.1f m dari %s "
+                           "(%s; batas %.0f m); tikor %.6f, %.6f"
+                           % (hid_, meta[k_][0], d, names[qi], L_, pn_, how_, hp_max, p.y(), p.x()),
+                           ln_, round(L_, 1), hp_max))
+        if n_via or n_via_ok:
+            rep.append("  Drop lewat jalur (3.15.48, tarikan terpendek bebas bangunan): %d HP > batas, %d HP jalur siku > %.0f m "
+                       "tetapi drop sebenarnya dalam batas; denah bangunan: %s" % (n_via, n_via_ok, hp_max,
+                                                                                 _bld_st.get("src", "tidak diperlukan")))
+            if via_ok_l_:
+                rep.append("    tidak dijadikan temuan: " + "; ".join(via_ok_l_))
 
         # ===== 3.15.10: akses drop lewat JALAN DEPAN rumah (akses_drop.py; jalan lokal OpenStreetMap) =====
         # Masukan reviewer 25 Nov 2026 (Procot RW 02, ?-47 & APOTIK ANANDA): rumah menghadap jalan tanpa jalur/tiang, tiang
@@ -8200,7 +8288,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                         nm_p_[("S", gi_, j_)] = (n_ or "-", "cluster %s" % g_["label"])
                                 # tiang <= 5 m dari jalur = bagian jalur itu (sama dengan pole_on_route lintas_cluster)
                                 segs_p_, keys_p_ = _akses_mod.graf_jaringan(lines_p_, poles_p_, _lintas.POLE_ROUTE_M)
-                                return _akses_mod.Akses(segs_p_, keys_p_), mm_, nm_p_
+                                return _akses_mod.Akses(segs_p_, keys_p_), mm_, nm_p_, dict(poles_p_)
                             for i_q, it_ in enumerate(list(qc) if pole_cover_ else []):
                                 if it_[1] not in ("HP_JAUH_DARI_TIANG", "HP_JAUH_LEWAT_JALUR"):
                                     continue
@@ -8212,21 +8300,44 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     try:
                                         if not ak_pic_:
                                             ak_pic_.append(_akses_pic_())
-                                        akp_, mm_f_, nmp_ = ak_pic_[0]
+                                        akp_, mm_f_, nmp_, pxy_p_ = ak_pic_[0]
                                         acc_p_ = akp_.access(mm_f_(px_, py_))
                                     except Exception as e_akp:
                                         _log.note(e_akp)
                                         acc_p_ = None
                                     via_p_ = acc_p_[1] if acc_p_ else None
-                                    if via_p_ is not None and via_p_ <= hp_max + via_margin:
-                                        pn_p_, pc_p_ = nmp_.get(acc_p_[2], ("tiang", ""))
+                                    key_p_, how_p_ = (acc_p_[2] if acc_p_ else None), "jalur siku"
+                                    # 3.15.48: tarikan terpendek bebas bangunan juga ke tiang cluster saudara; batas tegas
+                                    # 50 m bila denah bangunan tersedia, tanpa denah tetap aturan 3.15.47 (+ galat GPS)
+                                    bld_p_ = _bld_get_() if via_p_ is not None else None
+                                    if bld_p_ is not None:
+                                        try:
+                                            res_p_ = _dbb.ukur(akp_, pxy_p_, mm_f_(px_, py_), bld_p_, via_p_)
+                                        except Exception as e_dbp:
+                                            _log.note(e_dbp)
+                                            res_p_ = None
+                                        if res_p_ is not None:
+                                            via_p_, key_p_ = res_p_[0], res_p_[1]
+                                            how_p_ = "garis lurus" if res_p_[2] == "lurus" else res_p_[2]
+                                        thr_p_ = hp_max
+                                    else:
+                                        how_p_ = "jalur siku, denah bangunan tidak tersedia"
+                                        thr_p_ = hp_max + via_margin
+                                    if via_p_ is not None and via_p_ <= thr_p_:
+                                        pn_p_, pc_p_ = nmp_.get(key_p_, ("tiang", ""))
+                                        # teks ringkas: kolom keterangan DBF dibatasi 254 karakter
                                         qc[i_q] = (it_[0], "INFO_HP_AKSES_LEWAT_TIANG_SAUDARA",
-                                                   "%s -> lewat jalur jaringan 1 PIC %.0f m dari %s (%s; <= %.0f m): bukan "
-                                                   "alasan reject. Desain drop dari tiang itu (catat sebagai tiang bersama)."
-                                                   % (it_[2], via_p_, pn_p_, pc_p_, hp_max), it_[3], round(via_p_, 1), hp_max)
+                                                   "%s -> 1 PIC: %.1f m dari %s (%s; %s; <= %.0f m), bukan alasan reject; "
+                                                   "drop dari tiang itu (tiang bersama). %s"
+                                                   % (it_[2].split(" (baris")[0], via_p_, pn_p_, pc_p_, how_p_, hp_max,
+                                                      it_[2][len(it_[2].split(" (baris")[0]) + 1:]),
+                                                   it_[3], round(via_p_, 1), hp_max)
                                     elif via_p_ is not None:
-                                        qc[i_q] = (it_[0], it_[1], it_[2] + "; lewat jalur jaringan 1 PIC (dengan tiang cluster "
-                                                   "saudara) tetap %.0f m" % via_p_) + tuple(it_[3:])
+                                        # nilai temuan = drop terpendek yang mungkin (jaringan 1 PIC bila lebih pendek)
+                                        v_p_ = round(via_p_, 1) if it_[4] is None or via_p_ < it_[4] else it_[4]
+                                        qc[i_q] = (it_[0], it_[1], it_[2].replace(
+                                            " HPDB):", " HPDB): 1 PIC tetap %.1f m;" % via_p_, 1), it_[3], v_p_) + \
+                                            tuple(it_[5:])
                                     continue
                                 best_ = None
                                 # 3.15.14 (WAILAN 1 PIC, 1 Des 2026): HP yang berada di Funnel cluster LAIN (data cluster lain

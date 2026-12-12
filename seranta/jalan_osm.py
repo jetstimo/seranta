@@ -458,8 +458,10 @@ REST_BUSY_S = 1800
 FAIL_MEMO_S = 1800
 _MEMO = {}            # kotak -> (waktu, js, sumber)
 _FAIL = {"t": 0.0, "why": ""}
+_FAIL_ISO = {}      # 3.15.48: memo gagal/istirahat server khusus kueri terpisah (data bangunan), per sesi
 _JOBS = []
-_CACHE_RX = re.compile(r"^(osm_jalan|osm_relna|osm_lokal)_(m?[\d.]+)_(m?[\d.]+)_(m?[\d.]+)_(m?[\d.]+)\.json$")
+# 3.15.48: osm_bangunan = denah bangunan untuk panjang drop realistis (drop_bebas.py)
+_CACHE_RX = re.compile(r"^(osm_jalan|osm_relna|osm_lokal|osm_bangunan)_(m?[\d.]+)_(m?[\d.]+)_(m?[\d.]+)_(m?[\d.]+)\.json$")
 
 
 def _cache_path(cache_dir, bbox, prefix="osm_jalan"):
@@ -491,7 +493,7 @@ def _cache_find(cache_dir, bbox, stale=False, prefix="osm_jalan", days=CACHE_DAY
         try:
             with open(p, encoding="utf-8") as fh:
                 js = json.load(fh)
-            if js.get("seranta_v", 0) >= 2:
+            if js.get("seranta_v", 0) >= 2 and not js.get("error"):     # 3.15.48: cache jawaban 'banned' diabaikan
                 return js, os.path.getmtime(p), box
         except Exception as e:
             _log.note(e)
@@ -511,7 +513,7 @@ def _clip(roads, bbox):
 
 def _state(cache_dir, update=None):
     """Keadaan server di cache: {'good': host terakhir berhasil, 'rest': {host: istirahat_sampai}}."""
-    st = {"good": None, "rest": {}, "fail_t": 0.0, "fail_why": "", "relna_fail": {}}
+    st = {"good": None, "rest": {}, "fail_t": 0.0, "fail_why": "", "relna_fail": {}, "iso_fail": {}}
     if not cache_dir:
         return st
     p = os.path.join(cache_dir, "osm_server.json")
@@ -524,6 +526,9 @@ def _state(cache_dir, update=None):
             st["fail_t"], st["fail_why"] = float(got.get("fail_t") or 0), str(got.get("fail_why") or "")
             st["relna_fail"] = {k: float(v) for k, v in (got.get("relna_fail") or {}).items()
                                 if time.time() - float(v) < FAIL_MEMO_S}
+            # 3.15.48: kegagalan kueri terpisah (data bangunan): {prefix: [waktu, alasan]}, tidak memengaruhi fail_t
+            st["iso_fail"] = {k: [float(v[0]), str(v[1])] for k, v in (got.get("iso_fail") or {}).items()
+                              if time.time() - float(v[0]) < FAIL_MEMO_S}
         except Exception as e:      # berkas keadaan rusak -> mulai dari keadaan kosong
             _log.note(e)
     if update:
@@ -594,6 +599,10 @@ def _ask(url, body, timeout_ms=REQ_TIMEOUT_MS):
         if code != 200 or not raw.lstrip().startswith(b"{"):
             return None, "%s: HTTP %s" % (host, code), "busy"
         js = json.loads(raw.decode("utf-8"))
+        # 3.15.48: server bisa menolak klien dengan HTTP 200 + {"error": "... banned ..."} dan elements kosong. Dulu dianggap
+        # berhasil -> cache kosong tersimpan, server cadangan tidak dicoba, cek jalan/bangunan diam-diam tanpa data.
+        if js.get("error"):
+            return None, "%s: %s" % (host, str(js["error"])[:80]), "block"
         # Overpass bisa membatalkan kueri dengan HTTP 200 + 'remark: runtime error ...' (waktu/memori habis)
         if "remark" in js and "error" in str(js.get("remark", "")).lower():
             return None, "%s: %s" % (host, str(js["remark"])[:60]), "busy"
@@ -649,7 +658,7 @@ def _src_label(js, how):
 
 
 def fetch(bbox, cache_dir, feedback=None, timeout_s=25, prefix="osm_jalan", days=CACHE_DAYS, query=None, parser=None,
-          keep=None):
+          keep=None, limit_s=None, isolate=False):
     """Jalan/rel/sungai di kotak bbox dari OpenStreetMap: memori -> cache disk -> server Overpass (berurutan, dengan
     pemutus sirkuit) -> cache kedaluwarsa. -> (daftar jalan, keterangan sumber) atau (None, alasan).
     prefix/days/query: 3.15.8 dipakai juga untuk kueri khusus rel nonaktif (fetch_relna)."""
@@ -678,11 +687,20 @@ def fetch(bbox, cache_dir, feedback=None, timeout_s=25, prefix="osm_jalan", days
                 js, "cache LAMA %s, server tidak terjangkau" % time.strftime("%d-%m-%Y", time.localtime(mt)))
         return None, why
     st = _state(cache_dir)
-    if st["fail_t"] > _FAIL["t"]:
+    # 3.15.48: isolate=True (data bangunan): hanya MEMBACA keadaan server bersama; kegagalan/istirahat server dicatat di
+    # memo sendiri, jadi kegagalan data bangunan tidak pernah membuat cek jalan/rel/gang 'tidak dicek'. Sebaliknya
+    # kegagalan jalan/rel/gang tetap dihormati (server yang sama tidak dibebani lagi).
+    fm = _FAIL_ISO.setdefault(prefix, {"t": 0.0, "why": "", "rest": {}}) if isolate else _FAIL
+    if isolate:
+        st["rest"] = dict(st["rest"], **{h_: t_ for h_, t_ in fm["rest"].items() if t_ > now})
+        if prefix in st["iso_fail"] and st["iso_fail"][prefix][0] > fm["t"]:
+            fm.update(t=st["iso_fail"][prefix][0], why=st["iso_fail"][prefix][1])
+    elif st["fail_t"] > _FAIL["t"]:
         _FAIL.update(t=st["fail_t"], why=st["fail_why"])
-    if 0 <= now - _FAIL["t"] < FAIL_MEMO_S:
-        return stale("%s (dicoba %d menit lalu; dicoba lagi otomatis setelah %d menit)" % (
-            _FAIL["why"], int((now - _FAIL["t"]) / 60), FAIL_MEMO_S // 60))
+    for f_ in ((fm, _FAIL) if isolate else (fm,)):
+        if 0 <= now - f_["t"] < FAIL_MEMO_S:
+            return stale("%s (dicoba %d menit lalu; dicoba lagi otomatis setelah %d menit)" % (
+                f_["why"], int((now - f_["t"]) / 60), FAIL_MEMO_S // 60))
     try:
         from qgis.PyQt.QtCore import QUrl
     except Exception as e:
@@ -690,15 +708,21 @@ def fetch(bbox, cache_dir, feedback=None, timeout_s=25, prefix="osm_jalan", days
     body = b"data=" + bytes(QUrl.toPercentEncoding(query(b, timeout_s)))
     hosts = sorted(OVERPASS, key=lambda u: 0 if u.split("/")[2] == st["good"] else 1)
     js, name, fails, t0 = None, None, [], time.time()
+    # 3.15.48: limit_s = batas tunggu total yang lebih pendek (data bangunan: proses tidak boleh lama saat server sibuk)
+    tot_lim = min(TOTAL_LIMIT_S, float(limit_s)) if limit_s else TOTAL_LIMIT_S
     for url in hosts:
         host = url.split("/")[2]
-        if time.time() - t0 > TOTAL_LIMIT_S - 3:
-            fails.append("%s: dilewati (batas waktu %d detik)" % (host, TOTAL_LIMIT_S))
+        if time.time() - t0 > tot_lim - 3:
+            fails.append("%s: dilewati (batas waktu %d detik)" % (host, tot_lim))
             continue
         if host in st["rest"]:
             fails.append("%s: diistirahatkan %d menit lagi" % (host, max(1, int((st["rest"][host] - now) / 60))))
             continue
-        js, why, kind = _one(url, body, feedback, min(SERVER_LIMIT_S, max(3.0, TOTAL_LIMIT_S - (time.time() - t0))))
+        lim_h = min(SERVER_LIMIT_S, max(3.0, tot_lim - (time.time() - t0)))
+        if limit_s:     # 3.15.48: batas per permintaan ikut dipendekkan (Seranta Web: permintaan sinkron, tanpa thread)
+            js, why, kind = _one(url, body, feedback, lim_h, timeout_ms=int(lim_h * 1000))
+        else:
+            js, why, kind = _one(url, body, feedback, lim_h)
         if js is not None:
             name = host
             break
@@ -706,20 +730,29 @@ def fetch(bbox, cache_dir, feedback=None, timeout_s=25, prefix="osm_jalan", days
         if kind == "cancel":
             return None, "dibatalkan"
         rest = REST_BLOCK_S if kind == "block" else REST_BUSY_S
-        _state(cache_dir, lambda s_, h_=host, r_=rest: s_["rest"].__setitem__(h_, time.time() + r_))
+        if isolate:
+            fm["rest"][host] = time.time() + rest
+        else:
+            _state(cache_dir, lambda s_, h_=host, r_=rest: s_["rest"].__setitem__(h_, time.time() + r_))
     if js is None:
         why = ("OpenStreetMap tidak terjangkau (offline / server publik sibuk atau menolak): %s. Untuk pemakaian rutin, "
                "taruh paket data jalan lokal (*OSM*.gpkg atau ekstrak Geofabrik *.osm.pbf) di folder data referensi"
                % "; ".join(str(t) for t in fails)[:200])
-        _FAIL.update(t=time.time(), why=why)
-        _state(cache_dir, lambda s_: s_.update(fail_t=_FAIL["t"], fail_why=why))
+        fm.update(t=time.time(), why=why)
+        if not isolate:
+            _state(cache_dir, lambda s_: s_.update(fail_t=_FAIL["t"], fail_why=why))
+        else:
+            _state(cache_dir, lambda s_: s_["iso_fail"].__setitem__(prefix, [fm["t"], why]))
         return stale(why)
-    _FAIL["t"] = 0.0
+    fm["t"] = 0.0
     js["elements"] = [e for e in js.get("elements", []) if keep(e.get("tags") or {})]
     js["seranta_v"] = 2
     src = _src_label(js, "%s, %s" % (name, time.strftime("%d-%m-%Y")))
     _MEMO[(prefix, b)] = (time.time(), js, src)
-    _state(cache_dir, lambda s_: s_.update(good=name, fail_t=0.0, fail_why=""))
+    if not isolate:
+        _state(cache_dir, lambda s_: s_.update(good=name, fail_t=0.0, fail_why=""))
+    elif prefix in st["iso_fail"]:
+        _state(cache_dir, lambda s_: s_["iso_fail"].pop(prefix, None))
     if cache_dir:
         try:
             os.makedirs(cache_dir, exist_ok=True)

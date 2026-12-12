@@ -574,8 +574,9 @@ TOOL1_KIND = [
     ("INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", "ID cluster belum ada di FINDIM, tetapi lebih baru dari semua ID di file FINDIM "
      "yang dipakai: kemungkinan cluster baru yang belum terdaftar.", "Minta FINDIM terbaru sebelum menolak karena ID."),
     ("HP_JAUH_DARI_TIANG", "Rumah terlalu jauh dari tiang terdekat.", "Tambahkan tiang di dekat rumah atau periksa koordinat rumah."),
-    ("HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi bila kabel drop mengikuti jalur/"
-     "akses (menyusuri jalan lalu masuk ke rumah) jaraknya melebihi batas. Alasan reject sejak 3.15.47.",
+    ("HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi garis itu melintas di atas rumah "
+     "lain, dan tarikan drop terpendek yang tidak melintas rumah lain (lurus, atau menyusuri jalur lalu serong ke "
+     "rumah; denah bangunan OpenStreetMap) melebihi batas. Alasan reject sejak 3.15.47; cara ukur sejak 3.15.48.",
      "Tambahkan tiang di jalan/gang dekat rumah itu, atau perbaiki jalur/koordinat bila sebenarnya ada akses yang lebih "
      "pendek."),
     ("INFO_HP_AKSES_LEWAT_TIANG_SAUDARA", "Lewat jalur cluster ini rumah lebih dari batas, tetapi lewat jaringan 1 PIC "

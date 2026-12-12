@@ -204,6 +204,13 @@ class SerantaPlugin:
             _log.note(e)
         dlg.show()
         (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
+        # 3.15.48: wilayah tanpa data bangunan (server OSM gagal) disiapkan dari .osm.pbf lokal di latar belakang
+        if alg == "seranta:buat_input_desain_apd":
+            try:
+                from . import data_jalan_ui
+                data_jalan_ui.siapkan_bangunan(self.iface)
+            except Exception as e:
+                _log.note(e)
 
     def about(self):
         from qgis.PyQt.QtWidgets import QMessageBox

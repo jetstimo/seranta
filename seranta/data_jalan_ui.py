@@ -123,6 +123,43 @@ def _convert(iface, pbf):
     return t
 
 
+def siapkan_bangunan(iface):
+    """3.15.48: wilayah di antrean data bangunan (server Overpass gagal saat Survey QC) diekstrak dari .osm.pbf lokal di
+    latar belakang QGIS (QgsTask, ~4 menit per wilayah untuk .pbf seluruh Indonesia). Tidak ada jendela; pemeriksaan tidak
+    menunggu. Run berikutnya di wilayah itu membaca paket lokal. Tanpa .pbf: tidak melakukan apa-apa."""
+    try:
+        from . import akses_drop, drop_bebas
+    except ImportError:
+        import akses_drop
+        import drop_bebas
+    try:
+        cd = cache_dir()
+        pbfs = akses_drop._pbf_files(pbf_dir())
+        q = drop_bebas.daftar_antre(cd)
+        if not pbfs or not q or any(t_.description().startswith("Seranta: building") for t_ in _TASKS):
+            return None
+        from qgis.core import QgsApplication, QgsTask
+
+        def work(task):
+            return drop_bebas.proses_antre(cd, pbfs)
+
+        def done(exc, result=None):
+            if exc is None and result:
+                iface.messageBar().pushInfo("Seranta", "Offline building data ready for %d area(s): the drop-length "
+                                                       "check there now works without the OpenStreetMap servers." % result)
+            elif exc is not None:
+                _log.note(exc)
+            if t in _TASKS:
+                _TASKS.remove(t)
+        t = QgsTask.fromFunction("Seranta: building data (%d area)" % len(q), work, on_finished=done)
+        _TASKS.append(t)
+        QgsApplication.taskManager().addTask(t)
+        return t
+    except Exception as e_:      # noqa: BLE001 - tugas latar tidak boleh mengganggu QGIS
+        _log.note(e_)
+        return None
+
+
 def download(iface, key):
     """Unduh ekstrak Geofabrik wilayah 'key' ke <cache>\\pbf lalu konversi. Asinkron (QgsFileDownloader)."""
     from qgis.core import QgsFileDownloader
