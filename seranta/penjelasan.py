@@ -574,9 +574,13 @@ TOOL1_KIND = [
     ("INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", "ID cluster belum ada di FINDIM, tetapi lebih baru dari semua ID di file FINDIM "
      "yang dipakai: kemungkinan cluster baru yang belum terdaftar.", "Minta FINDIM terbaru sebelum menolak karena ID."),
     ("HP_JAUH_DARI_TIANG", "Rumah terlalu jauh dari tiang terdekat.", "Tambahkan tiang di dekat rumah atau periksa koordinat rumah."),
-    ("WARN_HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi bila kabel drop mengikuti jalur/"
-     "akses (menyusuri jalan lalu masuk ke rumah) jaraknya melebihi batas.",
-     "Cek akses di lapangan / street view; tambahkan tiang dekat rumah atau pastikan drop boleh lewat jalan pintas."),
+    ("HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi bila kabel drop mengikuti jalur/"
+     "akses (menyusuri jalan lalu masuk ke rumah) jaraknya melebihi batas. Alasan reject sejak 3.15.47.",
+     "Tambahkan tiang di jalan/gang dekat rumah itu, atau perbaiki jalur/koordinat bila sebenarnya ada akses yang lebih "
+     "pendek."),
+    ("INFO_HP_AKSES_LEWAT_TIANG_SAUDARA", "Lewat jalur cluster ini rumah lebih dari batas, tetapi lewat jaringan 1 PIC "
+     "(jalur dan tiang cluster saudara) masih di bawah batas.",
+     "Desain drop dari tiang cluster saudara yang disebut dan catat sebagai tiang bersama."),
     ("HP_DROP_LEWAT_JALAN_DEPAN", "Rumah menghadap jalan yang tidak punya jalur kabel/tiang. Tiang terdekat ada di jalan "
      "lain: garis lurusnya pendek, tetapi melintas di atas rumah/pekarangan orang lain, jadi drop harus keluar lewat jalan "
      "depan rumah dan menyusuri jalan sampai tiang - panjangnya lebih dari batas.",

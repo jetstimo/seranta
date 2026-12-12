@@ -91,3 +91,46 @@ class Akses(object):
             return h, None, None
         along, pole = min(opts, key=lambda o: (o[0], str(o[1])))
         return h, along + h, pole
+
+
+def graf_jaringan(lines, poles, tol, cell=50.0):
+    """Ruas & kunci tiang untuk Akses dari beberapa jaringan jalur (3.15.47, jaringan 1 PIC gabungan).
+
+    lines: [[(x, y), ...]] garis jalur (meter); poles: [(kunci, (x, y))] tiang (meter); tol: jarak maksimum tiang ke
+    ruas agar tiang dianggap di jalur itu. Setiap ruas dipotong di titik proyeksi tiang dan tiang disambung ke titik itu,
+    sehingga jalur cluster berbeda yang memakai tiang yang sama (tiang bersama) tersambung lewat tiang tersebut.
+    Simpul garis dikenali dari koordinatnya (dibulatkan 1 cm), jadi garis yang berbagi titik juga tersambung.
+    -> (segs, pole_keys) untuk Akses(segs, pole_keys)."""
+    raw = [(a, b) for ln in lines for a, b in zip(ln, ln[1:]) if a != b]
+    grid = {}
+    for i, (a, b) in enumerate(raw):
+        for cx in range(int(min(a[0], b[0]) // cell), int(max(a[0], b[0]) // cell) + 1):
+            for cy in range(int(min(a[1], b[1]) // cell), int(max(a[1], b[1]) // cell) + 1):
+                grid.setdefault((cx, cy), []).append(i)
+    cuts = [[] for _ in raw]
+    links = []
+    for k, p in poles:
+        cx, cy = int(p[0] // cell), int(p[1] // cell)
+        seen = set()
+        for i in range(cx - 1, cx + 2):
+            for j in range(cy - 1, cy + 2):
+                for s in grid.get((i, j), ()):
+                    if s in seen:
+                        continue
+                    seen.add(s)
+                    d, t, q = _proj(p, raw[s][0], raw[s][1])
+                    if d <= tol:
+                        cuts[s].append(t)
+                        links.append((k, p, q))
+
+    def key(q):
+        return ("V", round(q[0], 2), round(q[1], 2))
+    segs = []
+    for i, (a, b) in enumerate(raw):
+        pts = [(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])) for t in sorted(set([0.0, 1.0] + cuts[i]))]
+        for u, v in zip(pts, pts[1:]):
+            if key(u) != key(v):
+                segs.append((key(u), key(v), u, v))
+    for k, p, q in links:
+        segs.append((k, key(q), p, q))
+    return segs, [k for k, _p in poles]

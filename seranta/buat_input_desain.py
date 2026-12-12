@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.46"
+__version__ = "3.15.47"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2362,8 +2362,12 @@ QC_LABELS = [
      "FINDIM OLT CLUSTER (data referensi bisa tertinggal dari pembuatan ID baru)"),
     (r"^HP_JAUH_DARI_TIANG", 1, "HP lebih dari batas jarak ke tiang", "S1_HP_JAUH_TIANG",
      "Handbook internal 50 m; bentang drop udara 15-50 m (Europacable 2023)"),
-    (r"^WARN_HP_JAUH_LEWAT_JALUR", 1, "HP lebih dari batas jarak ke tiang bila diukur lewat jalur/akses",
-     "W1_HP_JAUH_LEWAT_JALUR", "Handbook internal 50 m; drop mengikuti jalur akses ke tiang (lead-in path, Biarri FOND)"),
+    # 3.15.47 (arahan pengguna 12 Des 2026, TOMOHON KAKASKASEN DUA): dulu WARN_HP_JAUH_LEWAT_JALUR (peringatan); kini
+    # alasan REJECT. Ambang deteksi tidak berubah (lewat jalur > batas + galat GPS 5 m, garis lurus <= batas).
+    (r"^HP_JAUH_LEWAT_JALUR", 1, "HP lebih dari batas jarak ke tiang bila diukur lewat jalur/akses",
+     "S1_HP_JAUH_LEWAT_JALUR", "Handbook internal 50 m; drop mengikuti jalur akses ke tiang (lead-in path, Biarri FOND)"),
+    (r"^INFO_HP_AKSES_LEWAT_TIANG_SAUDARA", 1, "HP terjangkau lewat jalur dari tiang cluster saudara 1 PIC (<= batas)",
+     "I1_HP_AKSES_TIANG_SAUDARA", "1 PIC: drop boleh dari tiang cluster saudara (arahan pengguna 4 Des 2026)"),
     (r"^HP_DROP_LEWAT_JALAN_DEPAN", 1, "HP menghadap jalan tanpa tiang: drop lewat jalan depan > batas",
      "S1_HP_DROP_JALAN_DEPAN", "Handbook internal 50 m; drop tidak boleh melintas rumah/pekarangan lain (izin warga) - "
      "panjang drop diukur lewat ruang jalan (OpenStreetMap)"),
@@ -6338,7 +6342,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             if d <= hp_max and via_ is not None and via_ > hp_max + via_margin:
                 n_via += 1
                 pn_ = names[pk_[1]] if pk_ and pk_[0] == "P" else "tiang"
-                qc.append((p, "WARN_HP_JAUH_LEWAT_JALUR",
+                # 3.15.47: alasan reject (dulu WARN_); ambang deteksi sama
+                qc.append((p, "HP_JAUH_LEWAT_JALUR",
                            "%s (baris %d HPDB): garis lurus %.0f m ke %s, tetapi lewat jalur/akses %.0f m dari %s "
                            "(batas %.0f m): drop sebenarnya lebih panjang; tikor %.6f, %.6f"
                            % (hid_, meta[k_][0], d, names[qi], via_, pn_, hp_max, p.y(), p.x()),
@@ -6412,7 +6417,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         if err_:
                             n_err_ad += 1
                             # temuan akses yang lebih lemah untuk rumah yang sama digantikan temuan ini
-                            qc[:] = [q_ for q_ in qc if not (q_[0] == p and q_[1] in ("WARN_HP_JAUH_LEWAT_JALUR",
+                            qc[:] = [q_ for q_ in qc if not (q_[0] == p and q_[1] in ("HP_JAUH_LEWAT_JALUR",
                                                                                        "INFO_HP_AKSES_DALAM"))]
                         else:
                             n_warn_ad += 1
@@ -8172,10 +8177,57 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         merged_set_ = set(locals().get("merged_hp") or ())
                         if cov_hp:
                             cover_n, cover_rows, still_ = 0, [], 0
+                            ak_pic_ = []        # 3.15.47: graf akses jaringan 1 PIC gabungan, dibuat sekali bila perlu
+
+                            def _akses_pic_():
+                                # jalur cluster ini + jalur cluster saudara; tiang cluster ini + tiang saudara yang dilewati
+                                # jalurnya. Tiang menyambung jalur yang berbeda (tiang bersama), jadi drop bisa dihitung
+                                # lewat gang/jalan yang hanya digambar di KMZ saudara.
+                                kx_p_, ky_p_ = _geo.m_per_deg(_lat_c)
+
+                                def mm_(x_, y_):
+                                    return (x_ * kx_p_, y_ * ky_p_)
+                                lines_p_ = [[mm_(a_.x(), a_.y()), mm_(b_.x(), b_.y())] for _ka, _kb, _L, a_, b_ in seg_list]
+                                poles_p_ = [(("P", i_), mm_(q_.x(), q_.y())) for i_, q_ in enumerate(poles)]
+                                nm_p_ = {("P", i_): (names[i_], "cluster ini") for i_ in range(len(poles))}
+                                for gi_, g_ in enumerate(cov_hp):
+                                    lines_p_ += [[mm_(x_, y_) for x_, y_ in ln_] for ln_ in (g_.get("lines") or [])]
+                                    onr_ = g_.get("pole_on_route") or []
+                                    for j_, (x_, y_, n_) in enumerate(g_["poles"]):
+                                        if j_ < len(onr_) and not onr_[j_]:
+                                            continue
+                                        poles_p_.append((("S", gi_, j_), mm_(x_, y_)))
+                                        nm_p_[("S", gi_, j_)] = (n_ or "-", "cluster %s" % g_["label"])
+                                # tiang <= 5 m dari jalur = bagian jalur itu (sama dengan pole_on_route lintas_cluster)
+                                segs_p_, keys_p_ = _akses_mod.graf_jaringan(lines_p_, poles_p_, _lintas.POLE_ROUTE_M)
+                                return _akses_mod.Akses(segs_p_, keys_p_), mm_, nm_p_
                             for i_q, it_ in enumerate(list(qc) if pole_cover_ else []):
-                                if it_[1] not in ("HP_JAUH_DARI_TIANG", "WARN_HP_JAUH_LEWAT_JALUR"):
+                                if it_[1] not in ("HP_JAUH_DARI_TIANG", "HP_JAUH_LEWAT_JALUR"):
                                     continue
                                 px_, py_ = it_[0].x(), it_[0].y()
+                                if it_[1] == "HP_JAUH_LEWAT_JALUR":
+                                    # 3.15.47 (arahan pengguna 12 Des 2026: lewat jalur > batas = reject): 1 PIC boleh drop
+                                    # dari tiang saudara, jadi jarak lewat jalur dinilai ulang pada jaringan gabungan. <= batas
+                                    # + galat GPS (ambang yang sama dengan deteksi) -> catatan; selebihnya tetap reject.
+                                    try:
+                                        if not ak_pic_:
+                                            ak_pic_.append(_akses_pic_())
+                                        akp_, mm_f_, nmp_ = ak_pic_[0]
+                                        acc_p_ = akp_.access(mm_f_(px_, py_))
+                                    except Exception as e_akp:
+                                        _log.note(e_akp)
+                                        acc_p_ = None
+                                    via_p_ = acc_p_[1] if acc_p_ else None
+                                    if via_p_ is not None and via_p_ <= hp_max + via_margin:
+                                        pn_p_, pc_p_ = nmp_.get(acc_p_[2], ("tiang", ""))
+                                        qc[i_q] = (it_[0], "INFO_HP_AKSES_LEWAT_TIANG_SAUDARA",
+                                                   "%s -> lewat jalur jaringan 1 PIC %.0f m dari %s (%s; <= %.0f m): bukan "
+                                                   "alasan reject. Desain drop dari tiang itu (catat sebagai tiang bersama)."
+                                                   % (it_[2], via_p_, pn_p_, pc_p_, hp_max), it_[3], round(via_p_, 1), hp_max)
+                                    elif via_p_ is not None:
+                                        qc[i_q] = (it_[0], it_[1], it_[2] + "; lewat jalur jaringan 1 PIC (dengan tiang cluster "
+                                                   "saudara) tetap %.0f m" % via_p_) + tuple(it_[3:])
+                                    continue
                                 best_ = None
                                 # 3.15.14 (WAILAN 1 PIC, 1 Des 2026): HP yang berada di Funnel cluster LAIN (data cluster lain
                                 # digabung ke HPDB/KMZ ini) bukan rumah cluster ini; layanannya dinilai terhadap seluruh jaringan
@@ -8201,14 +8253,6 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 if best_ is None:
                                     continue
                                 ket_ = it_[2]
-                                if it_[1] == "WARN_HP_JAUH_LEWAT_JALUR":
-                                    # akses lewat jalur tidak bisa dinilai ke tiang saudara (graf akses hanya jalur cluster ini):
-                                    # peringatan tetap, tiang saudara dicatat sebagai alternatif
-                                    if best_[0] <= hp_max:
-                                        qc[i_q] = (it_[0], it_[1], ket_ + "; alternatif: tiang %s cluster saudara %s %.1f m garis "
-                                                   "lurus (cek akses ke tiang itu)" % (best_[1] or "-", best_[2], best_[0])) \
-                                            + tuple(it_[3:])
-                                    continue
                                 if best_[0] <= hp_max:
                                     cover_n += 1
                                     rr_ = re.search(r"baris (\d+)", ket_)
@@ -8810,7 +8854,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     akibat_kinds_ = ("HP_JAUH_DARI_TIANG", "HP_LUAR_BOUNDARY", "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB",
                                      "HP_DI_FUNNEL_LAIN",
                                      "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_BERGESER", "WARN_HP_KOORDINAT_BEDA_KMZ",
-                                     "WARN_HP_JAUH_LEWAT_JALUR", "HP_DROP_LEWAT_JALAN_DEPAN", "WARN_HP_DROP_LEWAT_JALAN_DEPAN",
+                                     "HP_JAUH_LEWAT_JALUR", "HP_DROP_LEWAT_JALAN_DEPAN", "WARN_HP_DROP_LEWAT_JALAN_DEPAN",
                                      "INFO_HP_AKSES_DALAM")
                     for c_ in salinan_:
                         pts_c_ = {(round(x_, 7), round(y_, 7)) for x_, y_ in c_.get("pts") or []}
@@ -10006,6 +10050,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                          "justifikasi/izin pemda atau sisipkan tiang)" % (n_reg, SPAN_REG, pw_, span_max)))
         std[9] = (long_n == 0, seg_text(seg9, ["Catatan: rentang antar-tiang existing (EP-EP) tidak dinilai"]))
         std[10] = locals().get("std10") or (None, "tidak dicek")
+        # 3.15.47: HP yang lewat jalur/akses > batas (sudah dinilai ulang dengan tiang saudara 1 PIC) = alasan reject,
+        # jadi standar 1 ikut gagal
+        n_via_left_ = sum(1 for q_ in qc if q_[1] == "HP_JAUH_LEWAT_JALUR")
+        if n_via_left_ and 1 in std:
+            std[1] = (False, "%s; %d HP > %.0f m ke tiang bila diukur lewat jalur/akses" % (
+                std[1][1] if std[1][0] is False else "garis lurus semua HP <= %.0f m" % hp_max, n_via_left_, hp_max))
         judul = {1: "Jarak HP ke tiang (<= %.0f m)" % hp_max, 2: "Boundary RFS / Funnel / cluster lain",
                  3: "Wilayah HPDB vs FINDIM", 4: "HP duplikat & kecocokan HPDB-KMZ",
                  5: "HP di luar boundary (Funnel & KMZ)", 6: "Status desain cluster", 7: "Bisa colo ke FDT existing",

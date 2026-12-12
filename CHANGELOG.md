@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.47
+
+A house whose drop measured along the surveyed route/access is over the limit (straight line <= 50 m, along the route > 55 m = 50 m + 5 m phone GPS error) is now a REJECT reason (HP_JAUH_LEWAT_JALUR, standard 1; was the warning WARN_HP_JAUH_LEWAT_JALUR). In a 1 PIC shared network the along-route distance is re-measured on the joined network (this cluster's and sibling clusters' routes and poles); a house within the limit from a sibling pole becomes a note (INFO_HP_AKSES_LEWAT_TIANG_SAUDARA). Detection threshold and all other rules unchanged.
+
 ## 3.15.46
 
 1 PIC shared network: a sibling cluster pole now splits every pass of a cable route drawn back and forth (as already done for 'route without pole' gaps since 3.15.44); before, only the nearest pass was cut, so a pole at a corner of a doubled route was missed and a false NP-NP span > 60 m was reported (BITUNG 2547740355 72.3 m, 2547740356 147.5 m, 2547740357 78.0 m). No other rule changed.

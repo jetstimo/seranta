@@ -245,7 +245,7 @@ Permintaan tim QC (dokumen *improve QC QGIS*) dan kasus grup lapangan (HP > 50 m
 - **Tiang nganggur**: NP yang tidak dilewati kabel = ERROR (alat 4) / WARNING (alat 1, tahap survei) dengan **tikor**
   (lintang, bujur) di keterangan dan remarks. EP dan tiang yang dilewati kabel feeder boleh (aturan tim QC).
 - **Akses rumah (alat 1, `akses.py`)**: jarak tiang → rumah dihitung juga lewat jalur survei (menyusuri jalur lalu masuk ke
-  rumah). WARN_HP_JAUH_LEWAT_JALUR bila > 55 m (50 m + galat GPS 5 m) padahal garis lurusnya ≤ 50 m; INFO_HP_AKSES_DALAM bila
+  rumah). HP_JAUH_LEWAT_JALUR (sejak 3.15.47 alasan reject; sebelumnya WARN_HP_JAUH_LEWAT_JALUR) bila > 55 m (50 m + galat GPS 5 m) padahal garis lurusnya ≤ 50 m; INFO_HP_AKSES_DALAM bila
   rumah > 40 m (asumsi desain rumah lapis pertama < 30 m dari jalan, perlu kalibrasi, + galat GPS urban 10 m) dari jalur survei terdekat (rumah lapis kedua/ketiga — akses masuk drop perlu dicek, izin melintas pekarangan / BAKP).
   Batasan: hanya jalan/gang yang digambar sebagai jalur survei yang dikenal; gang yang belum digambar membuat rumah tampak
   "dalam" (karena itu WARNING, bukan ERROR).
@@ -357,7 +357,7 @@ Tetap: HP di Funnel SENDIRI yang hanya terjangkau tiang saudara yang tidak dilin
   (drop dari tiang bersama atau pindahkan HP). Tiang saudara yang tidak dilewati jalur tidak dihitung (review Suka Karya: 39
   HP > 50 m; 27 tercover tiang ber-jalur, 12 tetap reject; tanpa syarat jalur 39 akan lolos semua). Standar 1 dihitung ulang.
 - **Akses lewat jalur** (WARN_HP_JAUH_LEWAT_JALUR) tetap peringatan, karena graf akses hanya memuat jalur cluster sendiri;
-  tiang saudara <= batas dicatat sebagai alternatif.
+  tiang saudara <= batas dicatat sebagai alternatif. **Diganti 3.15.47** (lihat Tambahan 3.15.47 di bawah).
 - Saklar profil `cross_1pic_overlap_ok` dan `cross_1pic_pole_cover` (bawaan true). Bila false, hasil identik dengan 3.10.0
   (diuji pada batch Suka Karya).
 
@@ -692,3 +692,14 @@ karena diteruskan ke pihak lain.
 - HP_DROP_LEWAT_JALAN_DEPAN / WARN_HP_DROP_LEWAT_JALAN_DEPAN dicabut (AKSES_DROP_AKTIF = False): tidak dicek lagi.
 - Folder POLE KMZ tetap: subfolder bernama persis NP 6M / NP 7M / NP 9M / EP, urutan bebas, tidak harus lengkap.
 - Alat Cek & Perbaiki HPDB menulis 63 kolom, judul baris 1, data mulai baris 2 (seperti REFERENSI HEADER TERBARU).
+
+## Tambahan 3.15.47 - HP lewat jalur/akses > batas = REJECT (arahan pengguna 12 Des 2026, TOMOHON KAKASKASEN DUA)
+
+- WARN_HP_JAUH_LEWAT_JALUR (peringatan) menjadi **HP_JAUH_LEWAT_JALUR (ERROR, alasan reject, standar 1)**. Ambang deteksi
+  tidak berubah: garis lurus HP ke tiang <= 50 m, tetapi jarak tiang -> rumah lewat jalur survei (menyusuri jalur lalu masuk
+  ke rumah, `akses.py`) > 55 m (batas 50 m + galat GPS ponsel 5 m, GPS.gov). Standar 1 ikut [CEK].
+- 1 PIC (drop boleh dari tiang cluster saudara, arahan 4 Des 2026): jarak lewat jalur dinilai ulang pada jaringan gabungan
+  (jalur cluster ini + jalur cluster saudara; tiang cluster ini + tiang saudara <= 5 m dari jalurnya). Tiang menyambung
+  jalur yang berbeda (tiang bersama). Hasil <= 55 m -> INFO_HP_AKSES_LEWAT_TIANG_SAUDARA (catatan: desain drop dari tiang
+  itu, catat sebagai tiang bersama); selebihnya tetap reject. Menggantikan catatan 'alternatif tiang saudara' 3.11.0.
+- Cek gang tanpa tiang (WARN_GANG_PERLU_TIANG, jarak lewat ruang jalan OSM > 30 m) tidak berubah: tetap WARNING PENTING.

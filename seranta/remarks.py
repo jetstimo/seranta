@@ -55,7 +55,9 @@ PRIORITY = [
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
     "BAKP_ADA_GAMBAR_TEMPELAN", "BAKP_NAMA_FILE_ID_BEDA", "WARN_BAKP_ID_METADATA_BEDA", "BAKP_DIEDIT_APLIKASI_GRAFIS", "FUNNEL_SENDIRI_REJECT",
-    "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG", "HP_DROP_LEWAT_JALAN_DEPAN",
+    "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG",
+    "HP_JAUH_LEWAT_JALUR",                                                                              # 3.15.47 reject
+    "HP_DROP_LEWAT_JALAN_DEPAN",
     "WARN_GANG_PERLU_TIANG",                                                                            # 3.15.14 warning penting
     "RENTANG_NP_NP", "RENTANG_NP_EP",
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
@@ -74,7 +76,7 @@ PRIORITY = [
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
     "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DEKAT_JALAN_TOL", "WARN_TIANG_DEKAT_REL",
     "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "WARN_HP_DI_AREA_NO_SPACE",
-    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_JAUH_LEWAT_JALUR", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
+    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
     # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
     # (12 cluster; FINDIM referensi tertinggal) tidak lagi masuk remarks - hanya catatan di laporan
     "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM", "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI",                     # 3.15.32
@@ -571,9 +573,11 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "perlu tiang di jalan/gang tanpa tiang (HP baris %s), usulan titik %s" % (
                 rows_compact(rows, 4), "; ".join(sg[:2])), "perlu %d tiang di gang (usulan titik di laporan)" % n,
                 blocking=False)
-        elif key == "WARN_HP_JAUH_LEWAT_JALUR":
-            add(key, "%d HP >%s m ke tiang lewat jalur/akses (baris %s): cek akses" % (
-                n, num(L[0].get("lim") or 50, 0), rows_compact(rows, 4)), "%d HP jauh lewat jalur" % n)
+        elif key == "HP_JAUH_LEWAT_JALUR":
+            # 3.15.47: alasan reject (dulu WARN_HP_JAUH_LEWAT_JALUR)
+            add(key, "%d HP >%s m ke tiang lewat jalur/akses (baris %s, s/d %s m)" % (
+                n, num(L[0].get("lim") or 50, 0), rows_compact(rows, 4), num(max(f["val"] or 0 for f in L), 0)),
+                "%d HP jauh lewat jalur" % n)
         elif key == "INFO_HP_AKSES_DALAM":
             if jauh_rows:
                 L = [f for f in L if not (set(_rows_of(f["ket"], rowmap)) and set(_rows_of(f["ket"], rowmap)) <= jauh_rows)]
@@ -1090,7 +1094,7 @@ SIMPLE = {
     "WARN_HP_TANPA_EVIDENCE": "ada homepass tanpa foto",
     "TIANG_NGANGGUR": "ada tiang yang tidak dilewati jalur",
     "WARN_HP_LABEL_SAMA": "ada homepass dengan label sama",
-    "WARN_HP_JAUH_LEWAT_JALUR": "ada homepass yang lebih dari {lim} m dari tiang bila diukur lewat jalan",
+    "HP_JAUH_LEWAT_JALUR": "ada homepass yang lebih dari {lim} m dari tiang bila diukur lewat jalan",
     "HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang menghadap jalan tanpa tiang (drop lewat jalan lebih dari {lim} m)",
     "WARN_HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang drop-nya lewat jalan sedikit di atas {lim} m",
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA": "ujung jalur di batas funnel cluster tetangga: pastikan tiang sambungnya ada di KMZ cluster itu",
