@@ -867,9 +867,36 @@ def relna_island(bbox, cache_dir, feedback=None):
     return None, why
 
 
+# 3.15.49: rel nonaktif SELURUH INDONESIA dibundel di mesin (assets/rel_nonaktif_osm.json.gz, +-0,5 MB, ekstrak OSM
+# Geofabrik; diperbarui tiap rilis). Sama persis di plugin QGIS, Simpul dan Seranta Web, tanpa server Overpass (uji 14 Des
+# 2026: Jawa 2.214 ruas / 3.922 km vs unduhan Overpass 2.231 / 3.934 km; Sulawesi 9 = 9; selisih Sumatra = ruas di
+# Malaysia/Singapura yang ikut kotak pulau). Overpass per pulau/wilayah hanya cadangan bila berkas bundel tidak ada.
+RELNA_BUNDEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "rel_nonaktif_osm.json.gz")
+RELNA_BUNDEL_BBOX = (94.0, -11.5, 141.5, 6.5)       # wilayah Indonesia yang dicakup ekstrak
+_RELNA_BUNDEL = []
+
+
+def relna_bundel(bbox):
+    """Rel nonaktif dari data bundel -> (daftar, sumber) atau (None, None) bila tidak ada / di luar Indonesia."""
+    if not _covers(RELNA_BUNDEL_BBOX, bbox):
+        return None, None
+    if not _RELNA_BUNDEL:
+        try:
+            import gzip
+            with gzip.open(RELNA_BUNDEL, "rt", encoding="utf-8") as fh:
+                js = json.load(fh)
+            _RELNA_BUNDEL.append((parse_overpass(js), str(js.get("sumber") or "ekstrak OSM")))
+        except (OSError, ValueError) as e:
+            _log.note(e)
+            return None, None
+    rr, sb = _RELNA_BUNDEL[0]
+    return _clip(rr, bbox), "rel nonaktif OpenStreetMap (data bundel Seranta, %s)" % sb
+
+
 def add_relna(roads, bbox, cache_dir, ref_dir=None, feedback=None):
-    """3.15.8: lengkapi daftar jalan dengan REL NONAKTIF dari file aset KAI lokal, data rel nonaktif per pulau (cache 180
-    hari) atau kueri Overpass khusus wilayah cluster. -> (daftar jalan, keterangan sumber rel nonaktif, dicek)."""
+    """3.15.8: lengkapi daftar jalan dengan REL NONAKTIF dari file aset KAI lokal, data rel nonaktif bundel nasional
+    (3.15.49), atau - cadangan - data per pulau (cache 180 hari) / kueri Overpass khusus wilayah cluster.
+    -> (daftar jalan, keterangan sumber rel nonaktif, dicek)."""
     roads = list(roads or [])
     have = [r for r in roads if r["kind"] == "rel_nonaktif"]
     got, srcs, ok = [], [], False
@@ -878,7 +905,9 @@ def add_relna(roads, bbox, cache_dir, ref_dir=None, feedback=None):
         got += load_local(loc, bbox, all_relna=True)
         srcs.append("file %s" % ", ".join(os.path.basename(x) for x in loc[:2]))
         ok = True
-    js_roads, why = relna_island(bbox, cache_dir, feedback)
+    js_roads, why = relna_bundel(bbox)
+    if js_roads is None:
+        js_roads, why = relna_island(bbox, cache_dir, feedback)
     if js_roads is None:      # bukan pulau berjalur KA / unduhan pulau gagal: kueri kecil per wilayah cluster
         js_roads, why = fetch(bbox, cache_dir, feedback, prefix="osm_relna", days=RELNA_CACHE_DAYS, query=relna_query)
     if js_roads is not None:

@@ -726,3 +726,95 @@ karena diteruskan ke pihak lain.
 - Perbaikan jaringan: server Overpass yang menjawab HTTP 200 berisi "error" (mis. klien diblokir) dulu dianggap data kosong
   dan disimpan ke cache -> cek jalan/gang/bangunan berjalan tanpa data tanpa tanda. Kini dianggap ditolak, server cadangan
   dicoba, cache semacam itu diabaikan.
+
+## Tambahan 3.15.49 - cek isian task Salesforce (arahan pengguna 14 Des 2026)
+- Urutan: HPDB dibandingkan FINDIM dulu (tidak berubah), lalu isian task Salesforce 'APD FTTH Task Management'
+  dibandingkan dengan data cluster. Tanpa login: Seranta tidak pernah membuka Salesforce dan tidak memakai password.
+- Sumber data Salesforce = berkas yang disimpan pengguna, dikenali dari isinya (judul 'Cluster ID Temporary'), di folder
+  referensi (2 tingkat), folder cluster, atau folder induk batch:
+  - ekspor Report / List View (CSV atau XLSX; satu berkas untuk banyak task, cocok untuk 1 PIC multi-cluster);
+  - salinan teks halaman task (Ctrl+A, Ctrl+C, simpan .txt).
+  Task dipilih menurut Cluster ID Temporary = ID cluster; bila tidak ada, menurut Cluster Name + kelurahan (ID di
+  Salesforce salah ketik -> dilaporkan). Beberapa berkas: yang terbaru menang.
+- Kolom dan acuannya (semua beda = REJECT SALESFORCE_ISIAN_BEDA, standar 3):
+  - Cluster ID Temporary dan Task Temporary Cluster -> ID cluster (nama berkas/folder HPDB);
+  - Cluster Name -> CLUSTER_COMMERCIAL_NAME HPDB (nilai terbanyak; contoh Lhokseumawe 'HAGU SELATAN DUSUN MERIAM');
+  - Kota, Kecamatan, Kelurahan -> tulisan FINDIM untuk wilayah HPDB (findim_tulisan; contoh LSM1-KWE01
+    'KAMPUNG JAWA LHOKSEUMAWE', Kec. BANDA SAKTI, KOTA LHOKSEUMAWE); bila FINDIM tidak memutuskan -> tulisan HPDB;
+  - Cluster ID LMS -> Plan_OLT Funnel milik cluster ini (contoh 'KOTA LHOKSEUMAWE POP 1').
+  Huruf besar/kecil dan spasi ganda diabaikan; ejaan, tanda hubung, tanda baca dan nomor harus sama ('LINGKUNGAN 7'
+  vs '07', 'TOMOHON POP 1' vs 'TOMOHON-POP 1' = beda). Acuan kosong -> kolom itu 'tidak dicek' (bukan reject).
+- Berkas Salesforce ada tetapi task cluster ini tidak ada -> WARN_SALESFORCE_TASK_TIDAK_ADA (filter Report).
+- Tanpa berkas Salesforce: laporan, status dan remarks sama persis dengan 3.15.48.
+- Batch: REKAP_BATCH memuat bagian 'ISIAN SALESFORCE' dan CEK_SALESFORCE_<waktu>.csv (satu baris per kolom per
+  cluster: isian Salesforce, seharusnya, acuan, hasil) untuk mengoreksi banyak task sekaligus.
+- Jumlah Homepass (arahan pengguna 14 Des 2026): harus = jumlah HP di HPDB cluster itu (dan KMZ; HPDB vs KMZ tetap
+  dinilai di standar 4). Beda = REJECT, kecuali TAKE OUT tercatat dan Salesforce = HPDB + jumlah take out ->
+  WARN_SALESFORCE_HP_TAKE_OUT (bukan reject; perbarui Salesforce). Take out tercatat dari:
+  - titik di folder bernama TAKE OUT / TAKEOUT pada KMZ cluster (bukan HP cluster: tidak dihitung, tidak dipasangkan
+    ke HPDB); titik itu yang masih ada di HPDB (<= 1,5 m) = WARN_HP_TAKE_OUT_MASIH_DI_HPDB;
+  - catatan 'take out N HP' di Remark PIC Design / Remark Revisi Salesforce.
+- Parent TMP Cluster tidak dicek (arahan pengguna 14 Des 2026).
+
+## Tambahan 3.15.49 - drop lewat jalur tanpa cek manual (kajian 14 Des 2026)
+
+Kajian BANYUMAS PERUMNAS TELUK (19 temuan) dan CIANJUR MUKA RW 05 (11 temuan) 'HP > 50 m bila diukur lewat jalan':
+server OpenStreetMap tidak terjangkau di laptop pemeriksa, jadi tanpa denah bangunan Seranta memakai jalur siku
+(menyusuri SATU ruas jalur terdekat lalu tegak lurus) dan langsung reject bila > 55 m. Dengan denah bangunan: 11 dari 11 temuan keliru di CIANJUR dan 11 dari 19 di BANYUMAS (drop sebenarnya 15-48 m, mis. H00054 lurus 16 m terbaca
+56 m); sisa 8 HP BANYUMAS memang tidak punya tarikan bebas rumah <= 50 m.
+Perubahan:
+- Diuji lalu TIDAK dipakai: menghitung jarak lewat jalur dari ruas lain (<= ruas terdekat + 10 m) menghapus 4 temuan
+  TOMOHON yang sudah dipastikan reject, karena jalan masuk dari ruas itu belum terbukti bebas rumah lain. Tarikan dari
+  ruas mana pun yang terbukti bebas bangunan sudah dinilai drop_bebas.ukur (akses.SLACK_M = 0).
+- Denah bangunan hanya dipakai bila >= 50 % rumah HP cluster ada di/<= 3 m dari bangunan terpetakan
+  (drop_bebas.CAKUP_MIN). Denah bolong membuat tarikan lurus tampak bebas padahal melintas rumah.
+- Sumber denah UTAMA = Overture Maps (bangunan OSM + Microsoft + Google Open Buildings, konflasi tanpa poligon ganda,
+  ODbL; bangunan_overture.py). Hanya ubin zoom 14 (+-2,4 km, +-0,7 MB, +-3 detik) di sekitar cluster diambil dari
+  berkas PMTiles Overture (HTTP Range, CORS terbuka) lalu disimpan di cache; rilis terbaru diutamakan, tanpa internet
+  ubin rilis lama yang tersimpan tetap dipakai. Pembaca PMTiles + ubin vektor ditulis dalam Python murni -> plugin QGIS,
+  Simpul dan Seranta Web memakai data dan aturan IDENTIK (uji 14 Des 2026: BANYUMAS 12 HP > batas di desktop dan di
+  browser). Cadangan bila Overture tidak terjangkau: paket OSM lokal -> server Overpass.
+  Alasan bukan OSM saja: OSM tidak tersedia di browser (Overpass sering menolak) sehingga hasil Web dan QGIS bisa
+  berbeda (BANYUMAS 12 vs 8), dan Overture lebih lengkap (BANYUMAS 90 % vs 79 % rumah HP terpetakan, CIANJUR 97 % vs
+  95 %). 4 HP tambahan BANYUMAS (H00264, H00302-H00304) terhalang bangunan Microsoft/Google (keyakinan 0,67-0,76) di
+  celah OSM; bangunan ML yang sama mengisi rumah HP yang tidak terpetakan di OSM. TOMOHON: 4 reject terkonfirmasi tetap.
+  Diuji lalu tidak dipakai: petak satelit Microsoft langsung (100-200 MB per wilayah, perlu GDAL, server tidak
+  mengizinkan browser) -> hanya QGIS yang bisa; bangunannya sudah termasuk di Overture.
+- Tetap tanpa denah yang lengkap (tanpa internet dan belum ada paket) -> WARN_HP_JAUH_LEWAT_JALUR (peringatan, bukan
+  alasan reject), karena jalur siku hanya perkiraan kasar.
+- Diuji: proksi 'titik HP lain = rumah' tanpa denah hanya cocok 68-81 % dengan denah nyata -> tidak dipakai.
+
+## Tambahan 3.15.49 - run awal cepat tanpa mengurangi akurasi (arahan pengguna 14 Des 2026)
+
+- Cache tile Funnel / Design Lite / kabel Design Lite / feeder versi terbaru dibangun di LATAR BELAKANG (QgsTask, tanpa
+  jendela) 10 detik setelah QGIS terbuka, 6 detik setelah aplikasi Seranta terbuka, dan setelah folder referensi
+  dipilih (siapkan_cache_referensi). Survey QC pertama tidak lagi menunggu pembacaan Funnel EXISTING 81 MB (+-30 detik);
+  bila cache belum selesai, Run membangunnya sendiri seperti dulu.
+- Pembaca koordinat KML jalur cepat (_ring_xy): isi cache identik dengan versi lama (110/110 berkas cache sama byte
+  per byte; uji Funnel EXISTING/NEW CITY + Design Lite 18-11-2026).
+- Ubin Overture yang ditaruh di folder referensi bersama (overture_bangunan\<rilis>\14_x_y.json.gz, disalin dari
+  cache) dipakai langsung -> laptop tanpa internet tetap mendapat denah yang sama.
+- Denah bangunan dibaca hanya bila ada HP yang lewat jalur > 50 m (sekali per cluster); dari paket lokal < 1 detik.
+- Diuji, tidak dipakai: paket bangunan OSM seluruh Indonesia sekali jalan = 18,6 menit, 44 juta bangunan, 9,5 GB
+  (terlalu besar); paket per wilayah 0,25 derajat (+-60 MB) tetap dipakai.
+- Kemampuan sama di ketiga platform: Seranta Web juga mengambil denah Overture (disimpan di penyimpanan browser).
+
+## Tambahan 3.15.49 - akurasi SAMA di QGIS, Simpul dan Seranta Web (arahan pengguna 14 Des 2026)
+
+Sumber data yang dulu bergantung pada server Overpass (sering menolak, dan diblokir dari browser) diganti sumber yang
+bisa dibaca identik oleh ketiga platform (Python murni, tanpa GDAL):
+- JALAN LOKAL (gang/akses rumah, gang perlu tiang): sumber utama jalan Overture Maps (tema transportation, turunan
+  OpenStreetMap), modul overture.py. Ubin z14 dipotong tepat di batas ubin dan ujung ruas di batas disambung lagi, agar
+  jalan tidak ganda dan jaringan tetap tersambung. Uji 14 Des 2026 terhadap ekstrak OSM 27-11-2026: panjang jalan
+  BANYUMAS 73,0 vs 73,1 km, CIANJUR 95,3 vs 96,2 km; selisih jarak akses per HP <= 0,3 m (ketelitian ubin +-0,6 m).
+  Ruas pendek OSM tetap ada (digabung ke segmen tetangga; contoh way 1209258761 Kakaskasen). Cadangan: paket .osm.pbf
+  lokal -> server Overpass.
+- REL KA NONAKTIF: data seluruh Indonesia dibundel di mesin (assets/rel_nonaktif_osm.json.gz, 2.749 ruas, 0,5 MB, ODbL,
+  disaring dengan classify() yang sama), dibuat dari ekstrak OSM Geofabrik dan diperbarui tiap rilis. Overture tidak
+  memuat rel nonaktif. Uji: Jawa 2.214 ruas / 3.922 km vs unduhan Overpass pulau 2.231 / 3.934 km; Sulawesi 9 = 9;
+  selisih Sumatra = ruas Malaysia/Singapura di kotak pulau. File aset KAI lokal tetap ditambahkan bila ada.
+- PERBAIKAN BUG: sejak aturan 'drop lewat jalan depan' dicabut (3.15.36, AKSES_DROP_AKTIF = False) kode masih
+  MENGHAPUS temuan HP_JAUH_LEWAT_JALUR dan INFO_HP_AKSES_DALAM untuk HP yang akses jalannya > 55 m tanpa pengganti.
+  Akibatnya reject 'lewat jalur' yang sah hilang dan hasil bergantung pada data jalan lokal. Kini penghapusan hanya bila
+  aturan itu aktif. Dampak suite 48 kasus: status cluster tidak berubah; temuan yang dulu tersembunyi muncul (TOMOHON
+  KAKASKASEN 1 ?-39 59,5 m, KAKASKASEN 2 ?-57 61,6 m, GORONTALO DEMBE JAYA RW 01 +1 HP; INFO akses dalam/tiang saudara).

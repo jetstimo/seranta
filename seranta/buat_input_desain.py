@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.48"
+__version__ = "3.15.49"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -178,6 +178,8 @@ SKIP_RX = re.compile(r"\b(hp|homepass|home ?pass|evid[ae]n[cs]e|b(?:o?u|o)nd[ae]
 EVID_RX = re.compile(r"evid[ae]n[cs]e|evid[ae]n\b|evident|foto|photo|dokumentasi", re.IGNORECASE)
 # folder titik HP yang sudah ditandai surveyor sebagai duplikat/kesalahan (mis. "DUPLIKAT HOMEPASS (ERROR)")
 DUPF_RX = re.compile(r"duplikat|duplicate|\berror\b", re.IGNORECASE)
+# 3.15.49: folder HP yang dikeluarkan dari cluster karena bermasalah (mis. "TAKE OUT HP", "HP TAKEOUT", "Take-Out")
+TAKE_OUT_RX = re.compile(r"\btake[\s_-]*out\b|\btakeout\b", re.IGNORECASE)
 ROUTE_RX = re.compile(r"\b(routes?|cables?|kabel|roads?|jalur|lines?)\b", re.IGNORECASE)
 
 
@@ -377,6 +379,16 @@ def find_ref_dir(cluster_dir, max_dirs=600):
 def _ring_xy(el):
     """Koordinat satu LinearRing -> [(x, y)], ditutup bila belum tertutup."""
     txt = " ".join(x.text or "" for x in el.iter() if _strip(x.tag) == "coordinates")
+    try:
+        # 3.15.49: jalur cepat (comprehension, tanpa try per titik) - hasil identik dengan loop di bawah untuk data yang
+        # rapi; token rusak -> loop lama yang melewati token itu
+        ring = [(float(v[0]), float(v[1])) for v in (tok.split(",") for tok in txt.split())]
+    except (ValueError, IndexError):
+        ring = None
+    if ring is not None:
+        if len(ring) >= 3 and ring[0] != ring[-1]:
+            ring.append(ring[0])
+        return ring
     ring = []
     for tok in txt.split():
         v = tok.split(",")
@@ -1604,14 +1616,10 @@ def _jload(path, gz=False):
 
 def cached_read(kind, path, extent, parser, feedback=None):
     """Baca `path` lewat cache tile. `parser(paths, extent, feedback)` -> list dict (punya bb atau x/y)."""
-    import hashlib
     import shutil
     try:
-        st = os.stat(path)
-        key = hashlib.sha256(("%s|%s|%d|%d|%d" % (kind, os.path.abspath(path).lower(), st.st_size,
-                                                  int(st.st_mtime), _CACHE_VER)).encode("utf-8")).hexdigest()[:16]
         root = _cache_root()
-        d = os.path.join(root, "%s_%s" % (kind, key))
+        d = _cache_dir_for(kind, path)
         idx = os.path.join(d, "index.json")
         if not os.path.exists(idx):
             if feedback:
@@ -1658,6 +1666,40 @@ def cached_read(kind, path, extent, parser, feedback=None):
         if feedback:
             feedback.reportError("%s cache not used (%s); reading the file directly." % (kind, e), fatalError=False)
         return parser([path], extent, feedback)
+
+
+def _cache_dir_for(kind, path):
+    import hashlib
+    st = os.stat(path)
+    key = hashlib.sha256(("%s|%s|%d|%d|%d" % (kind, os.path.abspath(path).lower(), st.st_size,
+                                              int(st.st_mtime), _CACHE_VER)).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(_cache_root(), "%s_%s" % (kind, key))
+
+
+def siapkan_cache_referensi(ref_dir, feedback=None, stop=None):
+    """3.15.49 (arahan pengguna 14 Des 2026: run awal jangan lama): cache tile Funnel / Design Lite / kabel Design Lite /
+    feeder versi terbaru dibangun di LATAR BELAKANG (dipanggil beberapa detik setelah QGIS / aplikasi terbuka), sehingga
+    Survey QC pertama tidak lagi menunggu pembacaan KMZ referensi besar (Funnel EXISTING 81 MB +-30 detik). Isi cache
+    sama persis dengan yang dibangun saat Run (fungsi yang sama). -> [(kind, berkas, detik)] yang baru dibangun."""
+    import time
+    if not ref_dir or not os.path.isdir(ref_dir):
+        return []
+    tugas = [("funnel", "funnel", read_funnel), ("designlite", "designlite", read_design_lite),
+             ("designlite", "dlcable", read_dl_cables), ("feeder", "feeder", read_feeder)]
+    out = []
+    for jenis, kind, parser in tugas:
+        for fp, _tg, _nv in latest_per_kind(ref_files(ref_dir, jenis)):
+            if stop is not None and stop():
+                return out
+            try:
+                if os.path.exists(os.path.join(_cache_dir_for(kind, fp), "index.json")):
+                    continue
+                t0 = time.time()
+                cached_read(kind, fp, (0.0, 0.0, 0.0, 0.0), parser, feedback)
+                out.append((kind, os.path.basename(fp), round(time.time() - t0, 1)))
+            except Exception as e:      # noqa: BLE001 - berkas rusak: Run akan melaporkannya sendiri
+                _log.note(e)
+    return out
 
 
 @_tahan_awalan
@@ -2366,6 +2408,10 @@ QC_LABELS = [
     # alasan REJECT. Ambang deteksi tidak berubah (lewat jalur > batas + galat GPS 5 m, garis lurus <= batas).
     (r"^HP_JAUH_LEWAT_JALUR", 1, "HP lebih dari batas jarak ke tiang bila diukur lewat jalur/akses",
      "S1_HP_JAUH_LEWAT_JALUR", "Handbook internal 50 m; drop mengikuti jalur akses ke tiang (lead-in path, Biarri FOND)"),
+    # 3.15.49 (kajian BANYUMAS PERUMNAS TELUK & CIANJUR MUKA RW 05, 14 Des 2026): tanpa denah bangunan OSM yang lengkap
+    # jarak lewat jalur hanya perkiraan kasar (22 dari 30 temuan keliru) -> peringatan cek manual, bukan reject
+    (r"^WARN_HP_JAUH_LEWAT_JALUR", 1, "HP perlu cek manual: lewat jalur > batas, denah bangunan tidak tersedia",
+     "W1_HP_LEWAT_JALUR_CEK_MANUAL", "Handbook internal 50 m; tanpa denah bangunan jarak lewat jalur hanya perkiraan"),
     (r"^INFO_HP_AKSES_LEWAT_TIANG_SAUDARA", 1, "HP terjangkau lewat jalur dari tiang cluster saudara 1 PIC (<= batas)",
      "I1_HP_AKSES_TIANG_SAUDARA", "1 PIC: drop boleh dari tiang cluster saudara (arahan pengguna 4 Des 2026)"),
     (r"^HP_DROP_LEWAT_JALAN_DEPAN", 1, "HP menghadap jalan tanpa tiang: drop lewat jalan depan > batas",
@@ -2419,6 +2465,16 @@ QC_LABELS = [
     (r"^HPDB_WILAYAH_BEDA_FINDIM", 3, "Tulisan wilayah HPDB tidak identik dengan FINDIM", "S3_WILAYAH_TULISAN",
      "arahan pengguna 4 Des 2026: HPDB tiap cluster identik FINDIM (kolom AC-AF, KOTA/KAB ikut dibedakan); beda = REJECT "
      "dengan penjelasan per kolom; acuan hanya FINDIM (3.15.41)"),
+    (r"^SALESFORCE_ISIAN_BEDA", 3, "Isian task Salesforce beda dengan data cluster", "S3_SALESFORCE_BEDA",
+     "arahan pengguna 14 Des 2026: Cluster ID Temporary, Cluster Name (CLUSTER_COMMERCIAL_NAME), Kota, Kecamatan, "
+     "Kelurahan (FINDIM) dan Cluster ID LMS (Plan_OLT Funnel) di Salesforce sama dengan data cluster; beda = REJECT"),
+    (r"^WARN_SALESFORCE_HP_TAKE_OUT", 3, "Jumlah Homepass Salesforce belum diperbarui setelah take out",
+     "W3_SALESFORCE_HP_TAKE_OUT", "arahan pengguna 14 Des 2026: Jumlah Homepass = HPDB = KMZ, kecuali take out tercatat "
+     "(folder TAKE OUT di KMZ / Remark Salesforce)"),
+    (r"^WARN_HP_TAKE_OUT_MASIH_DI_HPDB", 4, "HP take out masih ada di HPDB", "W4_HP_TAKE_OUT_DI_HPDB",
+     "HP yang dikeluarkan (folder TAKE OUT di KMZ) tidak boleh tetap tercatat di HPDB"),
+    (r"^WARN_SALESFORCE_TASK_TIDAK_ADA", 3, "Task cluster tidak ada di berkas Salesforce", "W3_SALESFORCE_TIDAK_ADA",
+     "berkas ekspor Report Salesforce memuat task setiap cluster yang diperiksa"),
     (r"^INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", 3, "FINDIM kolom final kosong: tulisan wilayah belum bisa dipastikan",
      "I3_FINDIM_FINAL_KOSONG", "kolom final FINDIM; daftar wilayah template sebagai catatan"),
     (r"^HPDB_ISI_DI_LUAR_TABEL", 3, "Isian / catatan di luar tabel HPDB (kolom tanpa judul)", "S3_ISI_LUAR_TABEL",
@@ -2638,7 +2694,7 @@ def qc_item(it):
 # 3.15.29: temuan tanpa lokasi bermakna (isi tabel / berkas): bukti berupa data, tanpa peta dan tanpa koordinat
 _TANPA_PETA = ("HPDB_HEADER", "HPDB_SHEET", "HPDB_ISIAN", "HPDB_KODE_POS", "HPDB_WILAYAH", "HPDB_ISI_DI_LUAR", "ADMIN_",
                "INFO_ADMIN", "WARN_ADMIN", "KMZ_FOLDER", "UNV_", "BAKP", "WARN_BAKP", "TSSR", "WARN_TSSR", "ID_CLUSTER",
-               "WARN_ID_CLUSTER", "WARN_HPDB_CLUSTER_NAME", "WARN_CLUSTER_NAME")
+               "WARN_ID_CLUSTER", "WARN_HPDB_CLUSTER_NAME", "WARN_CLUSTER_NAME", "SALESFORCE", "WARN_SALESFORCE")
 
 
 def _ringkas_reject(alasan, recs, imgs, X):
@@ -4193,6 +4249,115 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 return i
         return None
 
+    def _cek_salesforce(self, outdir, funnel_dir, cl_id, data, headers, sf_best, att, mine, near, qc, rep, feedback,
+                        hp_n=None):
+        """3.15.49 (arahan pengguna 14 Des 2026): isian task Salesforce vs data cluster. Berkas Salesforce = ekspor Report
+        (CSV/XLSX) atau salinan teks halaman task (.txt) di folder referensi, folder cluster atau folder induknya.
+        Tanpa berkas Salesforce -> None (laporan dan status tidak berubah). Semua beda = REJECT."""
+        from . import salesforce as _sf
+        dirs = [(funnel_dir, 2), (outdir, 1)]
+        par_ = os.path.dirname(os.path.abspath(outdir).rstrip("\\/"))
+        if par_ and par_.lower() != os.path.abspath(outdir).lower():
+            dirs.append((par_, 1))
+        per, semua, files = _sf.muat(dirs, read_xlsx, lambda m_: feedback.reportError(m_, fatalError=False))
+        if not files:
+            return None
+
+        def maj(i):
+            if i is None:
+                return ""
+            c_ = Counter(r_[i].strip() for r_, _p in data if i < len(r_) and r_[i].strip() not in ("", "-"))
+            return c_.most_common(1)[0][0] if c_ else ""
+        ac = {"id": cl_id or "", "id_src": "ID cluster (nama berkas/folder HPDB)",
+              "name": maj(self._pick(headers, ["CLUSTER_COMMERCIAL_NAME"], "\x00")),
+              "name_src": "HPDB kolom CLUSTER_COMMERCIAL_NAME"}
+        ixk = [self._pick(headers, [a_, b_], "\x00") for a_, b_ in (("SUBDISTRICT", "KELURAHAN"), ("DISTRICT", "KECAMATAN"),
+                                                                   ("CITY", "KOTA"), ("PROVINCE", "PROVINSI"))]
+        cmb = Counter(tuple((r_[i].strip() if i is not None and i < len(r_) else "") for i in ixk) for r_, _p in data)
+        top = cmb.most_common(1)[0][0] if cmb else ("", "", "", "")
+        stt, best = (sf_best or {}).get(top, (None, None))
+        fin = None
+        if best and att and stt != "FINDIM_TIDAK_KONSISTEN":
+            fin, _tr = findim_tulisan(att, best)
+        if fin and len(fin) == 4 and all(fin[:3]):
+            src = "FINDIM %s" % best.get("id", "")
+            ac.update(kel=fin[0], kec=fin[1], kota=fin[2])
+        else:
+            src = "HPDB (belum terverifikasi FINDIM)"
+            ac.update(kel=top[0], kec=top[1], kota=top[2])
+        for k_ in ("kel", "kec", "kota"):
+            ac[k_ + "_src"] = src
+        olt = ""
+        if mine:
+            olt = next((f_.get("olt") for f_ in (near or []) if f_.get("olt")
+                        and (f_["grp"], f_["name"], f_["status"], f_["plan"]) == mine), "") or ""
+        ac["lms"], ac["lms_src"] = olt, ("Funnel %s (Plan_OLT)" % mine[1]) if olt else ""
+        task, cara = _sf.pilih_task(per, semua, cl_id, ac)
+        rep.append("")
+        rep.append("SALESFORCE - isian task APD FTTH Task Management (berkas: %s%s)" % (
+            ", ".join(os.path.basename(f_) for f_ in files[:3]), " +%d" % (len(files) - 3) if len(files) > 3 else ""))
+        res = {"cl_id": cl_id or "", "files": [os.path.basename(f_) for f_ in files], "rows": []}
+        if task is None:
+            txt = ("Task Salesforce untuk ID cluster %s tidak ada di berkas Salesforce (%d task dibaca): pastikan task "
+                   "cluster ini ikut diekspor (filter Report) atau Cluster ID Temporary-nya benar" % (cl_id or "-", len(semua)))
+            rep.append("  [CEK] " + txt)
+            qc.append((data[0][1], "WARN_SALESFORCE_TASK_TIDAK_ADA", txt, None, None, None))
+            res.update(status="TASK TIDAK ADA", seg=("Isian Salesforce", "WARNING", "task cluster ini tidak ada di berkas"))
+            return res
+        beda, lewat = _sf.bandingkan(task, ac)
+        rep.append("  Task %s, stage %s, dari %s%s" % (
+            task.get("task") or "-", task.get("stage") or "-", task.get("_src"),
+            " (dicocokkan dari Cluster Name + kelurahan; ID tidak ditemukan)" if cara == "nama" else ""))
+        bset = {b_[0] for b_ in beda}
+        for k_, lab_ in _sf.KOLOM:
+            sfv_ = (task.get("id") or task.get("tmp") or "") if k_ == "id" else task.get(k_, "")
+            hs_ = "BEDA (reject)" if lab_ in bset else ("tidak dicek: acuan tidak ada" if lab_ in lewat else "sama")
+            rep.append("  %-21s Salesforce '%s' | acuan '%s' (%s) -> %s" % (
+                lab_, sfv_ or "-", ac.get(k_) or "-", ac.get(k_ + "_src") or "-", hs_))
+            res["rows"].append((lab_, sfv_ or "", ac.get(k_) or "", ac.get(k_ + "_src") or "", hs_))
+        for b_ in beda:
+            if b_[0] == "Task Temporary Cluster":
+                rep.append("  %-21s Salesforce '%s' | acuan '%s' -> BEDA (reject)" % b_[:3])
+                res["rows"].append(b_ + ("BEDA (reject)",))
+        if hp_n:
+            # Jumlah Homepass = jumlah HP di HPDB cluster ini (dan KMZ); take out tercatat -> bukan reject
+            n_h_, n_k_, n_t_, n_m_ = hp_n
+            hh_, acu_, n_to_, src_to_ = _sf.cek_homepass(task, n_h_, n_k_, n_t_)
+            sfh_ = task.get("hp") or ""
+            if hh_ == "sama" and n_m_:
+                hs_ = ("sama dengan HPDB, tetapi HPDB masih memuat %d HP take out: setelah dihapus dari HPDB, Jumlah "
+                       "Homepass Salesforce juga harus %d" % (n_m_, n_h_ - n_m_))
+            elif hh_ == "sama":
+                hs_ = "sama" + ((" (take out %d HP tercatat: %s; Salesforce sudah diperbarui)" % (
+                    n_to_, "; ".join(src_to_))) if n_to_ else "")
+            elif hh_ == "take_out":
+                hs_ = "BELUM DIPERBARUI setelah take out (bukan reject)"
+                txt_ = ("Jumlah Homepass Salesforce %s = HPDB %d + %d HP take out (%s): bukan reject; perbarui Jumlah "
+                        "Homepass di Salesforce menjadi %d setelah take out disetujui" % (
+                            sfh_, n_h_, n_to_, "; ".join(src_to_), n_h_))
+                qc.append((data[0][1], "WARN_SALESFORCE_HP_TAKE_OUT", txt_, None, n_to_, 0))
+            else:
+                hs_ = "BEDA (reject)"
+                beda.append(("Jumlah Homepass", str(sfh_).strip(), str(n_h_),
+                             acu_ + ((" + take out %d HP (%s) tidak cocok" % (n_to_, "; ".join(src_to_))) if n_to_ else "")))
+            if n_k_ is not None and n_k_ != n_h_:
+                hs_ += "; HPDB %d dan KMZ %d belum sama (lihat standar 4)" % (n_h_, n_k_)
+            rep.append("  %-21s Salesforce '%s' | acuan '%d' (%s) -> %s" % (
+                "Jumlah Homepass", sfh_ or "-", n_h_, acu_, hs_))
+            res["rows"].append(("Jumlah Homepass", str(sfh_), str(n_h_), acu_, hs_))
+        res["task"] = task.get("task") or ""
+        if beda:
+            qc.append((data[0][1], "SALESFORCE_ISIAN_BEDA",
+                       "Task %s: %s. Perbaiki isian task di Salesforce" % (
+                           task.get("task") or "Salesforce", "; ".join("%s tertulis '%s', seharusnya '%s'" % (
+                               b_[0], b_[1] or "-", b_[2]) for b_ in beda)), None, len(beda), 0))
+            res.update(status="REJECT", seg=("Isian Salesforce", False, "%d kolom beda: %s" % (
+                len(beda), "; ".join("%s '%s' seharusnya '%s'" % (b_[0], b_[1] or "-", b_[2]) for b_ in beda[:3]))))
+        else:
+            res.update(status="SESUAI", seg=("Isian Salesforce", True, "sama dengan data cluster%s" % (
+                (" (tidak dicek: %s)" % ", ".join(lewat)) if lewat else "")))
+        return res
+
     def _pick(self, headers, exact, contains):
         n = [self._norm(h) for h in headers]
         for e in exact:
@@ -4738,6 +4903,27 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             lines.append("Remarks CSV: %s" % rcsv)
         except Exception as e:
             feedback.reportError("REMARKS_BATCH.csv not written: %s" % e, fatalError=False)
+        # 3.15.49: rekap isian Salesforce semua cluster (1 PIC multi-cluster cukup dilihat di satu tabel)
+        sf_all_ = [(r.get("label", nm), r["salesforce"]) for nm, _s, r in rekap if r and r.get("salesforce")]
+        if sf_all_:
+            lines.append("")
+            lines.append("ISIAN SALESFORCE (dibanding data cluster; semua beda = REJECT)")
+            for lb_, s_ in sf_all_:
+                bd_ = [x_ for x_ in s_.get("rows") or [] if x_[4].startswith("BEDA")]
+                lines.append("  %-12s %-34s %-14s %s" % (s_.get("cl_id") or "-", lb_[:34], s_.get("status", "-"), "; ".join(
+                    "%s '%s' -> '%s'" % (x_[0], x_[1] or "-", x_[2]) for x_ in bd_[:3]) or ""))
+            try:
+                import csv as _csv
+                scsv = os.path.join(outdir, "CEK_SALESFORCE_%s.csv" % _dt.datetime.now().strftime("%Y%m%d_%H%M"))
+                with open(scsv, "w", newline="", encoding="utf-8-sig") as fh_:
+                    w_ = _csv.writer(fh_, delimiter=";")
+                    w_.writerow(["cluster_id", "cluster", "task_id", "kolom", "isian_salesforce", "seharusnya", "acuan", "hasil"])
+                    for lb_, s_ in sf_all_:
+                        for x_ in s_.get("rows") or [("-", "", "", "", s_.get("status", ""))]:
+                            w_.writerow([s_.get("cl_id", ""), lb_, s_.get("task", "")] + list(x_))
+                lines.append("Salesforce CSV: %s" % scsv)
+            except Exception as e:
+                feedback.reportError("CEK_SALESFORCE.csv not written: %s" % e, fatalError=False)
         try:
             grp_lines = self._group_reports([r for _n, _s, r in rekap if r and not r.get("gagal")], outdir, o, feedback)
             if grp_lines:
@@ -5639,18 +5825,24 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 return any(HP_RX.search(f) for f in folders) and classify(folders) not in ("pole", "route")
             # titik di sub-folder EVIDANCE/EVIDENCE di dalam folder HP = HP bertanda foto bukti (aplikasi Map Marker
             # menamai '?-79'); dipakai untuk memasangkan baris HPDB, tetapi titik foto yang tidak berpasangan tidak dianggap HP
+            # 3.15.49 (arahan pengguna 14 Des 2026): titik di folder TAKE OUT = HP yang dikeluarkan karena bermasalah;
+            # bukan HP cluster (tidak dihitung, tidak dipasangkan ke HPDB), dicatat terpisah untuk cek jumlah homepass
+            kmz_to_ = [(geom, nm) for folders, nm, kind, geom in feats
+                       if kind == "point" and any(TAKE_OUT_RX.search(f) for f in folders)
+                       and classify(folders) not in ("pole", "route")]
             kmz_hp = [(geom, nm) for folders, nm, kind, geom in feats
                       if kind == "point" and _is_hp_pt(folders)
-                      and not any(EVID_RX.search(f) for f in folders)]
+                      and not any(EVID_RX.search(f) or TAKE_OUT_RX.search(f) for f in folders)]
             # titik di folder 'DUPLIKAT ... (ERROR)' sudah ditandai surveyor sebagai duplikat: tetap dihitung sebagai
             # HP duplikat KMZ, tetapi tidak dilaporkan lagi sebagai 'HP KMZ tidak ada di HPDB' (hindari hitung ganda)
             kmz_dupf = {j for j, (folders, nm, kind, geom) in enumerate(
                 [x for x in feats if x[2] == "point" and _is_hp_pt(x[0])
-                 and not any(EVID_RX.search(f) for f in x[0])]) if any(DUPF_RX.search(f) for f in folders)}
+                 and not any(EVID_RX.search(f) or TAKE_OUT_RX.search(f) for f in x[0])])
+                if any(DUPF_RX.search(f) for f in folders)}
             n_main = len(kmz_hp)
             kmz_hp += [(geom, nm) for folders, nm, kind, geom in feats
                        if kind == "point" and _is_hp_pt(folders)
-                       and any(EVID_RX.search(f) for f in folders)]
+                       and any(EVID_RX.search(f) for f in folders) and not any(TAKE_OUT_RX.search(f) for f in folders)]
             kmz_ev0 = n_main
             # folder foto/dokumentasi di LUAR folder HP (mis. 'EVIDEN', 'Dokumentasi', 'Evidence' sejajar folder HP):
             # foto umum lokasi, bukan foto per rumah -> hanya dilaporkan, tidak dipakai untuk cek 'HP tanpa foto'.
@@ -5737,6 +5929,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             pole_path = road_path = cluster_kmz
         else:
             own_bnd, kmz_hp = [], []
+            kmz_to_ = []
             excl_bnd = []
             bnd_tebak = None
             own_bnd_name = ""
@@ -6324,7 +6517,36 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             import drop_bebas as _dbb
         _bld_st = {}
 
+        try:
+            from . import overture as _bov
+        except ImportError:
+            import overture as _bov
+
+        def _bld_cek_(bl_):
+            bo_ = _dbb.Bangunan([[(x_ * _kx_a, y_ * _ky_a) for x_, y_ in b_["pts"]] for b_ in bl_])
+            return bo_, _dbb.cakupan(bo_, [_m(p_) for _r_, p_ in data])
+
+        def _bld_set_(bl_, src_b, cdir_b, bb_b):
+            # cadangan OSM (Overture tidak terjangkau / belum lengkap): dipakai hanya bila >= 50 % rumah HP terpetakan
+            bl_ = list(bl_ or [])
+            bo_, ck_ = _bld_cek_(bl_) if bl_ else (None, 0.0)
+            ov_ck_, ov_src_ = _bld_st.get("ov", (0.0, ""))
+            if ck_ < _dbb.CAKUP_MIN:
+                _bld_st["src"] = ("denah bangunan belum lengkap di wilayah ini (rumah HP terpetakan: Overture %.0f %%, "
+                                  "OSM %.0f %%; %s; %s)" % (100 * ov_ck_, 100 * ck_, ov_src_ or "Overture tidak dicoba",
+                                                           src_b or "OSM tidak tersedia"))
+                return None
+            _bld_st["v"] = bo_
+            _bld_st["src"] = ("%d bangunan, %.0f %% rumah HP terpetakan, %s (cadangan: %s)"
+                              % (len(bl_), 100 * ck_, src_b, ov_src_ or "Overture tidak dicoba"))
+            return bo_
+
         def _bld_get_():
+            # 3.15.49 (kajian BANYUMAS PERUMNAS TELUK & CIANJUR MUKA RW 05, 14 Des 2026). Sumber UTAMA = denah Overture Maps
+            # (bangunan OSM + Microsoft + Google Open Buildings, konflasi tanpa poligon ganda; ubin +-0,7 MB, Python murni):
+            # data dan hasil IDENTIK di plugin QGIS, Simpul dan Seranta Web, dan lebih lengkap dari OSM saja (Banyumas 90 %
+            # vs 79 % rumah HP terpetakan). Cadangan bila Overture tidak terjangkau: paket OSM lokal -> server Overpass.
+            # Denah hanya dipakai bila >= 50 % rumah HP cluster terpetakan; selain itu peringatan cek manual (bukan reject).
             if "v" in _bld_st:
                 return _bld_st["v"]
             _bld_st["v"], _bld_st["src"] = None, "tidak dicek"
@@ -6337,8 +6559,25 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 except Exception as e_cr:
                     _log.note(e_cr)
                     cdir_b = None
-                feedback.setProgressText("Denah bangunan OpenStreetMap (panjang drop yang tidak melintas rumah lain)")
-                # urutan sumber: paket offline lokal (dari .osm.pbf, < 1 s) -> cache/server Overpass -> antrean ekstrak
+                feedback.setProgressText("Denah bangunan Overture Maps (panjang drop yang tidak melintas rumah lain; "
+                                         "sekali per wilayah, +-3 detik per 2,4 km)")
+                ov_, src_v = None, ""
+                try:
+                    ov_, src_v = _bov.load(cdir_b, bb_b, cari_lain=[funnel_dir] if funnel_dir else [])
+                except Exception as e_ov:
+                    _log.note(e_ov)
+                    src_v = "denah Overture: %s" % str(e_ov)[:100]
+                if ov_:
+                    bo_v, ck_v = _bld_cek_(ov_)
+                    _bld_st["ov"] = (ck_v, src_v)
+                    if ck_v >= _dbb.CAKUP_MIN:
+                        _bld_st["v"] = bo_v
+                        _bld_st["src"] = "%d bangunan, %.0f %% rumah HP terpetakan, %s" % (len(ov_), 100 * ck_v, src_v)
+                        return bo_v
+                else:
+                    _bld_st["ov"] = (0.0, src_v or "denah Overture kosong di wilayah ini")
+                feedback.setProgressText("Denah bangunan OpenStreetMap (cadangan)")
+                # cadangan: paket offline lokal (dari .osm.pbf, < 1 s) -> cache/server Overpass -> antrean ekstrak
                 bl_ = None
                 try:
                     bl_, src_b = _dbb.load_paket(cdir_b, bb_b)
@@ -6346,19 +6585,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     _log.note(e_pk)
                     bl_ = None
                 if bl_:
-                    _bld_st["v"] = _dbb.Bangunan([[(x_ * _kx_a, y_ * _ky_a) for x_, y_ in b_["pts"]] for b_ in bl_])
-                    _bld_st["src"] = "%d bangunan, %s" % (len(bl_), src_b)
-                    return _bld_st["v"]
+                    return _bld_set_(bl_, src_b, cdir_b, bb_b)
                 # tunggu server paling lama 10 detik (sekali per wilayah; berikutnya dari cache 30 hari; gagal = tidak
                 # dicoba lagi 30 menit) dan terpisah dari pemutus sirkuit jalan/rel/gang: data bangunan tidak boleh
                 # memperlambat atau mengubah cek lain
                 bl_, src_b = _osm.fetch(bb_b, cdir_b, feedback, prefix="osm_bangunan", query=_dbb.query,
                                         parser=_dbb.parse, keep=_dbb.keep, limit_s=10.0, isolate=True)
-                if bl_:
-                    _bld_st["v"] = _dbb.Bangunan([[(x_ * _kx_a, y_ * _ky_a) for x_, y_ in b_["pts"]] for b_ in bl_])
-                    _bld_st["src"] = "%d bangunan, %s" % (len(bl_), src_b)
-                else:
-                    _bld_st["src"] = str(src_b)[:160] if bl_ is None else "OpenStreetMap belum memetakan bangunan di wilayah ini"
+                if not bl_:
+                    src_o_ = str(src_b)[:160] if bl_ is None else "OpenStreetMap belum memetakan bangunan di wilayah ini"
+                _bld_set_(bl_, src_b if bl_ else src_o_, cdir_b, bb_b)
+                if not bl_:
                     if bl_ is None:
                         # server gagal: wilayah dicatat; bila ada .osm.pbf, paket bangunan diekstrak di latar belakang
                         # QGIS setelah jendela Survey QC ditutup -> run berikutnya akurat tanpa server
@@ -6371,7 +6607,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 _bld_st["src"] = "galat: %s" % str(e_bl)[:100]
             return _bld_st["v"]
         own_pole_m_ = {("P", i_): _m(q_) for i_, q_ in enumerate(poles)} if _ak is not None else {}
-        n_deep = n_via = n_via_ok = 0
+        n_deep = n_via = n_via_ok = n_via_cek_ = 0
         via_ok_l_ = []
         for k_, (r, p) in enumerate(data):
             qi, d = nearest_idx(p)
@@ -6413,6 +6649,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         how_ = "jalur siku; tarikan serong melintas rumah lain"
                     thr_ = hp_max
                 else:
+                    # 3.15.49 (kajian 14 Des 2026: tanpa denah, 22 dari 30 temuan jalur siku di 2 cluster nyata keliru -
+                    # drop sebenarnya 15-48 m): jalur siku hanya menyusuri satu ruas jalur terdekat, jadi bukan ukuran
+                    # pasti -> peringatan 'cek manual', bukan alasan reject
                     how_ = "jalur siku; denah bangunan tidak tersedia, cek manual"
                     thr_ = hp_max + via_margin
                 if L_ <= thr_:
@@ -6425,15 +6664,27 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 if pk2_ and pk2_[0] == "P":
                     pq_ = poles[pk2_[1]]
                     ln_ = [p] + ([QgsPointXY(rb_[0] / _kx_a, rb_[1] / _ky_a)] if rb_ else []) + [pq_]
+                if bld_ is None:
+                    n_via -= 1          # dihitung di atas; ini bukan temuan reject
+                    n_via_cek_ += 1
+                    qc.append((p, "WARN_HP_JAUH_LEWAT_JALUR",
+                               "%s (baris %d HPDB): lurus %.0f m ke %s; menyusuri jalur %.1f m dari %s (perkiraan kasar, "
+                               "%s). Bukan alasan reject: cek manual di citra apakah tarikan dari %s melintas rumah lain; "
+                               "tikor %.6f, %.6f" % (hid_, meta[k_][0], d, names[qi], L_, pn_, _bld_st.get("src", "-")[:90],
+                                                     names[qi], p.y(), p.x()), ln_, round(L_, 1), hp_max))
+                    continue
                 qc.append((p, "HP_JAUH_LEWAT_JALUR",
                            "%s (baris %d HPDB): lurus %.0f m ke %s, drop tanpa melintas rumah lain %.1f m dari %s "
                            "(%s; batas %.0f m); tikor %.6f, %.6f"
                            % (hid_, meta[k_][0], d, names[qi], L_, pn_, how_, hp_max, p.y(), p.x()),
                            ln_, round(L_, 1), hp_max))
-        if n_via or n_via_ok:
+        if n_via or n_via_ok or n_via_cek_:
             rep.append("  Drop lewat jalur (3.15.48, tarikan terpendek bebas bangunan): %d HP > batas, %d HP jalur siku > %.0f m "
-                       "tetapi drop sebenarnya dalam batas; denah bangunan: %s" % (n_via, n_via_ok, hp_max,
-                                                                                 _bld_st.get("src", "tidak diperlukan")))
+                       "tetapi drop sebenarnya dalam batas%s; denah bangunan: %s" % (
+                           n_via, n_via_ok, hp_max,
+                           ("; %d HP perlu cek manual (jalur siku > %.0f m, tanpa denah bangunan tidak bisa dipastikan; "
+                            "bukan alasan reject)" % (n_via_cek_, hp_max + via_margin)) if n_via_cek_ else "",
+                           _bld_st.get("src", "tidak diperlukan")))
             if via_ok_l_:
                 rep.append("    tidak dijadikan temuan: " + "; ".join(via_ok_l_))
 
@@ -6459,20 +6710,36 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     cdir_a = _cache_root()
                 except Exception:
                     cdir_a = None
-                feedback.setProgressText("Jalan lokal OpenStreetMap (akses drop rumah lewat jalan depan)")
-                # urutan sumber: paket offline (.osm.pbf Geofabrik di folder referensi) -> cache -> server -> cache lama
-                rl_, pk_name_ = None, ""
+                feedback.setProgressText("Jalan lokal (akses drop rumah lewat jalan depan)")
+                # 3.15.49: sumber UTAMA = jalan Overture Maps (turunan OpenStreetMap, semua kelas sampai gang/setapak; ubin
+                # +-1 MB, Python murni) -> data & hasil SAMA di plugin QGIS, Simpul dan Seranta Web, tidak bergantung
+                # server Overpass yang sering menolak. Cadangan: paket offline (.osm.pbf) -> cache -> server -> cache lama
+                rl_, pk_name_, src_a = None, "", ""
                 try:
-                    rl_, pk_name_ = _adrop.load_paket(_adrop.find_paket(funnel_dir, cdir_a, feedback), bb_a)
-                except Exception as e_pk:
-                    _log.note(e_pk)
+                    try:
+                        from . import overture as _ovj
+                    except ImportError:
+                        import overture as _ovj
+                    rl_, src_ov_ = _ovj.load_jalan(cdir_a, bb_a, cari_lain=[funnel_dir] if funnel_dir else [])
+                    if rl_:
+                        src_a = src_ov_
+                    else:
+                        rl_ = None
+                except Exception as e_ovj:
+                    _log.note(e_ovj)
                     rl_ = None
-                if rl_ is not None:
+                if rl_ is None:
+                    try:
+                        rl_, pk_name_ = _adrop.load_paket(_adrop.find_paket(funnel_dir, cdir_a, feedback), bb_a)
+                    except Exception as e_pk:
+                        _log.note(e_pk)
+                        rl_ = None
+                if not src_a and rl_ is not None:
                     m_pk = re.search(r"_(\d{9,11})\.gpkg$", pk_name_)
                     src_a = "paket offline OpenStreetMap%s" % (
                         (" (berkas .pbf %s)" % _dt.datetime.fromtimestamp(int(m_pk.group(1))).strftime("%d-%m-%Y"))
                         if m_pk else "")
-                else:
+                elif not src_a:
                     rl_, src_a = _osm.fetch(bb_a, cdir_a, feedback, prefix="osm_lokal", query=_adrop.local_query,
                                             parser=_adrop.parse_local, keep=_adrop.keep_local)
                 if rl_ is None or not rl_:
@@ -6504,9 +6771,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         code_ = "HP_DROP_LEWAT_JALAN_DEPAN" if err_ else "WARN_HP_DROP_LEWAT_JALAN_DEPAN"
                         if err_:
                             n_err_ad += 1
-                            # temuan akses yang lebih lemah untuk rumah yang sama digantikan temuan ini
-                            qc[:] = [q_ for q_ in qc if not (q_[0] == p and q_[1] in ("HP_JAUH_LEWAT_JALUR",
-                                                                                       "INFO_HP_AKSES_DALAM"))]
+                            # temuan akses yang lebih lemah untuk rumah yang sama digantikan temuan ini - HANYA bila
+                            # aturan ini aktif. 3.15.49: sejak aturan dicabut (3.15.36) penghapusan ini menghilangkan
+                            # reject 'lewat jalur' yang sah tanpa pengganti, dan hasil QC jadi bergantung pada data jalan
+                            # lokal (TOMOHON KAKASKASEN 2, HP 57: 61,6 m lewat jalur hilang dengan cache OSM lama)
+                            if AKSES_DROP_AKTIF:
+                                qc[:] = [q_ for q_ in qc if not (q_[0] == p and q_[1] in ("HP_JAUH_LEWAT_JALUR",
+                                                                                           "INFO_HP_AKSES_DALAM"))]
                         else:
                             n_warn_ad += 1
                         if AKSES_DROP_AKTIF:
@@ -6767,6 +7038,26 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         rep.append("HPDB vs KMZ (HOMEPASS)")
         n_kmz = len(kmz_hp)
         kmz_pair_ = {}      # 3.15.31: indeks baris HPDB -> (titik, nama) titik KMZ rumah yang sama (untuk cek Funnel)
+        to_masih_n_ = 0     # 3.15.49: HP take out yang masih tercatat di HPDB
+        if kmz_to_:
+            # 3.15.49: HP TAKE OUT (dikeluarkan karena bermasalah) harus sudah dihapus dari HPDB
+            rep.append("  HP TAKE OUT (KMZ)  : %d titik di folder TAKE OUT (tidak dihitung sebagai HP cluster)" % len(kmz_to_))
+            if not kmz_only and data:
+                da_to_ = QgsDistanceArea()
+                da_to_.setEllipsoid("WGS84")
+                masih_ = []
+                for g_, nm_ in kmz_to_:
+                    for k_, (r_, p_) in enumerate(data):
+                        if abs(p_.x() - g_.x()) < 3e-5 and abs(p_.y() - g_.y()) < 3e-5 and da_to_.measureLine(p_, g_) <= 1.5:
+                            masih_.append((meta[k_][0], nm_ or "-", p_))
+                            break
+                to_masih_n_ = len(masih_)
+                if masih_:
+                    txt_ = ("%d HP TAKE OUT masih ada di HPDB (baris %s; titik KMZ %s): hapus dari HPDB karena sudah "
+                            "dikeluarkan dari cluster" % (len(masih_), _tambah.rows_compact([a_ for a_, _b, _p in masih_], 8),
+                                                         ", ".join(b_ for _a, b_, _p in masih_[:5])))
+                    rep.append("  [CEK] " + txt_)
+                    qc.append((masih_[0][2], "WARN_HP_TAKE_OUT_MASIH_DI_HPDB", txt_, None, len(masih_), 0))
         if kmz_only:
             n_kmz = len(data)
             rep.append("  DILEWATI: tidak ada HPDB (mode QC KMZ saja). HP duplikat di KMZ: %d koordinat sama, "
@@ -7223,6 +7514,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         rep.append("")
         rep.append("ADMINISTRASI HPDB vs FINDIM (hpdb attributes)")
         att, findim_ids, olt_reg = None, set(), None
+        sf_best_ = {}       # 3.15.49: (kel, kec, kota, prov) HPDB -> (status, baris FINDIM) untuk acuan cek Salesforce
         findim_stale_ = False       # FINDIM > 90 hari: 'ID tidak ada di OLT CLUSTER' jadi catatan, bukan alasan reject
         if kmz_only:
             rep.append("  DILEWATI: tidak ada HPDB (mode QC KMZ saja)")
@@ -7320,6 +7612,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     " (ejaan kelurahan HPDB sesuai data resmi Kemendagri; FINDIM menulis beda)" if ejaan_ == "FINDIM_SALAH"
                     else " (ejaan kelurahan HPDB beda; FINDIM dan Kemendagri sama-sama menulis '%s')" % nama_kel(best["kmd_sama"]["kel"])
                     if ejaan_ == "HPDB_SALAH" else ""))
+                sf_best_[(kel, kec, city, prov)] = (stt, best)
                 if stt == "OK":
                     ok_cmb_.add((kel, kec, city, prov))
                 if ejaan_ == "FINDIM_SALAH":
@@ -8290,10 +8583,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 segs_p_, keys_p_ = _akses_mod.graf_jaringan(lines_p_, poles_p_, _lintas.POLE_ROUTE_M)
                                 return _akses_mod.Akses(segs_p_, keys_p_), mm_, nm_p_, dict(poles_p_)
                             for i_q, it_ in enumerate(list(qc) if pole_cover_ else []):
-                                if it_[1] not in ("HP_JAUH_DARI_TIANG", "HP_JAUH_LEWAT_JALUR"):
+                                if it_[1] not in ("HP_JAUH_DARI_TIANG", "HP_JAUH_LEWAT_JALUR", "WARN_HP_JAUH_LEWAT_JALUR"):
                                     continue
                                 px_, py_ = it_[0].x(), it_[0].y()
-                                if it_[1] == "HP_JAUH_LEWAT_JALUR":
+                                if it_[1] in ("HP_JAUH_LEWAT_JALUR", "WARN_HP_JAUH_LEWAT_JALUR"):
                                     # 3.15.47 (arahan pengguna 12 Des 2026: lewat jalur > batas = reject): 1 PIC boleh drop
                                     # dari tiang saudara, jadi jarak lewat jalur dinilai ulang pada jaringan gabungan. <= batas
                                     # + galat GPS (ambang yang sama dengan deteksi) -> catatan; selebihnya tetap reject.
@@ -8335,7 +8628,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     elif via_p_ is not None:
                                         # nilai temuan = drop terpendek yang mungkin (jaringan 1 PIC bila lebih pendek)
                                         v_p_ = round(via_p_, 1) if it_[4] is None or via_p_ < it_[4] else it_[4]
-                                        qc[i_q] = (it_[0], it_[1], it_[2].replace(
+                                        # 3.15.49: tanpa denah bangunan yang lengkap tetap peringatan cek manual
+                                        k_p_ = "WARN_HP_JAUH_LEWAT_JALUR" if bld_p_ is None else it_[1]
+                                        qc[i_q] = (it_[0], k_p_, it_[2].replace(
                                             " HPDB):", " HPDB): 1 PIC tetap %.1f m;" % via_p_, 1), it_[3], v_p_) + \
                                             tuple(it_[5:])
                                     continue
@@ -10026,6 +10321,21 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             # di laporan HTML kartu standar 3 tampil 'belum diverifikasi' dan temuan RT/RW mudah terlewat)
             ok3_ = False if rtrw_seg[1] == "WARNING" else std[3][0]
             std[3] = (ok3_, seg_text([("Kelurahan/kecamatan vs FINDIM", std[3][0], std[3][1]), rtrw_seg]))
+        # ===== 3.15.49: isian task Salesforce vs data cluster (arahan pengguna 14 Des 2026) =====
+        sf_res_ = None
+        if not kmz_only and data:
+            try:
+                n_kmz_sf_ = (kmz_ev0 - len(locals().get("kmz_dupf") or ())) if kmz_ev0 else None
+                sf_res_ = self._cek_salesforce(outdir, funnel_dir, cl_id, data, headers, sf_best_,
+                                               locals().get("att"), mine, near, qc, rep, feedback,
+                                               hp_n=(len(data), n_kmz_sf_, len(kmz_to_), to_masih_n_))
+            except Exception as e:
+                rep.append("  ! Cek Salesforce gagal: %s" % str(e)[:160])
+                _log.note(e)
+            if sf_res_ and sf_res_.get("seg") and 3 in std:
+                sg_ = sf_res_["seg"]
+                std[3] = (False if sg_[1] in (False, "WARNING") else std[3][0],
+                          "%s | %s" % (std[3][1], seg_text([sg_])) if std[3][1] else seg_text([sg_]))
         # ===== 8. BAKP (izin warga) =====
         bk_mode = opt.get("bakp", 0)
         bres = None
@@ -10570,7 +10880,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         except Exception as e:
             _log.note(e)
         return {"inp": inp, "kode": kode, "hp": len(data), "poles": len(poles), "laporan": lap_html,
-                "remarks": rmk, "cl_id": cl_id, "label": cluster_label(outdir, hpdb),
+                "remarks": rmk, "cl_id": cl_id, "label": cluster_label(outdir, hpdb), "salesforce": sf_res_,
                 "std_rows": std_rows_, "findings": find_, "kmz_only": kmz_only,
                 "word": os.path.join(inp, word_name) if word_name and not os.path.isabs(str(word_name)) else word_name,
                 "pic": [g_["label"] for g_ in pic_group], "dir": outdir,

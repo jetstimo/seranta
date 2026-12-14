@@ -574,6 +574,11 @@ TOOL1_KIND = [
     ("INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR", "ID cluster belum ada di FINDIM, tetapi lebih baru dari semua ID di file FINDIM "
      "yang dipakai: kemungkinan cluster baru yang belum terdaftar.", "Minta FINDIM terbaru sebelum menolak karena ID."),
     ("HP_JAUH_DARI_TIANG", "Rumah terlalu jauh dari tiang terdekat.", "Tambahkan tiang di dekat rumah atau periksa koordinat rumah."),
+    ("WARN_HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi bila diukur menyusuri jalur "
+     "kabel lebih dari batas. Denah bangunan OpenStreetMap tidak tersedia atau belum lengkap di wilayah ini, jadi "
+     "Seranta tidak bisa memastikan apakah tarikan lurus melintas rumah lain. Bukan alasan reject (sejak 3.15.49).",
+     "Lihat citra satelit/street view: bila tarikan dari tiang terdekat tidak melintas atap rumah lain, abaikan. Bila "
+     "melintas, tambahkan tiang di depan rumah itu. Agar terukur otomatis, sediakan paket peta offline (.osm.pbf)."),
     ("HP_JAUH_LEWAT_JALUR", "Garis lurus rumah ke tiang masih di bawah batas, tetapi garis itu melintas di atas rumah "
      "lain, dan tarikan drop terpendek yang tidak melintas rumah lain (lurus, atau menyusuri jalur lalu serong ke "
      "rumah; denah bangunan OpenStreetMap) melebihi batas. Alasan reject sejak 3.15.47; cara ukur sejak 3.15.48.",
@@ -703,6 +708,23 @@ TOOL1_KIND = [
      "(tanpa data Kemendagri).",
      "Salin tulisan persis dari FINDIM (yang disebut di bukti). HPDB perbaikan di folder HPDB_PERBAIKAN hasil QC sudah "
      "disamakan dengan FINDIM."),
+    ("SALESFORCE_ISIAN_BEDA", "REJECT: isian task di Salesforce (APD FTTH Task Management) tidak sama dengan data "
+     "cluster. Acuan: Cluster ID Temporary = ID cluster di nama berkas/folder HPDB; Cluster Name = CLUSTER_COMMERCIAL_NAME "
+     "di HPDB; Kota, Kecamatan, Kelurahan = tulisan FINDIM; Cluster ID LMS = Plan_OLT di Funnel cluster ini (mis. 'KOTA "
+     "LHOKSEUMAWE POP 1'). Huruf besar/kecil dan spasi ganda diabaikan; ejaan, tanda baca dan nomor harus sama.",
+     "Perbaiki isian task di Salesforce sesuai kolom 'seharusnya' di laporan (atau CEK_SALESFORCE_*.csv untuk satu batch). "
+     "Bila yang salah justru HPDB, perbaiki HPDB dulu lalu jalankan ulang."),
+    ("WARN_SALESFORCE_HP_TAKE_OUT", "Jumlah Homepass di Salesforce masih angka sebelum take out: sama dengan jumlah HP "
+     "di HPDB ditambah HP yang di-take out (titik di folder TAKE OUT pada KMZ atau catatan 'take out N HP' di Remark "
+     "Salesforce). Bukan alasan reject.", "Setelah take out disetujui, ubah Jumlah Homepass di Salesforce menjadi jumlah "
+     "HP di HPDB."),
+    ("WARN_HP_TAKE_OUT_MASIH_DI_HPDB", "Titik HP di folder TAKE OUT pada KMZ masih ada di HPDB (koordinat sama, <= 1,5 m). "
+     "HP yang dikeluarkan harus dihapus dari HPDB supaya jumlah HP benar.", "Hapus baris HP itu dari HPDB, atau pindahkan "
+     "titiknya keluar dari folder TAKE OUT bila ternyata tidak jadi dikeluarkan."),
+    ("WARN_SALESFORCE_TASK_TIDAK_ADA", "Ada berkas Salesforce di folder, tetapi task untuk ID cluster ini tidak ada di "
+     "dalamnya (biasanya filter Report tidak memuat task ini, atau Cluster ID Temporary di Salesforce salah ketik dan "
+     "Cluster Name-nya juga beda).", "Ekspor ulang Report dengan filter yang memuat task ini, atau periksa Cluster ID "
+     "Temporary di Salesforce."),
     ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
      "baru), jadi tulisan wilayah belum bisa dipastikan identik. Bukan alasan reject; daftar wilayah di template HPDB "
      "ditampilkan sebagai pembanding.", "Minta FINDIM terbaru bila perlu kepastian."),

@@ -14,6 +14,11 @@ Semua koordinat dalam meter (proyeksi lokal). Copyright (C) 2026 Joseph Edward T
 import heapq
 import math
 
+# Ruas lain selain yang terdekat TIDAK dipakai (0): jalan masuk dari ruas itu belum tentu bebas rumah lain. Uji 3.15.49
+# dengan 10 m menghapus 4 temuan TOMOHON yang sudah dipastikan reject; ruas mana pun dengan tarikan yang terbukti bebas
+# bangunan sudah dinilai drop_bebas.ukur. Parameter tetap ada untuk kajian.
+SLACK_M = 0.0
+
 
 def _proj(p, a, b):
     ax, ay = a
@@ -75,22 +80,45 @@ class Akses(object):
             r *= 2
         return best if best and best[0] <= rmax else None
 
-    def access(self, p):
-        """(jarak masuk dari jalur, jarak tiang->rumah lewat jalur, kunci tiang) atau None bila tidak terhubung."""
+    def _lewat(self, s, d, t):
+        """[(jarak tiang->rumah lewat ruas s dengan jarak masuk d di posisi t, kunci tiang)]."""
+        a, b, pa, pb, L = self.segs[s]
+        opts = []
+        if a in self.to_pole:
+            opts.append((self.to_pole[a][0] + t * L + d, self.to_pole[a][1]))
+        if b in self.to_pole:
+            opts.append((self.to_pole[b][0] + (1 - t) * L + d, self.to_pole[b][1]))
+        return opts
+
+    def access(self, p, slack=SLACK_M):
+        """(jarak masuk dari jalur, jarak tiang->rumah lewat jalur, kunci tiang) atau None bila tidak terhubung.
+
+        slack > 0 (kajian saja): ruas lain yang jarak masuknya <= terdekat + slack ikut dihitung, tanpa bukti bebas
+        bangunan - karena itu bawaannya 0 (lihat SLACK_M)."""
         ft = self.foot(p)
         if ft is None:
             return None
         h, s, t = ft
-        a, b, pa, pb, L = self.segs[s]
-        opts = []
-        if a in self.to_pole:
-            opts.append((self.to_pole[a][0] + t * L, self.to_pole[a][1]))
-        if b in self.to_pole:
-            opts.append((self.to_pole[b][0] + (1 - t) * L, self.to_pole[b][1]))
+        opts = self._lewat(s, h, t)
+        if slack > 0:
+            r = h + slack
+            k = int(r // self.cell) + 1
+            cx, cy = int(p[0] // self.cell), int(p[1] // self.cell)
+            seen = {s}
+            for i in range(cx - k, cx + k + 1):
+                for j in range(cy - k, cy + k + 1):
+                    for s2 in self.grid.get((i, j), ()):
+                        if s2 in seen:
+                            continue
+                        seen.add(s2)
+                        _a, _b, pa, pb, _L = self.segs[s2]
+                        d2, t2, _q = _proj(p, pa, pb)
+                        if d2 <= r:
+                            opts.extend(self._lewat(s2, d2, t2))
         if not opts:
             return h, None, None
-        along, pole = min(opts, key=lambda o: (o[0], str(o[1])))
-        return h, along + h, pole
+        via, pole = min(opts, key=lambda o: (o[0], str(o[1])))
+        return h, via, pole
 
 
 def graf_jaringan(lines, poles, tol, cell=50.0):

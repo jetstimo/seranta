@@ -71,6 +71,8 @@ PRIORITY = [
     "HPDB_HEADER_TIDAK_SESUAI", "HPDB_SHEET_TIDAK_SESUAI", "HPDB_ISIAN_WAJIB_SALAH", "HPDB_KODE_POS_BEDA_FINDIM", "KMZ_FOLDER_POLE_TIDAK_SESUAI",  # 3.15.18
     "HPDB_WILAYAH_BEDA_FINDIM",                                                                    # 3.15.21 reject
     "HPDB_ISI_DI_LUAR_TABEL",                                                                      # 3.15.23 reject
+    "SALESFORCE_ISIAN_BEDA",                                                                       # 3.15.49 reject
+    "WARN_HP_TAKE_OUT_MASIH_DI_HPDB",                                                              # 3.15.49 warning
     "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
     "WARN_POLE_SHEET_BEDA_KMZ", "WARN_CLUSTER_NAME_KOSONG",
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
@@ -839,6 +841,13 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "wilayah HPDB tidak identik FINDIM (%d baris): %s" % (
                 nn, ", ".join("%s '%s' seharusnya '%s'" % (k_.lower(), a_, b_) for k_, a_, b_ in ms[:3]) or "kolom AC-AF"),
                 "wilayah HPDB tidak identik FINDIM", blocking=True)
+        elif key == "SALESFORCE_ISIAN_BEDA":
+            # 3.15.49 (arahan pengguna 14 Des 2026): isian task Salesforce wajib sama dengan data cluster; beda = reject
+            ms = re.findall(r"(Cluster ID Temporary|Task Temporary Cluster|Jumlah Homepass|Cluster Name|Kota|Kecamatan|Kelurahan|Cluster ID LMS) tertulis "
+                            r"'([^']*)', seharusnya '([^']*)'", L[0]["ket"] or "")
+            add(key, "isian Salesforce beda: %s" % (
+                ", ".join("%s '%s' seharusnya '%s'" % (k_, a_ or "-", b_) for k_, a_, b_ in ms[:3]) or "lihat laporan"),
+                "isian Salesforce beda %d kolom" % max(1, len(ms)), blocking=True)
         elif key == "HPDB_ISI_DI_LUAR_TABEL":
             # 3.15.23 (arahan pengguna 4 Des 2026, DUSUN DARUSSALAM): catatan kerja di samping tabel HPDB = reject
             ket_ = L[0]["ket"] or ""
@@ -1018,6 +1027,8 @@ class _Ph(tuple):
 # keseluruhannya'"). Satu kalimat pendek per jenis masalah, tanpa nomor baris/angka rinci; rincian tetap di REMARKS.txt,
 # laporan dan QC_TEMUAN. {c} = nama cluster lain, {lim} = batas yang dilanggar.
 SIMPLE = {
+    "SALESFORCE_ISIAN_BEDA": "isian task Salesforce (ID/nama cluster, wilayah, Cluster ID LMS atau jumlah homepass) belum sama dengan data cluster",
+    "WARN_HP_TAKE_OUT_MASIH_DI_HPDB": "ada homepass take out yang masih tercatat di HPDB",
     "CLUSTER_LAIN_DIGABUNG": "ada data cluster lain yang ikut tergabung di cluster ini",
     "BOUNDARY_MEMUAT_CLUSTER_LAIN": "boundary masih boundary induk (memuat cluster lain)",
     "HP_DUPLIKAT_LINTAS_CLUSTER": "ada homepass duplikat dengan cluster {c}",

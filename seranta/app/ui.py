@@ -650,6 +650,11 @@ class MainWindow(QMainWindow):
             self.bar.pushInfo("Seranta", "Pengaturan dari QGIS dibawa: folder referensi, template HPDB, peta dasar.")
         if update_check:
             QTimer.singleShot(4000, self._auto_check)
+        try:        # 3.15.49: cache Funnel/Design Lite disiapkan di latar belakang -> Survey QC pertama tidak menunggu
+            from seranta import data_jalan_ui as _dj_ref
+            QTimer.singleShot(6000, lambda: _dj_ref.siapkan_referensi(self.shim))
+        except Exception as e_ref:      # noqa: BLE001
+            print("siapkan referensi:", e_ref)
 
     def _home(self):
         """Beranda plugin (status data referensi + langkah kerja) disematkan sebagai halaman."""

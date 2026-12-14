@@ -1,0 +1,8 @@
+rel_nonaktif_osm.json.gz: jalur kereta api NONAKTIF di Indonesia (OSM railway=disused/abandoned/preserved/razed dan tag
+siklus hidup disused:/abandoned:/razed:railway, historic=railway), disaring dengan aturan yang sama seperti mesin Seranta
+(jalan_osm.classify == 'rel_nonaktif').
+Sumber: ekstrak OpenStreetMap indonesia-latest.osm.pbf (Geofabrik), data tanggal 27-11-2026. Diperbarui tiap rilis Seranta.
+
+Data (c) kontributor OpenStreetMap, tersedia di bawah Open Database License (ODbL) 1.0:
+https://www.openstreetmap.org/copyright  -  https://opendatacommons.org/licenses/odbl/1-0/
+Basis data turunan ini juga tersedia di bawah ODbL 1.0.

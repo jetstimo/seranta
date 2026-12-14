@@ -160,6 +160,40 @@ def siapkan_bangunan(iface):
         return None
 
 
+def siapkan_referensi(iface):
+    """3.15.49: cache Funnel / Design Lite / feeder terbaru dibangun di latar belakang QGIS (QgsTask, tanpa jendela)
+    beberapa detik setelah QGIS terbuka dan setelah folder referensi dipilih, agar Survey QC pertama tidak menunggu."""
+    try:
+        from . import buat_input_desain as B
+    except ImportError:
+        import buat_input_desain as B
+    try:
+        from qgis.core import QgsApplication, QgsSettings, QgsTask
+        st = QgsSettings()
+        ref = st.value("seranta/ref_dir", "") or st.value("seranta/funnel_dir", "") or ""
+        if not ref or not os.path.isdir(ref) or any(t_.description().startswith("Seranta: reference") for t_ in _TASKS):
+            return None
+
+        def work(task):
+            return B.siapkan_cache_referensi(ref, stop=task.isCanceled)
+
+        def done(exc, result=None):
+            if exc is not None:
+                _log.note(exc)
+            elif result:
+                iface.messageBar().pushInfo("Seranta", "Reference data prepared in the background (%s): the next Survey "
+                                                       "QC starts without waiting." % ", ".join(r[1] for r in result))
+            if t in _TASKS:
+                _TASKS.remove(t)
+        t = QgsTask.fromFunction("Seranta: reference data cache", work, on_finished=done)
+        _TASKS.append(t)
+        QgsApplication.taskManager().addTask(t)
+        return t
+    except Exception as e_:      # noqa: BLE001 - tugas latar tidak boleh mengganggu QGIS
+        _log.note(e_)
+        return None
+
+
 def download(iface, key):
     """Unduh ekstrak Geofabrik wilayah 'key' ke <cache>\\pbf lalu konversi. Asinkron (QgsFileDownloader)."""
     from qgis.core import QgsFileDownloader

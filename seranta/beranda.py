@@ -388,6 +388,13 @@ class Beranda(QDialog):
         if d:
             st.setValue("seranta/ref_dir", d)
             self.refresh()
+            try:        # 3.15.49: cache Funnel/Design Lite folder baru disiapkan di latar belakang
+                from qgis.utils import iface as _iface
+                _b, _h, _dj = _mods()
+                if _iface is not None:
+                    _dj.siapkan_referensi(_iface)
+            except Exception as e_:      # noqa: BLE001
+                _log.note(e_)
 
     def pick_tpl(self):
         st = QgsSettings()

@@ -240,6 +240,17 @@ def inside_len(a, b, ring):
     return tot
 
 
+CAKUP_MIN = 0.5     # 3.15.49: denah dianggap lengkap bila >= 50 % HP cluster berada di/dekat bangunan terpetakan
+
+
+def cakupan(bld, hp_xy):
+    """Bagian HP (0..1) yang rumahnya ada di denah bangunan. OSM yang belum memetakan rumah membuat tarikan lurus
+    tampak bebas padahal melintas rumah -> denah dengan cakupan rendah tidak dipakai untuk memutuskan."""
+    if not hp_xy:
+        return 0.0
+    return sum(1 for H in hp_xy if bld.punya_rumah(H)) / float(len(hp_xy))
+
+
 class Bangunan(object):
     """Denah bangunan (cincin luar, meter) dengan indeks grid."""
 
@@ -267,6 +278,14 @@ class Bangunan(object):
             for cy in range(int((p[1] - rad) // CELL_M), int((p[1] + rad) // CELL_M) + 1):
                 out.update(self.grid.get((cx, cy), ()))
         return [self.rings[k] for k in sorted(out)]
+
+    def punya_rumah(self, H):
+        """3.15.49: titik rumah H berada di dalam / <= OWN_M dari salah satu denah bangunan (rumahnya terpetakan)."""
+        for ring, bb in self.sekitar(H, OWN_M + 1.0):
+            if bb[0] - OWN_M <= H[0] <= bb[2] + OWN_M and bb[1] - OWN_M <= H[1] <= bb[3] + OWN_M and (
+                    _pip(H[0], H[1], ring) or min(_d_seg(H, ring[i], ring[i + 1]) for i in range(len(ring) - 1)) <= OWN_M):
+                return True
+        return False
 
     def penghalang(self, H, rad=RMAX_M + 10.0):
         """Bangunan di sekitar rumah H, tanpa bangunan rumah itu sendiri."""

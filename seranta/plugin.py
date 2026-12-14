@@ -65,6 +65,14 @@ class SerantaPlugin:
         except Exception:
             self.nav = None
         self._welcome()
+        # 3.15.49: cache data referensi (Funnel/Design Lite) dibangun diam-diam di latar belakang 10 detik setelah QGIS
+        # terbuka (hanya bila ada berkas versi baru) -> Survey QC pertama tidak menunggu
+        try:
+            from qgis.PyQt.QtCore import QTimer
+            from . import data_jalan_ui
+            QTimer.singleShot(10000, lambda: data_jalan_ui.siapkan_referensi(self.iface))
+        except Exception as e:
+            _log.note(e)
         # 3.15.21 (arahan pengguna 4 Des 2026): tidak ada jendela yang muncul sendiri saat QGIS dibuka; tawaran data
         # jalan offline ada di Seranta Home (Data rujukan > Data jalan offline).
 
