@@ -756,6 +756,34 @@ karena diteruskan ke pihak lain.
   - catatan 'take out N HP' di Remark PIC Design / Remark Revisi Salesforce.
 - Parent TMP Cluster tidak dicek (arahan pengguna 14 Des 2026).
 
+## Tambahan 3.15.50 - halaman dan screenshot task Salesforce (arahan pengguna 14 Des 2026)
+- Sumber baru selain ekspor Report: tombol 'Tempel halaman Salesforce' (QGIS: Seranta Home; Simpul: Data library dan
+  halaman Seranta; Seranta Web: bagian 'Salesforce task pages'). Yang ditempel: teks halaman task (Ctrl+A, Ctrl+C) atau
+  screenshot (Win+Shift+S). Disimpan sebagai SF_<ID cluster>_<waktu>.txt/.png di folder SALESFORCE (QGIS: di folder
+  referensi; Simpul: pustaka 'salesforce'; Web: penyimpanan browser). Tempelan baru untuk ID yang sama memindahkan yang
+  lama ke .arsip (tidak dibaca, tidak dihapus).
+- Screenshot juga boleh ditaruh langsung di folder referensi (2 tingkat), folder induk batch atau folder cluster (hanya
+  yang langsung di folder itu; foto evidence di subfolder tidak dibaca). Foto kamera (EXIF), foto WhatsApp/kamera menurut
+  nama dan gambar < 12 KB atau < 480x240 piksel dilewati. Gambar hanya dipakai bila memuat 'Cluster ID Temporary' (atau
+  'Task Temporary Cluster') dan minimal dua isian lain.
+- Hanya task yang Cluster ID Temporary-nya = ID cluster yang diperiksa yang dipakai: screenshot cluster lain di folder
+  yang sama (cluster sebelumnya, cluster saudara) tidak mempengaruhi hasil.
+- Pembaca screenshot (OCR) = Tesseract 5.5, data 'eng' tessdata_fast, OEM LSTM, PSM 11 (teks tersebar). Gambar
+  disiapkan sama di semua platform: latar putih, diperbesar 2x piksel-ganda bila sisi terpanjang <= 2600 px. QGIS dan
+  Simpul memakai komponen 'ocr' Simpul sebagai proses terpisah; Seranta Web memakai tesseract.js-core (WebAssembly) di
+  browser. Uji 13 varian (1280-2000 px, PNG/JPEG/WEBP, potongan panel): isian identik di desktop dan Web. Hasil OCR
+  disimpan per isi berkas (SHA-256), jadi tiap screenshot dibaca sekali.
+- Isian diambil dari POSISI kata (label lalu nilai di kanannya), bukan dari tata letak atau angka keyakinan OCR. Label
+  boleh salah satu huruf ('luster Name') bila hanya satu label yang sedekat itu. Titik dan koma pada nilai screenshot
+  disamakan menjadi titik; titik/koma tunggal di akhir nilai >= 4 huruf dibuang.
+- Penilaian (teks tempelan dan ekspor: tetap persis seperti 3.15.49). Isian dari SCREENSHOT yang berbeda HANYA karena
+  huruf/angka mirip (O/Q/D-0, I/L-1, S-5, Z-2, B-8, G-6, RN-M, VV-W), tanda baca/spasi, atau tidak tertangkap OCR =
+  WARN_SALESFORCE_OCR_RAGU (cek ulang, bukan reject). Beda lain = REJECT SALESFORCE_ISIAN_BEDA.
+- Screenshot ada tetapi pembaca belum terpasang (plugin QGIS tanpa Simpul) -> WARN_SALESFORCE_TASK_TIDAK_ADA dengan
+  alasan; tidak pernah diam-diam.
+- 1 PIC: laporan memuat 'task Salesforce cluster saudara ada X dari Y; belum ada: ...' dan menandai isian yang sama
+  dengan milik cluster saudara (jumlah HP, nama) sebagai 'kemungkinan TERTUKAR' (alasan reject tetap sama).
+
 ## Tambahan 3.15.49 - drop lewat jalur tanpa cek manual (kajian 14 Des 2026)
 
 Kajian BANYUMAS PERUMNAS TELUK (19 temuan) dan CIANJUR MUKA RW 05 (11 temuan) 'HP > 50 m bila diukur lewat jalan':

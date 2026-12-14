@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.49"
+__version__ = "3.15.50"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2475,6 +2475,9 @@ QC_LABELS = [
      "HP yang dikeluarkan (folder TAKE OUT di KMZ) tidak boleh tetap tercatat di HPDB"),
     (r"^WARN_SALESFORCE_TASK_TIDAK_ADA", 3, "Task cluster tidak ada di berkas Salesforce", "W3_SALESFORCE_TIDAK_ADA",
      "berkas ekspor Report Salesforce memuat task setiap cluster yang diperiksa"),
+    (r"^WARN_SALESFORCE_OCR_RAGU", 3, "Isian screenshot Salesforce perlu dicek ulang (mungkin salah baca)",
+     "W3_SALESFORCE_OCR_RAGU", "arahan pengguna 14 Des 2026 (3.15.50): screenshot dibaca OCR; beda yang hanya huruf/angka "
+     "mirip atau tanda baca = cek ulang, bukan reject"),
     (r"^INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", 3, "FINDIM kolom final kosong: tulisan wilayah belum bisa dipastikan",
      "I3_FINDIM_FINAL_KOSONG", "kolom final FINDIM; daftar wilayah template sebagai catatan"),
     (r"^HPDB_ISI_DI_LUAR_TABEL", 3, "Isian / catatan di luar tabel HPDB (kolom tanpa judul)", "S3_ISI_LUAR_TABEL",
@@ -4250,7 +4253,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         return None
 
     def _cek_salesforce(self, outdir, funnel_dir, cl_id, data, headers, sf_best, att, mine, near, qc, rep, feedback,
-                        hp_n=None):
+                        hp_n=None, pic=None):
         """3.15.49 (arahan pengguna 14 Des 2026): isian task Salesforce vs data cluster. Berkas Salesforce = ekspor Report
         (CSV/XLSX) atau salinan teks halaman task (.txt) di folder referensi, folder cluster atau folder induknya.
         Tanpa berkas Salesforce -> None (laporan dan status tidak berubah). Semua beda = REJECT."""
@@ -4259,9 +4262,26 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         par_ = os.path.dirname(os.path.abspath(outdir).rstrip("\\/"))
         if par_ and par_.lower() != os.path.abspath(outdir).lower():
             dirs.append((par_, 1))
-        per, semua, files = _sf.muat(dirs, read_xlsx, lambda m_: feedback.reportError(m_, fatalError=False))
-        if not files:
+        try:
+            cache_sf_ = _cache_root()
+        except Exception as e_:      # noqa: BLE001
+            _log.note(e_)
+            cache_sf_ = None
+        per, semua, files = _sf.muat(dirs, read_xlsx, lambda m_: feedback.reportError(m_, fatalError=False),
+                                     cache_dir=cache_sf_)
+        tak_ = list(_sf.TERAKHIR.get("tidak_terbaca") or [])
+        if not files and not tak_:
             return None
+        if not files:
+            # 3.15.50: ada screenshot Salesforce tetapi tidak bisa dibaca (OCR belum terpasang/gagal) - jangan diam-diam
+            txt = ("%d screenshot Salesforce belum bisa dibaca (%s): isian task tidak dicek. Pakai 'Tempel halaman "
+                   "Salesforce' (teks) atau ekspor Report" % (len(tak_), tak_[0][1]))
+            rep.append("")
+            rep.append("SALESFORCE - isian task APD FTTH Task Management")
+            rep.append("  [CEK] " + txt)
+            qc.append((data[0][1], "WARN_SALESFORCE_TASK_TIDAK_ADA", txt, None, None, None))
+            return {"cl_id": cl_id or "", "files": [os.path.basename(p_) for p_, _a in tak_], "rows": [],
+                    "status": "TIDAK TERBACA", "seg": ("Isian Salesforce", "WARNING", "screenshot tidak terbaca")}
 
         def maj(i):
             if i is None:
@@ -4298,20 +4318,27 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             ", ".join(os.path.basename(f_) for f_ in files[:3]), " +%d" % (len(files) - 3) if len(files) > 3 else ""))
         res = {"cl_id": cl_id or "", "files": [os.path.basename(f_) for f_ in files], "rows": []}
         if task is None:
-            txt = ("Task Salesforce untuk ID cluster %s tidak ada di berkas Salesforce (%d task dibaca): pastikan task "
-                   "cluster ini ikut diekspor (filter Report) atau Cluster ID Temporary-nya benar" % (cl_id or "-", len(semua)))
+            txt = ("Task Salesforce untuk ID cluster %s tidak ada di berkas Salesforce (%d task dibaca): tempel halaman/"
+                   "screenshot task cluster ini (Tempel halaman Salesforce), atau pastikan task ini ikut diekspor (filter "
+                   "Report) dan Cluster ID Temporary-nya benar" % (cl_id or "-", len(semua)))
+            if tak_:
+                txt += "; %d screenshot belum bisa dibaca (%s)" % (len(tak_), tak_[0][1])
             rep.append("  [CEK] " + txt)
             qc.append((data[0][1], "WARN_SALESFORCE_TASK_TIDAK_ADA", txt, None, None, None))
             res.update(status="TASK TIDAK ADA", seg=("Isian Salesforce", "WARNING", "task cluster ini tidak ada di berkas"))
             return res
-        beda, lewat = _sf.bandingkan(task, ac)
-        rep.append("  Task %s, stage %s, dari %s%s" % (
+        ragu = []
+        beda, lewat = _sf.bandingkan(task, ac, ragu)
+        rep.append("  Task %s, stage %s, dari %s%s%s" % (
             task.get("task") or "-", task.get("stage") or "-", task.get("_src"),
+            " (screenshot, dibaca OCR)" if task.get("_ocr") else "",
             " (dicocokkan dari Cluster Name + kelurahan; ID tidak ditemukan)" if cara == "nama" else ""))
         bset = {b_[0] for b_ in beda}
+        rset = {b_[0] for b_ in ragu}
         for k_, lab_ in _sf.KOLOM:
             sfv_ = (task.get("id") or task.get("tmp") or "") if k_ == "id" else task.get(k_, "")
-            hs_ = "BEDA (reject)" if lab_ in bset else ("tidak dicek: acuan tidak ada" if lab_ in lewat else "sama")
+            hs_ = "BEDA (reject)" if lab_ in bset else ("CEK ULANG (mungkin salah baca screenshot)" if lab_ in rset else
+                                                         ("tidak dicek: acuan tidak ada" if lab_ in lewat else "sama"))
             rep.append("  %-21s Salesforce '%s' | acuan '%s' (%s) -> %s" % (
                 lab_, sfv_ or "-", ac.get(k_) or "-", ac.get(k_ + "_src") or "-", hs_))
             res["rows"].append((lab_, sfv_ or "", ac.get(k_) or "", ac.get(k_ + "_src") or "", hs_))
@@ -4330,6 +4357,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             elif hh_ == "sama":
                 hs_ = "sama" + ((" (take out %d HP tercatat: %s; Salesforce sudah diperbarui)" % (
                     n_to_, "; ".join(src_to_))) if n_to_ else "")
+            elif hh_ == "ragu":
+                hs_ = "CEK ULANG (mungkin salah baca screenshot)"
+                ragu.append(("Jumlah Homepass", str(sfh_).strip(), str(n_h_), acu_))
             elif hh_ == "take_out":
                 hs_ = "BELUM DIPERBARUI setelah take out (bukan reject)"
                 txt_ = ("Jumlah Homepass Salesforce %s = HPDB %d + %d HP take out (%s): bukan reject; perbarui Jumlah "
@@ -4346,6 +4376,44 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 "Jumlah Homepass", sfh_ or "-", n_h_, acu_, hs_))
             res["rows"].append(("Jumlah Homepass", str(sfh_), str(n_h_), acu_, hs_))
         res["task"] = task.get("task") or ""
+        res["ocr"] = bool(task.get("_ocr"))
+        # 3.15.50: 1 PIC - isian tertukar dengan cluster saudara, dan kelengkapan task Salesforce cluster saudara
+        sib_ = []
+        for g_ in pic or []:
+            m_ = re.search(r"(?<!\d)(\d{9,12})(?!\d)", "%s %s %s" % (g_.get("kode") or "", g_.get("label") or "", os.path.basename(
+                str(g_.get("dir") or "").rstrip("\\/"))))
+            sib_.append((m_.group(1) if m_ else "", g_.get("label") or "", g_.get("n_hp")))
+        if sib_:
+            ada_ = [lb_ for i_, lb_, _n in sib_ if i_ and (per.get(_sf.id_norm(i_)) or per.get(_sf.id_ocr(i_)))]
+            blm_ = [lb_ for i_, lb_, _n in sib_ if not (i_ and (per.get(_sf.id_norm(i_)) or per.get(_sf.id_ocr(i_))))]
+            rep.append("  1 PIC: task Salesforce cluster saudara ada %d dari %d%s" % (
+                len(ada_), len(sib_), ("; belum ada: %s (ambil halaman/screenshot task-nya)" % ", ".join(blm_))
+                if blm_ else ""))
+            res["pic_sf"] = {"ada": ada_, "belum": blm_}
+            for j_, b_ in enumerate(beda):
+                cocok_ = []
+                for i_, lb_, n_ in sib_:
+                    tk_ = (per.get(_sf.id_norm(i_)) or per.get(_sf.id_ocr(i_)) or [None])[0] if i_ else None
+                    if b_[0] == "Jumlah Homepass" and n_ is not None and _sf.angka(b_[1]) == n_:
+                        cocok_.append("sama dengan jumlah HP cluster saudara %s (%d)" % (lb_, n_))
+                    elif b_[0] == "Cluster Name" and b_[1] and _sf.norm(b_[1]) and re.sub(
+                            r"[^0-9A-Z]", "", _sf.norm(b_[1])) in re.sub(r"[^0-9A-Z]", "", _sf.norm(lb_)):
+                        cocok_.append("nama cluster saudara %s" % lb_)
+                    if tk_ is not None and b_[0] == "Cluster Name" and _sf.norm(tk_.get("name")) == _sf.norm(b_[2]):
+                        cocok_.append("nama cluster ini tertulis di task cluster saudara %s" % lb_)
+                if cocok_:
+                    beda[j_] = (b_[0], b_[1], b_[2], "%s; kemungkinan isian TERTUKAR antar cluster 1 PIC: %s" % (
+                        b_[3], "; ".join(cocok_)))
+                    rep.append("  ! %s: kemungkinan tertukar dengan cluster saudara (%s)" % (b_[0], "; ".join(cocok_)))
+        if ragu:
+            isi_ = ["%s tidak terbaca (data cluster '%s')" % (r_[0], r_[2]) if not str(r_[1] or "").strip() else
+                    "%s terbaca '%s', data cluster '%s'" % (r_[0], r_[1], r_[2]) for r_ in ragu]
+            txt_ = ("Isian dari screenshot %s: %s. Bedanya hanya huruf/angka yang mirip (O/0, I/1, S/5, B/8), tanda "
+                    "baca/spasi, atau isian tidak tertangkap dari screenshot, jadi bisa salah baca OCR: pastikan di "
+                    "Salesforce (Tempel halaman teks untuk kepastian, atau screenshot yang lebih besar/tajam)" % (
+                        task.get("_src") or "", "; ".join(isi_)))
+            rep.append("  [CEK] " + txt_)
+            qc.append((data[0][1], "WARN_SALESFORCE_OCR_RAGU", txt_, None, len(ragu), 0))
         if beda:
             qc.append((data[0][1], "SALESFORCE_ISIAN_BEDA",
                        "Task %s: %s. Perbaiki isian task di Salesforce" % (
@@ -4353,6 +4421,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                b_[0], b_[1] or "-", b_[2]) for b_ in beda)), None, len(beda), 0))
             res.update(status="REJECT", seg=("Isian Salesforce", False, "%d kolom beda: %s" % (
                 len(beda), "; ".join("%s '%s' seharusnya '%s'" % (b_[0], b_[1] or "-", b_[2]) for b_ in beda[:3]))))
+        elif ragu:
+            res.update(status="CEK ULANG", seg=("Isian Salesforce", "WARNING", "%d isian screenshot perlu dicek ulang" %
+                                                len(ragu)))
         else:
             res.update(status="SESUAI", seg=("Isian Salesforce", True, "sama dengan data cluster%s" % (
                 (" (tidak dicek: %s)" % ", ".join(lewat)) if lewat else "")))
@@ -10328,7 +10399,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 n_kmz_sf_ = (kmz_ev0 - len(locals().get("kmz_dupf") or ())) if kmz_ev0 else None
                 sf_res_ = self._cek_salesforce(outdir, funnel_dir, cl_id, data, headers, sf_best_,
                                                locals().get("att"), mine, near, qc, rep, feedback,
-                                               hp_n=(len(data), n_kmz_sf_, len(kmz_to_), to_masih_n_))
+                                               hp_n=(len(data), n_kmz_sf_, len(kmz_to_), to_masih_n_),
+                                               pic=pic_group)
             except Exception as e:
                 rep.append("  ! Cek Salesforce gagal: %s" % str(e)[:160])
                 _log.note(e)

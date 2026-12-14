@@ -723,8 +723,13 @@ TOOL1_KIND = [
      "titiknya keluar dari folder TAKE OUT bila ternyata tidak jadi dikeluarkan."),
     ("WARN_SALESFORCE_TASK_TIDAK_ADA", "Ada berkas Salesforce di folder, tetapi task untuk ID cluster ini tidak ada di "
      "dalamnya (biasanya filter Report tidak memuat task ini, atau Cluster ID Temporary di Salesforce salah ketik dan "
-     "Cluster Name-nya juga beda).", "Ekspor ulang Report dengan filter yang memuat task ini, atau periksa Cluster ID "
-     "Temporary di Salesforce."),
+     "Cluster Name-nya juga beda), atau screenshot Salesforce belum bisa dibaca (pembaca screenshot/OCR dibawa Simpul).",
+     "Ambil halaman task ini dengan tombol 'Tempel halaman Salesforce' (Ctrl+A, Ctrl+C di halaman task), ekspor ulang "
+     "Report dengan filter yang memuat task ini, atau periksa Cluster ID Temporary di Salesforce."),
+    ("WARN_SALESFORCE_OCR_RAGU", "Isian task dibaca dari SCREENSHOT dan berbeda dengan data cluster, tetapi bedanya hanya "
+     "huruf/angka yang mirip (O/0, I/1, S/5, B/8, Z/2, G/6) atau tanda baca/spasi - bisa jadi salah baca OCR, bisa juga "
+     "salah ketik di Salesforce. Bukan alasan reject sampai dipastikan.", "Lihat isian itu di Salesforce. Untuk kepastian, "
+     "ambil halaman task dengan 'Tempel halaman Salesforce' (teks, tanpa OCR) lalu jalankan ulang."),
     ("INFO_HPDB_WILAYAH_FINDIM_FINAL_KOSONG", "Kolom final FINDIM untuk kelurahan ini masih kosong (biasanya cluster "
      "baru), jadi tulisan wilayah belum bisa dipastikan identik. Bukan alasan reject; daftar wilayah di template HPDB "
      "ditampilkan sebagai pembanding.", "Minta FINDIM terbaru bila perlu kepastian."),

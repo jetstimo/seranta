@@ -14,8 +14,8 @@ import os
 from qgis.core import QgsSettings
 from qgis.PyQt.QtCore import QSize, Qt, QTimer
 from qgis.PyQt.QtGui import QFont, QFontDatabase, QIcon
-from qgis.PyQt.QtWidgets import (QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                                 QSizePolicy, QTextBrowser, QVBoxLayout)
+from qgis.PyQt.QtWidgets import (QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+                                 QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout)
 
 try:
     from . import _log
@@ -160,7 +160,23 @@ def _ref_status():
         on = False
     rows.append(("Data jalan offline", OK if on else WARN, "terpasang" if on else "belum ada",
                  "" if on else "tanpa ini cek jalan memakai server OSM publik"))
+    if ref and os.path.isdir(ref):      # 3.15.50: tempelan halaman/screenshot task Salesforce
+        rows.append(_sf_status(ref))
     return rows, ref, tpl
+
+
+def _sf_status(ref):
+    d = os.path.join(ref, "SALESFORCE")
+    n = 0
+    if os.path.isdir(d):
+        n = sum(1 for f in os.listdir(d) if f.upper().startswith("SF_") and os.path.isfile(os.path.join(d, f)))
+    try:
+        from . import sf_gambar as _sg
+    except ImportError:
+        import sf_gambar as _sg
+    ocr = _sg.cari_ocr()[0] is not None
+    return ("Salesforce", OK if n else MUTED, ("%d task ditempel" % n) if n else "belum ada tempelan",
+            "screenshot dibaca Simpul (OCR)" if ocr else "screenshot butuh Simpul; tempel teks selalu bisa")
 
 
 def _label(text, name=None, wrap=False, rich=False):
@@ -295,7 +311,8 @@ class Beranda(QDialog):
         b = QHBoxLayout()
         b.setSpacing(8)
         for text, fn in (("Ubah folder referensi", self.pick_ref), ("Pilih template HPDB", self.pick_tpl),
-                         ("Data jalan offline", lambda: self._go("roads"))):
+                         ("Data jalan offline", lambda: self._go("roads")),
+                         ("Tempel halaman Salesforce", self.tempel_sf)):
             b.addWidget(self._kecil(text, fn))
         b.addStretch(1)
         bv.addLayout(b)
@@ -395,6 +412,27 @@ class Beranda(QDialog):
                     _dj.siapkan_referensi(_iface)
             except Exception as e_:      # noqa: BLE001
                 _log.note(e_)
+
+    def tempel_sf(self):
+        """3.15.50: simpan halaman task / screenshot Salesforce ke <folder referensi>/SALESFORCE."""
+        ref = QgsSettings().value("seranta/ref_dir", "") or ""
+        if not (ref and os.path.isdir(ref)):
+            QMessageBox.information(self, "Seranta", "Pilih folder referensi dulu (tombol 'Ubah folder referensi'). "
+                                    "Tempelan Salesforce disimpan di subfolder SALESFORCE di dalamnya.")
+            return
+        try:
+            from . import sf_dialog as _sd
+            from .buat_input_desain import _cache_root
+        except ImportError:
+            import sf_dialog as _sd
+            from buat_input_desain import _cache_root
+        try:
+            cache = _cache_root()
+        except Exception as e:      # noqa: BLE001
+            _log.note(e)
+            cache = None
+        _sd.SfDialog(self, os.path.join(ref, "SALESFORCE"), cache).exec()
+        self.refresh()
 
     def pick_tpl(self):
         st = QgsSettings()
