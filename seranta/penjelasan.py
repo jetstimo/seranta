@@ -459,6 +459,23 @@ TOOL1_KIND = [
      "Wajib izin penyelenggara jalan (nasional: BBPJN/BPJN; provinsi: gubernur; kabupaten/kota: bupati/wali kota; Permen PU "
      "20/PRT/M/2010 Pasal 4-5, via OSS menurut Permen PU 6/2025). Kabel udara >= 5 m dari permukaan jalan tertinggi, kabel "
      "tanah >= 1,5 m, tiang >= 1 m dari tepi bahu/trotoar (Pasal 12). Pastikan tiang di kedua sisi jalan."),
+    ("TIANG_BARU_DI_JALAN_BESAR", "Tiang baru berdiri di badan jalan (perkerasan) atau bahu jalan besar (nasional/arteri, "
+     "trunk/primary di OSM): jaraknya ke garis as jalan <= setengah lebar perkerasan + bahu 2 m + galat peta 1 m. Reject bila "
+     "ada tiang di dalam perkerasan, >= 2 tiang di bahu, atau jalur menyusuri badan/bahu jalan >= 30 m (kasus Tomohon 15 Des 2026).",
+     "Utilitas di atas tanah harus di luar badan jalan, > 0,5 m dari tepi perkerasan (Pd T-13-2004-B) dan >= 1 m dari tepi "
+     "bahu/trotoar, di sisi terluar ruang milik jalan dengan izin penyelenggara jalan (Permen PU 20/PRT/M/2010 Pasal 12-13). "
+     "Pindahkan jalur ke jalan/gang lingkungan dan layani rumah tepi jalan raya dari sisinya sendiri."),
+    ("WARN_TIANG_DI_BAHU_JALAN_BESAR", "Satu tiang baru terbaca di bahu jalan besar (bisa karena garis as jalan di peta "
+     "bergeser 1-3 m).", "Cek citra: bila tiang memang di bahu/trotoar jalan raya, geser >= 1 m dari tepi bahu atau ke jalan "
+     "lingkungan (Permen PU 20/PRT/M/2010 Pasal 12)."),
+    ("HP_DROP_MENYEBERANG_JALAN_BESAR", "Rumah hanya bisa dilayani tiang yang ada di SEBERANG jalan besar, jalan tol atau rel "
+     "KA aktif: semua tiang dalam jangkauan drop (batas HP-tiang) berada di sisi lain, sehingga kabel drop harus melintang "
+     "jalan raya.", "Kabel drop ringan dan melendut, tidak dirancang untuk menyeberangi jalan raya; penyeberangan hanya lewat "
+     "rentang kabel distribusi antar tiang dengan ruang bebas >= 5 m dan izin penyelenggara (Permen PU 20/PRT/M/2010 Pasal 12 "
+     "ayat 6). Tambah tiang/jalur di sisi rumah tersebut."),
+    ("KABEL_RENDAH_DI_ATAS_JALAN_BESAR", "Perkiraan tinggi kabel di tengah bentang yang melintang jalan besar < 4,7 m (dari "
+     "tinggi tiang, kedalaman tanam dan lendutan).", "Ruang bebas jalan >= 5 m (Permen PU 20/PRT/M/2010 Pasal 12 ayat 6): "
+     "pakai tiang 9 m di kedua sisi penyeberangan atau perpendek bentang."),
     ("WARN_TIANG_DEKAT_JALAN_TOL", "Tiang baru berdiri < 15 m dari jalur jalan tol: kemungkinan di dalam ruang milik jalan tol "
      "(lebar minimal 30 m, PP 34/2006 Pasal 40 ayat 1).", "Geser tiang menjauhi tol, atau pastikan batas pagar rumija di "
      "lapangan; penempatan sejajar di rumija tol wajib izin Dirjen Bina Marga + BPJT/BUJT."),

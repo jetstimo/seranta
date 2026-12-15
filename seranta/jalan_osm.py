@@ -1031,3 +1031,157 @@ def near_poles(poles, roads, kx, ky, crossed=()):
             out.append({"kind": best[0]["kind"], "name": best[0]["name"] or "-", "pole": nm, "lon": p[0], "lat": p[1],
                         "d": best[1]})
     return out
+
+# ----------------------------------------------------------------------------------------------------------------------
+# 3.15.51 (kasus TOMOHON KAKASKASEN DUA LINGK. 02 & 08, 15 Des 2026: reject pemeriksa 'tiang & jalur di Jalan Raya
+# Tomohon, drop menyeberang jalan raya'). Dua pemeriksaan baru terhadap JALAN BESAR (trunk/primary, >= 4 lajur/14 m):
+#   1. TIANG BARU DI BADAN/BAHU JALAN: utilitas di atas tanah harus di luar badan jalan (lajur + bahu) dan > 0,5 m dari
+#      tepi perkerasan (Pd T-13-2004-B Penempatan utilitas pada daerah milik jalan; Permen PU 20/PRT/M/2010 Ps. 12 &
+#      13: tiang di ruang milik jalan di sisi terluar, dengan izin penyelenggara jalan). Lebar badan jalan dari tag
+#      width, atau lanes x 3,5 m (PP 34/2006 Ps. 32), atau 2 lajur (7 m) bila tidak tercatat; bahu arteri 2 m; ditambah
+#      galat posisi garis as peta 1 m. Tiang ujung rentang yang MENYEBERANG jalan dikecualikan (memang harus di tepi
+#      jalan; persilangannya dinilai sendiri).
+#   2. DROP MENYEBERANG: HP yang semua tiang dalam jangkauan drop (batas HP-tiang, garis lurus) ada di SEBERANG jalan
+#      besar / tol / rel aktif. Kabel drop (dropcore) ringan dan melendut; satu-satunya penyeberangan yang dapat diizinkan
+#      dan memenuhi ruang bebas 5 m adalah rentang kabel distribusi antar tiang (Permen PU 20/2010 Ps. 12 ayat 6).
+#      HP di seberang harus dilayani tiang di sisinya sendiri. HP yang titiknya berada di badan jalan tidak dinilai.
+LAJUR_M = 3.5
+BAHU_M = 2.0
+GALAT_AS_M = 1.0
+DROP_KINDS = ("besar", "tol", "rel")
+
+
+def setengah_badan(r):
+    """Setengah lebar perkerasan (m) ruas jalan r dari tag width/lanes; tanpa tag = 2 lajur @ 3,5 m."""
+    if r.get("width"):
+        return float(r["width"]) / 2.0
+    if r.get("lanes"):
+        return float(r["lanes"]) * LAJUR_M / 2.0
+    return LAJUR_M
+
+
+def _rs(roads, kinds, kx, ky):
+    out = []
+    for r in roads:
+        if r["kind"] not in kinds or r.get("tunnel") or r.get("lori"):
+            continue
+        pm = [(p[0] * kx, p[1] * ky) for p in r["pts"]]
+        xs, ys = [p[0] for p in pm], [p[1] for p in pm]
+        out.append((r, pm, (min(xs), min(ys), max(xs), max(ys))))
+    return out
+
+
+def tiang_di_jalan(poles, roads, kx, ky, exempt=()):
+    """poles: [(nama, (lon, lat))] tiang BARU; exempt: nama tiang ujung rentang yang menyeberang jalan besar.
+    -> [dict(pole, lon, lat, d (ke as), sb (setengah badan), batas, name)] tiang di badan/bahu jalan besar."""
+    rs = _rs(roads, ("besar",), kx, ky)
+    out = []
+    for nm, p in poles:
+        if nm in exempt:
+            continue
+        P = (p[0] * kx, p[1] * ky)
+        best = None
+        for r, pm, bb in rs:
+            sb = setengah_badan(r)
+            lim = sb + BAHU_M + GALAT_AS_M
+            if P[0] < bb[0] - lim or P[0] > bb[2] + lim or P[1] < bb[1] - lim or P[1] > bb[3] + lim:
+                continue
+            d = _pt_line(P, pm)
+            if d <= lim and (best is None or d - sb < best[1] - best[2]):
+                best = (r, d, sb, lim)
+        if best:
+            r, d, sb, lim = best
+            out.append({"pole": nm, "lon": p[0], "lat": p[1], "d": d, "sb": sb, "batas": lim, "name": r["name"] or "-",
+                        "hw": r.get("hw", ""), "lanes": r.get("lanes"), "width": r.get("width")})
+    return out
+
+
+def _x_strict(A, B, c, d):
+    def cr(o, p, q):
+        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    return cr(A, B, c) * cr(A, B, d) < 0 and cr(c, d, A) * cr(c, d, B) < 0
+
+
+def _menyeberang(A, B, rs):
+    bb = (min(A[0], B[0]), min(A[1], B[1]), max(A[0], B[0]), max(A[1], B[1]))
+    for r, pm, rb in rs:
+        if rb[2] < bb[0] or rb[0] > bb[2] or rb[3] < bb[1] or rb[1] > bb[3]:
+            continue
+        for c, d in zip(pm, pm[1:]):
+            if _x_strict(A, B, c, d):
+                return r
+    return None
+
+
+def drop_menyeberang(hps, poles, roads, kx, ky, lim):
+    """hps: [(id, (lon, lat))]; poles: [(nama, (lon, lat), asal)] semua tiang yang boleh melayani drop (cluster ini +
+    saudara 1 PIC); lim: batas HP-tiang (m, garis lurus).
+    -> [dict(hp, lon, lat, tiang, asal, d, name, kind, sisi=(nama, d) tiang terdekat di sisi sendiri atau None)]
+    untuk HP yang SEMUA tiang <= lim di seberang jalan besar/tol/rel aktif (HP tanpa tiang <= lim dinilai cek lain)."""
+    rs = _rs(roads, DROP_KINDS, kx, ky)
+    if not rs:
+        return []
+    pm_ = [(nm, (p[0] * kx, p[1] * ky), asal) for nm, p, asal in poles]
+    out = []
+    for hid, q in hps:
+        Q = (q[0] * kx, q[1] * ky)
+        if any(_pt_line(Q, pm) <= (setengah_badan(r) if r["kind"] == "besar" else 2.0) for r, pm, _bb in rs):
+            continue                                   # titik HP di badan jalan: sisi tidak dapat ditentukan
+        cand = sorted((math.hypot(P[0] - Q[0], P[1] - Q[1]), nm, asal, P) for nm, P, asal in pm_)
+        dalam = [c for c in cand if c[0] <= lim]
+        if not dalam:
+            continue
+        lewat = []
+        for c in dalam:
+            r = _menyeberang(Q, c[3], rs)
+            if r is None:
+                lewat = None
+                break
+            lewat.append(r)
+        if lewat is None:
+            continue
+        sisi = next(((c[1], c[0]) for c in cand if c[0] > lim and _menyeberang(Q, c[3], rs) is None), None)
+        d0, nm0, asal0, _P = dalam[0]
+        out.append({"hp": hid, "lon": q[0], "lat": q[1], "tiang": nm0, "asal": asal0, "d": d0,
+                    "name": lewat[0]["name"] or "-", "kind": lewat[0]["kind"], "sisi": sisi})
+    return out
+
+
+MENYUSURI_MIN_M = 30.0      # panjang jalur sejajar di pita badan/bahu jalan besar yang menandakan jalur MENYUSURI jalan raya
+
+
+def panjang_menyusuri(segs, roads, kx, ky, step=2.0):
+    """segs: [((lon, lat), (lon, lat))] rentang jalur. -> (panjang m, nama jalan) bagian jalur yang berada di pita badan/bahu
+    jalan besar (<= setengah perkerasan + bahu + galat dari as) dan sejajar as (< PARALLEL_DEG). Rentang yang menyeberang
+    (tegak lurus) tidak terhitung. Dipakai 3.15.51: satu tiang di bahu + jalur menyusuri >= MENYUSURI_MIN_M = bukan galat
+    peta, melainkan jalur yang dibangun di sepanjang jalan raya (kasus TOMOHON KAKASKASEN DUA Lingk. 02)."""
+    rs = _rs(roads, ("besar",), kx, ky)
+    if not rs:
+        return 0.0, ""
+    tot, nm_ = 0.0, {}
+    for a, b in segs:
+        A, B = (a[0] * kx, a[1] * ky), (b[0] * kx, b[1] * ky)
+        L = math.hypot(B[0] - A[0], B[1] - A[1])
+        if L < 0.5:
+            continue
+        ang = math.atan2(B[1] - A[1], B[0] - A[0])
+        n = max(1, int(L / step))
+        for i in range(n):
+            f = (i + 0.5) / n
+            P = (A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f)
+            best = None
+            for r, pm, bb in rs:
+                lim = setengah_badan(r) + BAHU_M + GALAT_AS_M
+                if P[0] < bb[0] - lim or P[0] > bb[2] + lim or P[1] < bb[1] - lim or P[1] > bb[3] + lim:
+                    continue
+                for c, d in zip(pm, pm[1:]):
+                    dd = _pt_line(P, [c, d])
+                    if dd <= lim and (best is None or dd < best[0]):
+                        best = (dd, math.atan2(d[1] - c[1], d[0] - c[0]), r)
+            if best:
+                da = abs((ang - best[1] + math.pi / 2) % math.pi - math.pi / 2)
+                if math.degrees(da) < PARALLEL_DEG:
+                    tot += L / n
+                    k_ = best[2]["name"] or "-"
+                    nm_[k_] = nm_.get(k_, 0) + L / n
+    return tot, (max(nm_, key=nm_.get) if nm_ else "")

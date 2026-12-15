@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.50"
+__version__ = "3.15.51"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2554,6 +2554,16 @@ QC_LABELS = [
      "PM Perhubungan 36/2011 Ps. 7, 8, 11-12; PP 56/2009 Ps. 82; data jalan OpenStreetMap"),
     (r"^WARN_JALUR_MELINTAS_JALAN_BESAR", 10, "Jalur kabel memotong jalan besar (nasional/arteri, >= 4 lajur/14 m)",
      "W10_JALUR_MELINTAS_JALAN_BESAR", "Permen PU 20/PRT/M/2010 Ps. 4, 5, 12; PP 34/2006 Ps. 32, 40; data OSM"),
+    (r"^TIANG_BARU_DI_JALAN_BESAR", 10, "Tiang baru di badan/bahu jalan besar", "S10_TIANG_DI_JALAN_BESAR",
+     "Pd T-13-2004-B (utilitas di luar badan jalan, > 0,5 m dari tepi perkerasan); Permen PU 20/PRT/M/2010 Ps. 12-13; "
+     "PP 34/2006 Ps. 32; data jalan OSM/Overture (3.15.51)"),
+    (r"^WARN_TIANG_DI_BAHU_JALAN_BESAR", 10, "Satu tiang baru di bahu jalan besar (cek citra)",
+     "S10_TIANG_DI_BAHU_JALAN_BESAR", "Pd T-13-2004-B; Permen PU 20/PRT/M/2010 Ps. 12-13 (3.15.51)"),
+    (r"^HP_DROP_MENYEBERANG_JALAN_BESAR", 10, "HP hanya terjangkau tiang di seberang jalan besar/tol/rel",
+     "S10_DROP_MENYEBERANG", "drop tidak menyeberangi jalan besar; penyeberangan lewat rentang distribusi antar tiang, ruang "
+     "bebas >= 5 m (Permen PU 20/PRT/M/2010 Ps. 12 ayat 6) (3.15.51)"),
+    (r"^KABEL_RENDAH_DI_ATAS_JALAN_BESAR", 10, "Kabel melintang jalan besar di bawah batas ruang bebas",
+     "S10_KABEL_RENDAH_JALAN_BESAR", "Permen PU 20/PRT/M/2010 Ps. 12 ayat 6 (>= 5 m); NESC 232-1 4,7 m (3.15.51)"),
     (r"^WARN_TIANG_DEKAT_JALAN_TOL", 10, "Tiang baru < 15 m dari jalan tol (ruang milik jalan tol)", "W10_TIANG_DEKAT_TOL",
      "PP 34/2006 Ps. 40 ayat 1 (rumija jalan bebas hambatan >= 30 m); PP 23/2024; data OSM"),
     (r"^WARN_TIANG_DEKAT_REL_NONAKTIF", 10, "Tiang baru < 10 m dari rel nonaktif (aset KAI)", "W10_TIANG_DEKAT_REL_NONAKTIF",
@@ -10069,6 +10079,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         if not sp0_:
                             continue
                         _d0, ka_, kb_, L_ = sp0_
+                        x_["ka"], x_["kb"] = ka_, kb_            # 3.15.51: tiang ujung rentang yang menyeberang
                         x_["seg"] = "%s - %s" % (_pn(ka_), _pn(kb_))
                         x_["span_m"] = L_
                         if ka_[0] == "P" and kb_[0] == "P" and heights[ka_[1]] and heights[kb_[1]]:
@@ -10091,6 +10102,37 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     near_ = _osm.near_poles([(names[i_], (poles[i_].x(), poles[i_].y())) for i_ in used_
                                              if kinds[i_] != "existing"], roads_, kx_o, ky_o, cross_poles_)
                     n_k_ = dict((k_, 0) for k_ in _osm.KINDS)
+                    # ===== 3.15.51 (kasus TOMOHON KAKASKASEN DUA LINGK. 02 & 08, 15 Des 2026): tiang baru di badan/bahu
+                    # jalan besar dan HP yang drop-nya terpaksa menyeberang jalan besar/tol/rel aktif = alasan reject.
+                    # Tiang ujung rentang yang menyeberang jalan besar dikecualikan (persilangannya dinilai sendiri).
+                    lewat_big_ = set()
+                    for x_ in xr_:
+                        if x_["kind"] != "besar":
+                            continue
+                        for kk_ in ("ka", "kb"):
+                            if x_.get(kk_) and x_[kk_][0] == "P":
+                                lewat_big_.add(x_[kk_][1])
+                        if not x_.get("ka"):
+                            # rentang tidak ditemukan: tiang bernama sama terdekat ke titik silang di kedua ujung
+                            for nm_ in x_["seg"].split(" - "):
+                                ii_ = [i_ for i_ in range(len(poles)) if names[i_] == nm_]
+                                if ii_:
+                                    lewat_big_.add(min(ii_, key=lambda i_: (poles[i_].x() - x_["lon"]) ** 2 +
+                                                       (poles[i_].y() - x_["lat"]) ** 2))
+                    dijalan_, seberang_ = [], []
+                    if bool(qcp("tiang_di_jalan_besar", True)):
+                        dijalan_ = _osm.tiang_di_jalan([(i_, (poles[i_].x(), poles[i_].y())) for i_ in range(len(poles))
+                                                        if kinds[i_] != "existing"], roads_, kx_o, ky_o, lewat_big_)
+                    if bool(qcp("drop_menyeberang_jalan_besar", True)) and data:
+                        tl_ = [(names[i_] or "-", (poles[i_].x(), poles[i_].y()), "cluster ini") for i_ in range(len(poles))]
+                        for g_ in (locals().get("pic_group") or []):
+                            for x0_, y0_, n0_ in (g_.get("poles") or []):
+                                tl_.append((n0_ or "-", (x0_, y0_), "cluster %s" % g_.get("label", "saudara")))
+                        hp_l_ = []
+                        for k_, (r_, p_) in enumerate(data):
+                            hid_ = r_[iid] if iid is not None and r_[iid] else "HP %d" % (k_ + 1)
+                            hp_l_.append(("%s (baris %d HPDB)" % (hid_, meta[k_][0]), (p_.x(), p_.y())))
+                        seberang_ = _osm.drop_menyeberang(hp_l_, tl_, roads_, kx_o, ky_o, hp_max)
 
                     def _wd(x_):
                         d_ = []
@@ -10146,6 +10188,15 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "desain final; cek di lapangan apakah rel akan diaktifkan kembali.%s"
                                        % (x_["name"], lok_, src_, " (rel sudah dibongkar)" if x_.get("razed") else "", sp_)))
                         elif x_["kind"] == "besar":
+                            if x_.get("clr") is not None and x_["clr"] < clear_fail:
+                                # 3.15.51: kabel melintang jalan besar di bawah batas gagal ruang bebas = alasan reject
+                                qc.append((pt_, "KABEL_RENDAH_DI_ATAS_JALAN_BESAR",
+                                           "Kabel melintang JALAN BESAR %s terlalu rendah (%s): perkiraan tinggi kabel di "
+                                           "tengah bentang +-%.1f m < %.1f m (ruang bebas jalan %.1f m, Permen PU "
+                                           "20/PRT/M/2010 Pasal 12 ayat 6; kendaraan tinggi/truk). Pakai tiang 9 m di kedua "
+                                           "sisi penyeberangan atau perpendek bentang.%s"
+                                           % (x_["name"], lok_, x_["clr"], clear_fail, clear_road, _clr(x_)),
+                                           None, round(x_["clr"], 2), clear_fail))
                             qc.append((pt_, "WARN_JALUR_MELINTAS_JALAN_BESAR",
                                        "Jalur kabel memotong JALAN BESAR %s (%s%s; %s; data %s). Wajib izin penyelenggara "
                                        "jalan sesuai status (nasional: BBPJN/BPJN; provinsi: gubernur; kabupaten/kota: "
@@ -10187,6 +10238,45 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "Pasal 7 huruf b). Bangunan/utilitas sejajar rel hanya boleh di luar ruang manfaat "
                                        "jalur KA; masuk ruang milik jalur KA wajib izin pemilik prasarana (PP 56/2009 Pasal 59 "
                                        "ayat 1 dan Pasal 82). Geser tiang >= 10 m dari as rel." % (n_["pole"], n_["d"], n_["name"], src_)))
+                    # Tingkat (kalibrasi 42 KMZ lokal, 15 Des 2026): tiang di dalam perkerasan (<= setengah badan + galat
+                    # peta 1 m) atau >= 2 tiang di bahu = pola jalur menyusuri jalan besar -> ERROR (reject). Satu tiang saja
+                    # di pita bahu (bisa galat garis as OSM) -> WARNING agar pemeriksa melihat citra.
+                    # + jalur yang MENYUSURI pita badan/bahu jalan besar >= 30 m (sejajar as; rentang penyeberangan tidak
+                    # dihitung) -> satu tiang di bahu pun bukan galat peta (kasus Lingk. 02: NP9-NP7-Jl. Mahawu +-100 m)
+                    susur_m_, susur_nm_ = _osm.panjang_menyusuri([((a_.x(), a_.y()), (b_.x(), b_.y()))
+                                                                  for _ka, _kb, _L, a_, b_ in seg_list], roads_, kx_o, ky_o)
+                    keras_ = len(dijalan_) >= 2 or any(t_["d"] <= t_["sb"] + _osm.GALAT_AS_M for t_ in dijalan_) or \
+                        (bool(dijalan_) and susur_m_ >= _osm.MENYUSURI_MIN_M)
+                    for t_ in dijalan_:
+                        i_ = t_["pole"]
+                        qc.append((QgsPointXY(t_["lon"], t_["lat"]),
+                                   "TIANG_BARU_DI_JALAN_BESAR" if keras_ else "WARN_TIANG_DI_BAHU_JALAN_BESAR",
+                                   "Tiang baru %s (%s) berdiri di badan/bahu JALAN BESAR %s (%s%s): +-%.1f m dari as jalan, "
+                                   "batas %.1f m (setengah perkerasan %.1f m + bahu %.0f m + galat peta %.0f m); tikor %.6f, "
+                                   "%.6f; data %s. Utilitas di atas tanah harus di luar badan jalan dan > 0,5 m dari tepi "
+                                   "perkerasan dan >= 1 m dari tepi bahu/trotoar, di sisi terluar ruang milik jalan, "
+                                   "dengan izin penyelenggara jalan (Pd T-13-2004-B; Permen PU 20/PRT/M/2010 Pasal "
+                                   "12-13). Pindahkan jalur & tiang ke "
+                                   "jalan/gang lingkungan atau ke tepi luar ruang milik jalan, layani rumah tepi jalan raya "
+                                   "dari sisinya sendiri.%s" % (
+                                       names[i_] or "-", ("NP %gM" % heights[i_]) if heights and heights[i_] else "NP",
+                                       t_["name"], t_["hw"], _wd(t_), t_["d"], t_["batas"], t_["sb"], _osm.BAHU_M,
+                                       _osm.GALAT_AS_M, t_["lat"], t_["lon"], src_,
+                                       (" Jalur menyusuri badan/bahu jalan %s +-%.0f m." % (susur_nm_, susur_m_))
+                                       if susur_m_ >= 1 else ""), None, round(t_["d"], 1),
+                                   round(t_["batas"], 1)))
+                    for s_ in seberang_:
+                        alt_ = (" Tiang terdekat di sisi rumah ini: %s %.0f m (> %.0f m) - perlu tiang di sisi ini."
+                                % (s_["sisi"][0], s_["sisi"][1], hp_max)) if s_.get("sisi") else \
+                            " Tidak ada tiang di sisi rumah ini - perlu tiang/jalur di sisi ini."
+                        jn_ = {"besar": "JALAN BESAR", "tol": "JALAN TOL", "rel": "REL KERETA"}[s_["kind"]]
+                        qc.append((QgsPointXY(s_["lon"], s_["lat"]), "HP_DROP_MENYEBERANG_JALAN_BESAR",
+                                   "%s: semua tiang dalam jangkauan drop %.0f m ada di SEBERANG %s %s (terdekat %s, %s, "
+                                   "%.0f m); tikor %.6f, %.6f; data %s. Kabel drop tidak boleh menyeberangi %s: "
+                                   "penyeberangan hanya lewat rentang kabel distribusi antar tiang dengan ruang bebas "
+                                   ">= 5 m dan izin penyelenggara (Permen PU 20/PRT/M/2010 Pasal 12 ayat 6).%s" % (
+                                       s_["hp"], hp_max, jn_, s_["name"], s_["tiang"], s_["asal"], s_["d"], s_["lat"],
+                                       s_["lon"], src_, jn_.lower(), alt_), None, round(s_["d"], 1), hp_max))
                     # 3.15.8: OBSTACLE TIM (KMZ 'Obstacle (Rel KAI, Toll, dll)' di folder referensi) - jalur yang melintas
                     # = ERROR (masukan pengguna 23 Nov 2026). Persilangan tol/rel aktif yang sudah dilaporkan dari OSM di
                     # titik yang sama (<= 30 m) tidak diulang.
@@ -10236,8 +10326,22 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     if n_k_["besar"]:
                         parts_.append(("Memotong jalan besar", "WARNING", "%d titik jalan nasional/arteri (>= 4 lajur atau "
                                        ">= 14 m): wajib izin penyelenggara jalan" % n_k_["besar"]))
+                    if dijalan_:
+                        parts_.append(("Tiang di badan/bahu jalan besar", "ERROR" if keras_ else "WARNING",
+                                       "%d tiang baru (%s): pindahkan ke jalan "
+                                       "lingkungan atau tepi luar ruang milik jalan; jalur menyusuri jalan besar +-%.0f m" % (len(dijalan_), ", ".join(
+                                           names[t_["pole"]] or "-" for t_ in dijalan_[:6]), susur_m_)))
+                    if seberang_:
+                        parts_.append(("Drop menyeberang jalan besar", "ERROR", "%d HP hanya terjangkau tiang di seberang "
+                                       "jalan besar/tol/rel: layani dari tiang di sisinya sendiri" % len(seberang_)))
+                    n_rendah_ = sum(1 for x_ in xr_ if x_["kind"] == "besar" and x_.get("clr") is not None and
+                                    x_["clr"] < clear_fail)
+                    if n_rendah_:
+                        parts_.append(("Kabel rendah di atas jalan besar", "ERROR", "%d penyeberangan < %.1f m: tiang 9 m di "
+                                       "kedua sisi" % (n_rendah_, clear_fail)))
                     if n_near_["tol"] or n_near_["rel"]:
-                        parts_.append(("Tiang dekat tol/rel", "WARNING", "%s" % ", ".join(
+                        # 3.15.51: label disamakan dengan remarks (sejak 3.15.8 alasan reject, dulu tertulis WARNING)
+                        parts_.append(("Tiang dekat tol/rel", "ERROR", "%s" % ", ".join(
                             t_ for t_ in ("%d tiang < 15 m dari jalan tol" % n_near_["tol"] if n_near_["tol"] else "",
                                           "%d tiang < 10 m dari rel" % n_near_["rel"] if n_near_["rel"] else "") if t_)))
                     notes_ = ["Info: jalan kolektor %d titik, sungai/kanal %d titik%s (izin biasa, tidak membuat CEK)"
@@ -10261,10 +10365,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     else:
                         std10 = (False, seg_text(parts_, notes_))
                     osm_line = ("  Persilangan (OpenStreetMap): jalan tol %d, rel kereta %d, jalan besar %d, jalan kolektor %d, "
-                                "sungai %d; rel nonaktif %s, rel lori %d; tiang dekat tol %d, dekat rel %d (sumber: %s)" % (
+                                "sungai %d; rel nonaktif %s, rel lori %d; tiang dekat tol %d, dekat rel %d; tiang di jalan besar %d, "
+                                "drop menyeberang %d (sumber: %s)" % (
                                     n_k_["tol"], n_k_["rel"], n_k_["besar"], n_k_["sedang"], n_k_["sungai"],
                                     n_k_["rel_nonaktif"] if relna_ok_ else "tidak dicek", n_k_.get("rel_lori", 0),
-                                    n_near_["tol"], n_near_["rel"], src_))
+                                    n_near_["tol"], n_near_["rel"], len(dijalan_), len(seberang_), src_))
                     rep.append("")
                     rep.append("PERSILANGAN JALUR DENGAN JALAN TOL / REL / JALAN BESAR / SUNGAI (standar 10)")
                     rep.append(osm_line.strip())
@@ -10279,6 +10384,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     for n_ in near_:
                         rep.append("  - [CEK]   tiang %s %.0f m dari %s %s" % (
                             n_["pole"], n_["d"], "jalan tol" if n_["kind"] == "tol" else "rel", n_["name"]))
+                    for t_ in dijalan_:
+                        rep.append("  - [%s] tiang baru %s di badan/bahu jalan besar %s: %.1f m dari as (batas %.1f m), "
+                                   "tikor %.6f, %.6f" % ("ERROR" if keras_ else "CEK", names[t_["pole"]] or "-", t_["name"], t_["d"], t_["batas"],
+                                                        t_["lat"], t_["lon"]))
+                    if seberang_:
+                        rep.append("  - [ERROR] %d HP drop menyeberang jalan besar/tol/rel (tiang di sisinya sendiri tidak "
+                                   "ada dalam %.0f m):" % (len(seberang_), hp_max))
+                        for s_ in seberang_:
+                            rep.append("      %s -> %s %.0f m, menyeberang %s%s" % (
+                                s_["hp"], s_["tiang"], s_["d"], s_["name"],
+                                ("; tiang sisi sendiri terdekat %s %.0f m" % s_["sisi"]) if s_.get("sisi") else ""))
             except Exception as e:
                 osm_line = "  Persilangan jalan tol/rel/jalan besar (OpenStreetMap): tidak dicek - galat %s" % str(e)[:100]
                 std10 = (None, "tidak dicek - galat %s" % str(e)[:100])

@@ -516,8 +516,12 @@ OSM bukan status hukum jalan; temuan adalah indikasi untuk ditinjau. Kajian 10 N
 | JALUR_MELINTAS_TOL | rentang memotong highway=motorway/motorway_link, toll=yes, atau tol sedang dibangun | ERROR | PP 23/2024 tentang Jalan Tol (mencabut PP 15/2005 jo. PP 17/2021); Permen PU 6/2025 (izin pemanfaatan rumija tol); Portal Perizinan PU: izin rumija tol oleh Dirjen Bina Marga atas rekomendasi teknis BPJT & BUJT, contoh "Crossing Utilitas (Pipa/Kabel)"; Permen PU 20/PRT/M/2010 Ps. 3 mengecualikan jalan tol |
 | JALUR_MELINTAS_REL | memotong railway=rail/light_rail/narrow_gauge (bukan terowongan) | ERROR | PM Perhubungan 36/2011 Ps. 7 (di atas rel: >= 6,20 m dari kepala rel, >= 10 m dari as rel terluar), Ps. 8 (di bawah: >= 150 cm di bawah subgrade, mulai >= 10 m dari sisi terluar jalur), Ps. 11-12 (izin Dirjen + izin prinsip penyelenggara prasarana); PP 56/2009 Ps. 59, 82 |
 | WARN_JALUR_MELINTAS_JALAN_BESAR | memotong trunk/primary, atau lanes >= 4, atau width >= 14 m | WARNING | PP 34/2006 Ps. 32 (jalan raya >= 2 lajur/arah @ 3,5 m), Ps. 35 (ruang bebas 5 m / 1,5 m), Ps. 40 (rumija jalan raya >= 25 m); Permen PU 20/PRT/M/2010 Ps. 4, 5, 12 |
-| WARN_TIANG_DEKAT_JALAN_TOL | tiang NP baru < 15 m dari jalur tol | WARNING | PP 34/2006 Ps. 40 ayat 1 (rumija jalan bebas hambatan >= 30 m) |
-| WARN_TIANG_DEKAT_REL | tiang NP baru < 10 m dari as rel | WARNING | PM 36/2011 Ps. 7 huruf b; PP 56/2009 Ps. 59 ayat 1, Ps. 82 |
+| WARN_TIANG_DEKAT_JALAN_TOL | tiang NP baru < 15 m dari jalur tol | WARNING, alasan reject sejak 3.15.8 | PP 34/2006 Ps. 40 ayat 1 (rumija jalan bebas hambatan >= 30 m) |
+| WARN_TIANG_DEKAT_REL | tiang NP baru < 10 m dari as rel | WARNING, alasan reject sejak 3.15.8 | PM 36/2011 Ps. 7 huruf b; PP 56/2009 Ps. 59 ayat 1, Ps. 82 |
+| TIANG_BARU_DI_JALAN_BESAR | tiang NP baru <= setengah perkerasan + bahu 2 m + galat 1 m dari as jalan besar; ada tiang di perkerasan atau >= 2 tiang (3.15.51) | ERROR | Pd T-13-2004-B; Permen PU 20/PRT/M/2010 Ps. 12-13 |
+| WARN_TIANG_DI_BAHU_JALAN_BESAR | hanya 1 tiang, di pita bahu (3.15.51) | WARNING | idem (galat garis as OSM 1-3 m) |
+| HP_DROP_MENYEBERANG_JALAN_BESAR | semua tiang <= batas HP-tiang di seberang jalan besar/tol/rel aktif (3.15.51) | ERROR | Permen PU 20/PRT/M/2010 Ps. 12 ayat 6 |
+| KABEL_RENDAH_DI_ATAS_JALAN_BESAR | perkiraan tinggi kabel di tengah bentang penyeberangan < 4,7 m (3.15.51) | ERROR | Permen PU 20/PRT/M/2010 Ps. 12 ayat 6; NESC 232-1 |
 | INFO_JALUR_MELINTAS_JALAN_SEDANG | memotong secondary/tertiary (sudut >= 25°) | INFO | Permen PU 20/PRT/M/2010 Ps. 5, 12 ayat 6 |
 | INFO_JALUR_MELINTAS_SUNGAI | memotong waterway=river/canal | INFO | Permen PUPR 28/PRT/M/2015 Ps. 22; Permen PUPR 3/2023 |
 | WARN_JALUR_MELINTAS_REL_NONAKTIF | memotong railway=disused/abandoned/preserved/razed atau disused:/abandoned:/razed:railway, historic=railway, atau garis di file lokal *REL_NONAKTIF* / *ASET_KAI* (3.15.8: dilengkapi kueri Overpass khusus, cache 180 hari) | WARNING | PP 56/2009 Ps. 59 ayat 1 (bangunan di ruang milik jalur KA wajib izin pemilik prasarana); izin pemanfaatan aset KAI (Daop/Divre) |
@@ -846,3 +850,40 @@ bisa dibaca identik oleh ketiga platform (Python murni, tanpa GDAL):
   Akibatnya reject 'lewat jalur' yang sah hilang dan hasil bergantung pada data jalan lokal. Kini penghapusan hanya bila
   aturan itu aktif. Dampak suite 48 kasus: status cluster tidak berubah; temuan yang dulu tersembunyi muncul (TOMOHON
   KAKASKASEN 1 ?-39 59,5 m, KAKASKASEN 2 ?-57 61,6 m, GORONTALO DEMBE JAYA RW 01 +1 HP; INFO akses dalam/tiang saudara).
+
+## Tambahan 3.15.51 - jalur & tiang menyusuri jalan besar, drop menyeberang jalan raya (kasus TOMOHON KAKASKASEN DUA Lingk. 02 & 08, 15 Des 2026)
+
+Temuan pemeriksa (gambar TEMUAN): jalur dan tiang baru dibangun di sepanjang Jalan Raya Tomohon (jalan nasional/arteri),
+rumah di seberang jalan raya dilayani drop dari tiang di sisi lain ('aman untuk dropcore'). Kajian: layak reject.
+
+| Kode | Kondisi | Tingkat |
+|---|---|---|
+| TIANG_BARU_DI_JALAN_BESAR | tiang NP baru berjarak <= setengah lebar perkerasan + bahu 2 m + galat peta 1 m dari garis as jalan besar; ada tiang di dalam perkerasan, >= 2 tiang di bahu, atau jalur menyusuri pita badan/bahu (sejajar as) >= 30 m | ERROR (reject) |
+| WARN_TIANG_DI_BAHU_JALAN_BESAR | hanya satu tiang di pita bahu dan jalur tidak menyusuri jalan (bisa galat garis as OSM) | WARNING (cek citra) |
+| HP_DROP_MENYEBERANG_JALAN_BESAR | semua tiang (cluster ini + saudara 1 PIC) dalam batas HP-tiang berada di seberang jalan besar / tol / rel aktif | ERROR (reject) |
+| KABEL_RENDAH_DI_ATAS_JALAN_BESAR | perkiraan tinggi kabel di tengah bentang penyeberangan jalan besar < 4,7 m | ERROR (reject) |
+
+Dasar: Pd T-13-2004-B (utilitas di atas tanah di luar badan jalan, > 0,5 m dari tepi perkerasan); Permen PU 20/PRT/M/2010
+Pasal 12-13 (tiang >= 1 m dari tepi bahu/trotoar, di sisi terluar rumija, izin penyelenggara jalan; ruang bebas kabel udara
+>= 5 m, Pasal 12 ayat 6); PP 34/2006 Pasal 32 (lajur 3,5 m). Kabel drop ringan dan melendut, tidak dirancang menyeberangi
+jalan raya; penyeberangan hanya lewat rentang distribusi antar tiang. Tidak ditemukan dokumen publik yang mengatur drop
+menyeberang jalan; aturan ini mengikuti praktik umum dan ruang bebas jalan.
+
+Lebar perkerasan dari tag OSM width, atau lanes x 3,5 m, atau 2 lajur (7 m) bila tidak tercatat. Tiang ujung rentang yang
+memang menyeberang jalan besar dikecualikan (persilangan dinilai sendiri). HP yang titiknya di badan jalan tidak dinilai;
+HP tanpa tiang dalam batas dinilai cek HP jauh. Saklar profil: tiang_di_jalan_besar, drop_menyeberang_jalan_besar.
+Tiang dekat tol/rel aktif (sejak 3.15.8 alasan reject) kini juga tertulis ERROR di ringkasan standar 10; tiang dekat rel
+NONAKTIF tetap peringatan (koridor rel nonaktif sering sudah menjadi jalan, persilangannya sudah reject).
+
+Kalibrasi (42 KMZ unik di laptop pembuat dengan data jalan): 24 dekat jalan besar; tiang di perkerasan di 5 cluster, di
+pita bahu 0-3 m di 9 cluster; drop menyeberang di 6 cluster. Regresi 12 cluster dekat jalan besar 3.15.50 vs 3.15.51: status
+tidak berubah (semua sudah reject karena alasan lain); alasan baru muncul di 5 cluster (Tataaran Patar 01 & 02, Tuutu 02,
+Matani Satu 01 & 02). Tomohon Lingk. 08: 8 tiang di badan/bahu Jalan Raya Tomohon + 6 HP drop menyeberang; Lingk. 02:
+1 HP drop menyeberang + NP7 di bahu dengan jalur menyusuri Jalan Raya Tomohon +-100 m (reject; Lingk. 08: +-457 m).
+HP ?-1 s/d ?-6 Lingk. 02 tidak ditandai: terjangkau NP-14/NP-15 cluster saudara 575 di sisi yang sama (12-47 m). Suite uji ketahanan 48 kasus: satu-satunya perubahan status adalah
+TOMOHON MATANI SATU Lingk. 01 (Approve -> Reject: NP-07/08/09 di tepi badan Jalan Raya Tondano-Tomohon, 32 rumah di sisi
+utara hanya terjangkau drop menyeberang); diperiksa pada citra Esri World Imagery: garis as OSM tepat di badan jalan, pola
+sama dengan kasus Tomohon yang di-reject pemeriksa. Kasus lain hanya bertambah alasan (semua sudah reject).
+
+Batasan: status jalan nasional/provinsi tidak tersedia di OSM (yang dipakai kelas trunk/primary); lebar jalan sering tidak
+bertag sehingga dipakai 7 m; posisi garis as OSM bisa bergeser 1-3 m.

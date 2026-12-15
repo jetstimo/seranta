@@ -63,6 +63,8 @@ PRIORITY = [
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "WARN_HP_IRISAN_FUNNEL_LAIN",                                 # 3.15.14/17
     "JALUR_MELINTAS_TOL", "JALUR_MELINTAS_REL", "JALUR_MELINTAS_OBSTACLE",                                                          # 3.15.0 standar 10
+    "TIANG_BARU_DI_JALAN_BESAR", "HP_DROP_MENYEBERANG_JALAN_BESAR", "KABEL_RENDAH_DI_ATAS_JALAN_BESAR",  # 3.15.51 reject
+    "WARN_TIANG_DEKAT_JALAN_TOL", "WARN_TIANG_DEKAT_REL",            # 3.15.8 reject (diurutkan bersama persilangan sejak 3.15.51)
     "HPDB_KOORDINAT_TERGESER",                                                                     # 3.15.23 akar masalah
     "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID", "HP_DUPLIKAT_LABEL", "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "HP_HPDB_TIDAK_ADA_DI_KMZ", "HP_KMZ_TIDAK_ADA_DI_HPDB",
@@ -76,7 +78,7 @@ PRIORITY = [
     "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
     "WARN_POLE_SHEET_BEDA_KMZ", "WARN_CLUSTER_NAME_KOSONG",
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
-    "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DEKAT_JALAN_TOL", "WARN_TIANG_DEKAT_REL",
+    "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DI_BAHU_JALAN_BESAR",
     "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "WARN_HP_DI_AREA_NO_SPACE",
     "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
     # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
@@ -941,6 +943,21 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "%s terlalu dekat %s (< %s m): geser tiang atau lampirkan izin" % (
                 ", ".join(nm[:3]) if n <= 3 else "%d tiang" % n, jenis, "15" if jenis == "jalan tol" else "10"),
                 "%d tiang dekat %s" % (n, jenis), blocking=not key.endswith("NONAKTIF"))
+        elif key in ("TIANG_BARU_DI_JALAN_BESAR", "WARN_TIANG_DI_BAHU_JALAN_BESAR"):
+            # 3.15.51: tiang baru di badan/bahu jalan besar (Pd T-13-2004-B; Permen PU 20/PRT/M/2010 Ps. 12-13)
+            nm = [m.group(1) for f in L for m in [re.match(r"^Tiang baru (\S+)", f["ket"] or "")] if m]
+            jl = sorted({m.group(1) for f in L for m in [re.search(r"JALAN BESAR (.+?) \(", f["ket"] or "")] if m} - {"-"})
+            add(key, "%s di badan/bahu jalan besar%s: pindahkan ke jalan lingkungan/tepi luar rumija" % (
+                ", ".join(nm[:3]) if n <= 3 else "%d tiang baru" % n, (" " + ", ".join(jl[:1])) if jl else ""),
+                "%d tiang di badan jalan besar" % n, blocking=(key == "TIANG_BARU_DI_JALAN_BESAR"))
+        elif key == "HP_DROP_MENYEBERANG_JALAN_BESAR":
+            jl = sorted({m.group(1) for f in L for m in [re.search(r"di SEBERANG (?:JALAN BESAR|JALAN TOL|REL KERETA) (.+?) "
+                                                                    r"\(terdekat", f["ket"] or "")] if m} - {"-"})
+            add(key, "%d HP (baris %s) drop menyeberang jalan besar%s: perlu tiang di sisi rumah" % (
+                n, rows_compact(rows, 4), (" " + ", ".join(jl[:1])) if jl else ""), "%d HP drop menyeberang jalan" % n)
+        elif key == "KABEL_RENDAH_DI_ATAS_JALAN_BESAR":
+            add(key, "kabel di atas jalan besar terlalu rendah di %d titik (< %s m): tiang 9 m di kedua sisi" % (
+                n, num(L[0].get("lim") or 4.7)), "%d kabel rendah di atas jalan" % n)
         elif key == "WARN_JALUR_LUAR_BOUNDARY":
             tot = sum(f.get("val") or 0 for f in L)
             add(key, "jalur %s m di luar boundary (feeder? sebutkan)" % num(tot, 0), "jalur %s m di luar boundary" % num(tot, 0))
@@ -1124,6 +1141,10 @@ SIMPLE = {
     "WARN_TIANG_DEKAT_JALAN_TOL": "ada tiang yang terlalu dekat jalan tol",
     "WARN_TIANG_DEKAT_REL": "ada tiang yang terlalu dekat rel kereta aktif (kurang dari 10 m)",
     "WARN_TIANG_DEKAT_REL_NONAKTIF": "ada tiang dekat rel kereta nonaktif (pastikan izin aset KAI)",
+    "TIANG_BARU_DI_JALAN_BESAR": "ada tiang baru di badan/bahu jalan besar (pindahkan ke jalan lingkungan)",
+    "WARN_TIANG_DI_BAHU_JALAN_BESAR": "ada tiang baru di bahu jalan besar (cek citra, pastikan di luar badan jalan)",
+    "HP_DROP_MENYEBERANG_JALAN_BESAR": "ada homepass yang drop-nya menyeberang jalan besar (perlu tiang di sisi rumah)",
+    "KABEL_RENDAH_DI_ATAS_JALAN_BESAR": "ada kabel melintang jalan besar yang terlalu rendah (pakai tiang 9 m)",
     "UNV_BAKP_NOT_SUPPLIED": "BAKP (izin warga) belum dilampirkan",
     "UNV_BAKP_DARI_CLUSTER_SAUDARA": "BAKP wilayah dipakai bersama cluster saudara (pastikan memuat cluster ini)",
     "WARN_ID_CLUSTER_TIDAK_DIKETAHUI": "ID cluster tidak ditemukan di nama berkas",
