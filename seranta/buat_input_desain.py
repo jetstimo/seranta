@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.51"
+__version__ = "3.15.52"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2554,11 +2554,9 @@ QC_LABELS = [
      "PM Perhubungan 36/2011 Ps. 7, 8, 11-12; PP 56/2009 Ps. 82; data jalan OpenStreetMap"),
     (r"^WARN_JALUR_MELINTAS_JALAN_BESAR", 10, "Jalur kabel memotong jalan besar (nasional/arteri, >= 4 lajur/14 m)",
      "W10_JALUR_MELINTAS_JALAN_BESAR", "Permen PU 20/PRT/M/2010 Ps. 4, 5, 12; PP 34/2006 Ps. 32, 40; data OSM"),
-    (r"^TIANG_BARU_DI_JALAN_BESAR", 10, "Tiang baru di badan/bahu jalan besar", "S10_TIANG_DI_JALAN_BESAR",
+    (r"^WARN_TIANG_DI_JALAN_BESAR", 10, "Tiang baru di badan/bahu jalan besar (peringatan penting)", "W10_TIANG_DI_JALAN_BESAR",
      "Pd T-13-2004-B (utilitas di luar badan jalan, > 0,5 m dari tepi perkerasan); Permen PU 20/PRT/M/2010 Ps. 12-13; "
      "PP 34/2006 Ps. 32; data jalan OSM/Overture (3.15.51)"),
-    (r"^WARN_TIANG_DI_BAHU_JALAN_BESAR", 10, "Satu tiang baru di bahu jalan besar (cek citra)",
-     "S10_TIANG_DI_BAHU_JALAN_BESAR", "Pd T-13-2004-B; Permen PU 20/PRT/M/2010 Ps. 12-13 (3.15.51)"),
     (r"^HP_DROP_MENYEBERANG_JALAN_BESAR", 10, "HP hanya terjangkau tiang di seberang jalan besar/tol/rel",
      "S10_DROP_MENYEBERANG", "drop tidak menyeberangi jalan besar; penyeberangan lewat rentang distribusi antar tiang, ruang "
      "bebas >= 5 m (Permen PU 20/PRT/M/2010 Ps. 12 ayat 6) (3.15.51)"),
@@ -5795,6 +5793,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                            "ulang di deret lain. Cek citra; bila bangunan yang sama hapus salah satu, bila berbeda beri label unik"
                            % (_hpname(i_), _hpname(j_), _lbl(data[i_][0]).upper(), d_), [data[i_][1], data[j_][1]], round(d_, 1),
                            float(qcp("cross_label_match_m", 25.0))))
+            elif sure_ and _lintas.label_kind(n_) == "num" and d_ > float(qcp("cross_name_match_m", 15.0)):
+                # 3.15.52 (arahan tim 15 Des 2026: nomor rumah '118' sama berjarak 28,8 m 'tidak usah reject'): nomor rumah
+                # biasa yang sama hanya karena perluasan 'jalan yang sama' (> 15 m s.d. 30 m) = peringatan cek citra, sebab
+                # nomor rumah bisa dipakai ulang di RT/deret lain. Label survei ('?-71') dan nomor rumah <= 15 m tetap reject.
+                qc.append((data[j_][1], "WARN_HP_LABEL_SAMA",
+                           "%s dan %s memakai nomor rumah yang sama '%s' dan berjarak %.1f m: rumah yang sama (titik bergeser) "
+                           "atau nomor rumah dipakai ulang di RT/deret lain. Cek citra; bila rumah yang sama hapus salah satu, "
+                           "bila berbeda beri label unik"
+                           % (_hpname(i_), _hpname(j_), _lbl(data[i_][0]).upper(), d_), [data[i_][1], data[j_][1]], round(d_, 1),
+                           float(qcp("same_street_match_m", 30.0))))
             elif sure_:
                 qc.append((data[j_][1], "HP_DUPLIKAT_LABEL",
                            "%s dan %s memakai label/nomor rumah yang sama '%s' tetapi berjarak %.1f m: satu rumah tercatat dua "
@@ -10249,8 +10257,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         (bool(dijalan_) and susur_m_ >= _osm.MENYUSURI_MIN_M)
                     for t_ in dijalan_:
                         i_ = t_["pole"]
-                        qc.append((QgsPointXY(t_["lon"], t_["lat"]),
-                                   "TIANG_BARU_DI_JALAN_BESAR" if keras_ else "WARN_TIANG_DI_BAHU_JALAN_BESAR",
+                        # 3.15.52 (arahan tim 15 Des 2026: "tidak usah reject"): peringatan penting, bukan alasan reject;
+                        # tetap disebut di remarks (Catatan penting) dengan tikor & dasar aturan
+                        qc.append((QgsPointXY(t_["lon"], t_["lat"]), "WARN_TIANG_DI_JALAN_BESAR",
                                    "Tiang baru %s (%s) berdiri di badan/bahu JALAN BESAR %s (%s%s): +-%.1f m dari as jalan, "
                                    "batas %.1f m (setengah perkerasan %.1f m + bahu %.0f m + galat peta %.0f m); tikor %.6f, "
                                    "%.6f; data %s. Utilitas di atas tanah harus di luar badan jalan dan > 0,5 m dari tepi "
@@ -10327,7 +10336,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         parts_.append(("Memotong jalan besar", "WARNING", "%d titik jalan nasional/arteri (>= 4 lajur atau "
                                        ">= 14 m): wajib izin penyelenggara jalan" % n_k_["besar"]))
                     if dijalan_:
-                        parts_.append(("Tiang di badan/bahu jalan besar", "ERROR" if keras_ else "WARNING",
+                        parts_.append(("Tiang di badan/bahu jalan besar", "WARNING",
                                        "%d tiang baru (%s): pindahkan ke jalan "
                                        "lingkungan atau tepi luar ruang milik jalan; jalur menyusuri jalan besar +-%.0f m" % (len(dijalan_), ", ".join(
                                            names[t_["pole"]] or "-" for t_ in dijalan_[:6]), susur_m_)))
@@ -10386,7 +10395,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             n_["pole"], n_["d"], "jalan tol" if n_["kind"] == "tol" else "rel", n_["name"]))
                     for t_ in dijalan_:
                         rep.append("  - [%s] tiang baru %s di badan/bahu jalan besar %s: %.1f m dari as (batas %.1f m), "
-                                   "tikor %.6f, %.6f" % ("ERROR" if keras_ else "CEK", names[t_["pole"]] or "-", t_["name"], t_["d"], t_["batas"],
+                                   "tikor %.6f, %.6f" % ("CEK", names[t_["pole"]] or "-", t_["name"], t_["d"], t_["batas"],
                                                         t_["lat"], t_["lon"]))
                     if seberang_:
                         rep.append("  - [ERROR] %d HP drop menyeberang jalan besar/tol/rel (tiang di sisinya sendiri tidak "

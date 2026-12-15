@@ -99,7 +99,7 @@ ada di FINDIM usang.
 | HP duplikat koordinat (≤ 0,5 m) / ID | ada | ERROR | satu rumah satu homepass |
 | Kemungkinan duplikat | 0,5–**5 m** (naik dari 3 m), nomor rumah sama/kosong | INFO | RISET: GPS ponsel 4,9 m |
 | HP duplikat **lintas cluster** (folder cluster saudara di folder induk) | koordinat ≤ 0,5 m; label survei ?NNN / nama usaha sama ≤ **25 m** (25–50 m WARNING); no. rumah biasa sama ≤ **15 m** (≤ 30 m bila nama jalan sama) | ERROR | pola temuan tim QC (review Jambi 2026); RISET: GPS ponsel 7–13 m urban |
-| HP duplikat **label** di dalam satu cluster (HP_DUPLIKAT_LABEL) | aturan label yang sama, titik bergeser > 0,5 m | ERROR | pola temuan tim QC |
+| HP duplikat **label** di dalam satu cluster (HP_DUPLIKAT_LABEL) | label survei sama <= 25 m, nomor rumah sama <= 15 m (3.15.52: nomor rumah 15-30 m di jalan yang sama = WARN_HP_LABEL_SAMA) | ERROR | pola temuan tim QC |
 | Mungkin duplikat lintas cluster | nama mirip ≥ 85 % ≤ 30 m; dua titik ≤ 2 m beda label; label umum (RUKO-1, TOKO 2) sama 5–25 m | WARNING | salah ketik / satu bangunan / nomor unit dipakai ulang per deret |
 | Label umum sama (kata generik + nomor unit) | ERROR hanya ≤ **5 m** (`generic_label_match_m`); 5–25 m WARNING cek citra; > 25 m tidak dilaporkan | ERROR / WARNING | review Tomohon 2026 (RUKO-1 L3 vs Ruko-1 L7, 17 m, deret bersambung); RISET: GPS ponsel 4,9 m langit terbuka |
 | Kemungkinan duplikat lintas cluster | 0,5–5 m, no. rumah kosong | INFO | GPS.gov 4,9 m |
@@ -887,3 +887,18 @@ sama dengan kasus Tomohon yang di-reject pemeriksa. Kasus lain hanya bertambah a
 
 Batasan: status jalan nasional/provinsi tidak tersedia di OSM (yang dipakai kelas trunk/primary); lebar jalan sering tidak
 bertag sehingga dipakai 7 m; posisi garis as OSM bisa bergeser 1-3 m.
+
+## Tambahan 3.15.52 - arahan tim: tiang di badan/bahu jalan besar dan label HP sama berjauhan bukan reject (15 Des 2026)
+
+Informasi tim atas dua temuan contoh ('tidak usah reject'):
+1. 'Ada tiang baru di badan/bahu jalan besar' (contoh: 13 tiang di Jalan Mayjend. Sutoyo / Kapten Sudibyo) -> kode
+   WARN_TIANG_DI_JALAN_BESAR, WARNING PENTING (IMPORTANT_WARN): status cluster tidak berubah, tetapi selalu disebut di
+   remarks ('Catatan penting: ...') dan di laporan dengan tikor, jarak ke as dan dasar aturan, agar izin penyelenggara
+   jalan dipastikan. Kode TIANG_BARU_DI_JALAN_BESAR dan WARN_TIANG_DI_BAHU_JALAN_BESAR (3.15.51) tidak dipakai lagi.
+2. 'Ada homepass duplikat (label sama)' nomor rumah '118' berjarak 28,8 m -> nomor rumah BIASA (angka) yang sama dan
+   hanya cocok lewat perluasan 'jalan yang sama' (> 15 m s.d. 30 m) = WARN_HP_LABEL_SAMA (cek citra), karena nomor rumah
+   dipakai ulang di RT/deret lain. TIDAK berubah: label survei ('?-71', '?327', nama usaha) sama <= 25 m tetap reject (pola
+   temuan tim QC review Jambi), nomor rumah sama <= 15 m tetap reject, label umum ('RUKO 1') <= 5 m tetap reject.
+Uji keakuratan perubahan: UJI_KETAHANAN/uji_beda_versi.py (3.15.51 vs 3.15.52 pada seluruh korpus uji + Tomohon).
+Tetap alasan reject: HP_DROP_MENYEBERANG_JALAN_BESAR, KABEL_RENDAH_DI_ATAS_JALAN_BESAR, HP_DUPLIKAT_KOORDINAT,
+HP_DUPLIKAT_ID, jalur memotong tol/rel, tiang dekat tol/rel aktif.
