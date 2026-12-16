@@ -937,3 +937,12 @@ Sebaran pada data tim (titik tengah tiap garis): rel nonaktif 217 = 66 bekas rel
 53 rel masih terpasang, 82 tanpa data OSM (ketiganya tetap reject); rencana tol 9 = semuanya sudah ada/dibangun di OSM
 (tetap reject). Citra Esri: contoh Kudus -6.815048, 110.830231 (bekas rel kini jalan permukiman, tanpa rel) dan contoh
 -7.24986, 110.540359 (koridor rel utuh) sesuai penilaian OSM.
+
+Tambahan 3.15.54 - nama file HPDB wajib memuat Cluster ID (arahan tim 16 Des 2026)
+- Contoh benar: HPDB_2292634153_SLAWI WETAN RW 01_225HP.xlsx, HPDB_BANDA ACEH_2356732335_LAMPULO ... .xlsx (ID 9-12 digit).
+- HPDB_NAMA_FILE_TANPA_ID (ERROR, reject): nama file HPDB tidak memuat Cluster ID.
+- HPDB_NAMA_FILE_ID_BEDA (ERROR, reject): Cluster ID di nama file HPDB bukan ID cluster yang dicek.
+- ID cluster yang dicek (cluster_id_acuan) TIDAK diambil dari nama HPDB: nama folder cluster; bila folder tanpa ID, nama
+  file KMZ + nama dokumen di KMZ + isi TSSR (harus sepakat satu ID); folder induk hanya bila sumber itu tanpa ID sama
+  sekali (folder induk bisa berisi beberapa cluster). Tanpa acuan, hanya cek 'tanpa ID' yang berlaku.
+- Bila HPDB_NAMA_FILE_ID_BEDA, ID BAKP dicocokkan ke ID cluster yang dicek (dulu BAKP yang benar ikut dituduh ID beda).

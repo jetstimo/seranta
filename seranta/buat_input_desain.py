@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.53"
+__version__ = "3.15.54"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -614,6 +614,52 @@ def cluster_id_of(hpdb, outdir="", kmz=""):
     except Exception as e:
         _log.note(e)
     return ""
+
+
+def cluster_id_acuan(outdir="", kmz=""):
+    """3.15.54 (arahan tim 16 Des 2026: nama file HPDB wajib memuat Cluster ID cluster yang dicek): ID cluster yang
+    sedang dicek menurut sumber yang TIDAK bergantung pada nama file HPDB -> (id, sumber) atau ("", "").
+    Urutan: nama folder cluster; bila tanpa ID, nama file KMZ + nama dokumen di KMZ + isi TSSR (harus sepakat satu ID);
+    folder induk hanya bila sumber itu tidak memuat ID sama sekali (folder induk bisa berisi beberapa cluster)."""
+    rx = re.compile(r"(?<!\d)(\d{9,12})(?!\d)")
+    d = os.path.abspath(outdir) if outdir else ""
+    if d:
+        m = rx.search(os.path.basename(d))
+        if m:
+            return m.group(1), "nama folder cluster '%s'" % os.path.basename(d)
+    ids_, src_ = set(), []
+    if kmz:
+        f_ = rx.findall(os.path.basename(kmz))
+        if f_:
+            ids_.update(f_)
+            src_.append("nama file KMZ")
+        try:
+            f_ = rx.findall(" ".join(_kmz_top_names(kmz)))
+        except Exception as e:
+            _log.note(e)
+            f_ = []
+        if f_:
+            ids_.update(f_)
+            src_.append("nama dokumen di KMZ")
+    if not ids_ and d:
+        try:
+            for t_ in (_tssr.find_tssr(d) or [])[:1]:
+                f_ = _tssr.parse(t_).get("ids_text") or []
+                if f_:
+                    ids_.update(f_)
+                    src_.append("isi TSSR")
+        except Exception as e:
+            _log.note(e)
+    if len(ids_) == 1:
+        return next(iter(ids_)), " & ".join(src_)
+    if ids_:
+        return "", ""                      # sumber tidak sepakat: tidak dipakai sebagai acuan
+    for _ in range(2):
+        d = os.path.dirname(d) if d else ""
+        m = rx.search(os.path.basename(d)) if d else None
+        if m:
+            return m.group(1), "nama folder '%s'" % os.path.basename(d)
+    return "", ""
 
 
 def _kmz_top_names(kmz, max_names=2):
@@ -2609,6 +2655,10 @@ QC_LABELS = [
     (r"^UNV_BAKP_NOT_SUPPLIED", 8, "BAKP (izin warga) tidak dilampirkan", "E8_BAKP_TIDAK_ADA",
      "Standar Review Strand 8: izin warga wajib (alasan reject sejak 3.15.8)"),
     (r"^UNV_BAKP", 8, "BAKP belum dapat diverifikasi", "U8_BAKP", "Standar Review Strand: izin warga"),
+    (r"^HPDB_NAMA_FILE_TANPA_ID", 3, "Nama file HPDB tanpa Cluster ID", "E3_HPDB_NAMA_TANPA_ID",
+     "3.15.54 arahan tim: nama file HPDB wajib memuat Cluster ID"),
+    (r"^HPDB_NAMA_FILE_ID_BEDA", 3, "Cluster ID di nama file HPDB beda dari cluster", "E3_HPDB_NAMA_ID_BEDA",
+     "3.15.54 arahan tim: ID di nama HPDB = ID cluster yang dicek"),
     (r"^WARN_ID_CLUSTER_TIDAK_DIKETAHUI", 3, "ID cluster tidak ditemukan di nama/isi berkas", "W3_ID_CLUSTER_TIDAK_DIKETAHUI",
      "cek FINDIM OLT CLUSTER, ID BAKP & cluster ganda butuh ID cluster"),
     (r"^INFO_HP_TEPI_FUNNEL", 5, "HP di tepi luar Funnel", "I5_HP_TEPI_FUNNEL", "toleransi GPS ponsel (GPS.gov)"),
@@ -7128,6 +7178,25 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                        "ID cluster tidak ditemukan di nama berkas/folder maupun isi berkas (TSSR, nama dokumen KMZ): cek ID di "
                        "FINDIM OLT CLUSTER, ID di BAKP dan kemungkinan cluster ganda tidak bisa dilakukan otomatis. Beri nama "
                        "berkas sesuai pola <ID>_<nama cluster> lalu jalankan ulang"))
+        # 3.15.54 (arahan tim 16 Des 2026): nama file HPDB WAJIB memuat Cluster ID cluster yang sedang dicek, contoh
+        # 'HPDB_2292634153_SLAWI WETAN RW 01_225HP.xlsx'. Tanpa ID = reject; ID lain = reject (HPDB cluster lain/tertukar).
+        if hpdb and data and not kmz_only:
+            nm_h_ = os.path.basename(hpdb)
+            id_h_ = re.findall(r"(?<!\d)(\d{9,12})(?!\d)", os.path.splitext(nm_h_)[0])
+            id_a_, src_a_ = cluster_id_acuan(outdir, cluster_kmz)
+            if not id_h_:
+                txt_ = ("Nama file HPDB '%s' tidak memuat Cluster ID. Nama file HPDB wajib memuat Cluster ID cluster yang "
+                        "dicek, contoh HPDB_%s_<nama cluster>_<jumlah HP>HP.xlsx" % (nm_h_, id_a_ or "<ID cluster>"))
+                if id_a_:
+                    txt_ += " (ID cluster ini %s menurut %s)" % (id_a_, src_a_)
+                rep.append("  [CEK] " + txt_)
+                qc.append((data[0][1], "HPDB_NAMA_FILE_TANPA_ID", txt_ + ". Ganti nama file HPDB lalu kirim ulang."))
+            elif id_a_ and id_a_ not in id_h_:
+                txt_ = ("Nama file HPDB '%s' memuat Cluster ID %s, sedangkan cluster yang dicek %s (menurut %s): HPDB "
+                        "kemungkinan milik cluster lain atau tertukar" % (nm_h_, ", ".join(id_h_), id_a_, src_a_))
+                rep.append("  [CEK] " + txt_)
+                qc.append((data[0][1], "HPDB_NAMA_FILE_ID_BEDA", txt_ + ". Pastikan isi HPDB milik cluster %s dan "
+                           "namai HPDB_%s_<nama cluster>_<jumlah HP>HP.xlsx." % (id_a_, id_a_), None, id_h_[0], id_a_))
 
         # ===== 3b. HP di HPDB vs HP di KMZ (standar no. 4) =====
         s4 = None          # rincian standar 4 per jenis temuan (std4_text)
@@ -10633,7 +10702,15 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     g_ = _grp(*cols_)
                     if g_ and len(g_) > 1:
                         hp_groups.append("%s: %s" % (lab_, ", ".join("%s = %d HP" % kv for kv in g_)))
-                exp_bk = {"cluster_id": cl_id, "hp_hpdb": len(data), "hp_kmz": n_kmz if kmz_hp else None,
+                # 3.15.54: bila Cluster ID di nama file HPDB beda dari cluster yang dicek (HPDB_NAMA_FILE_ID_BEDA), ID
+                # BAKP dicocokkan ke ID cluster yang dicek, bukan ke ID nama HPDB yang salah (dulu BAKP yang benar ikut
+                # dituduh 'ID beda'). Di luar kasus itu ID tetap sama seperti sebelumnya.
+                id_bk_ = cl_id
+                if cl_id and hpdb and cl_id in os.path.basename(hpdb):
+                    a_bk_ = cluster_id_acuan(outdir, cluster_kmz)[0]
+                    if a_bk_ and a_bk_ not in os.path.basename(hpdb):
+                        id_bk_ = a_bk_
+                exp_bk = {"cluster_id": id_bk_, "hp_hpdb": len(data), "hp_kmz": n_kmz if kmz_hp else None,
                           "hp_groups": "; ".join(hp_groups), "shared_with": bakp_shared,
                           "cluster_name": cluster_label(outdir, hpdb),
                           "kota": _maj("CITY", "KOTA"), "kecamatan": _maj("DISTRICT", "KECAMATAN"),

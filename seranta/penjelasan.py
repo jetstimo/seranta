@@ -481,6 +481,12 @@ TOOL1_KIND = [
      "Pindahkan rute agar tidak melintasi obstacle, atau lampirkan izin pemilik/pengelola kawasan bila memang diizinkan."),
     ("WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "Nama file BAKP menyebut kelurahan/kecamatan lain dari cluster ini (menurut FINDIM).",
      "Pastikan BAKP dibuat untuk kelurahan & kecamatan cluster ini sesuai FINDIM; wilayah berbeda = reject."),
+    ("HPDB_NAMA_FILE_TANPA_ID", "Nama file HPDB tidak memuat Cluster ID. Sejak 3.15.54 (arahan tim) nama file HPDB wajib "
+     "memuat Cluster ID cluster yang dicek, contoh HPDB_2292634153_SLAWI WETAN RW 01_225HP.xlsx.",
+     "Ganti nama file HPDB menjadi HPDB_<Cluster ID>_<nama cluster>_<jumlah HP>HP.xlsx lalu kirim ulang."),
+    ("HPDB_NAMA_FILE_ID_BEDA", "Cluster ID di nama file HPDB berbeda dari ID cluster yang sedang dicek (menurut nama folder "
+     "cluster, atau nama/isi KMZ dan TSSR bila folder tanpa ID). HPDB kemungkinan milik cluster lain atau tertukar.",
+     "Pastikan isi HPDB memang milik cluster ini, lalu namai dengan Cluster ID cluster ini."),
     ("WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "ID cluster (9-12 digit) tidak ditemukan di nama berkas/folder maupun isi berkas.",
      "Beri nama berkas sesuai pola <ID>_<nama cluster> (HPDB, KMZ, BAKP, TSSR) agar ID di FINDIM, di BAKP dan cluster ganda "
      "bisa dicek otomatis."),

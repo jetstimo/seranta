@@ -56,7 +56,8 @@ PRIORITY = [
     "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN",                                                              # 3.15.26 akar masalah
     "CLUSTER_LAIN_DIGABUNG", "BOUNDARY_MEMUAT_CLUSTER_LAIN", "HP_DUPLIKAT_LINTAS_CLUSTER", "HP_DI_RFS_DONE", "HP_DI_RFS_EXTENSION", "HP_DI_FUNNEL_LAIN",
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
-    "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
+    "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "HPDB_NAMA_FILE_TANPA_ID", "HPDB_NAMA_FILE_ID_BEDA",      # 3.15.54
+    "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
     "BAKP_ADA_GAMBAR_TEMPELAN", "BAKP_NAMA_FILE_ID_BEDA", "WARN_BAKP_ID_METADATA_BEDA", "BAKP_DIEDIT_APLIKASI_GRAFIS", "FUNNEL_SENDIRI_REJECT",
     "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG",
     "HP_JAUH_LEWAT_JALUR",                                                                              # 3.15.47 reject
@@ -475,6 +476,13 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         elif key == "UNV_BAKP_DARI_CLUSTER_SAUDARA":
             add(key, "BAKP wilayah dipakai bersama dgn cluster saudara: pastikan memuat cluster ini",
                 "BAKP dipakai bersama cluster saudara", blocking=False)
+        elif key == "HPDB_NAMA_FILE_TANPA_ID":
+            add(key, "nama file HPDB tanpa Cluster ID (wajib HPDB_<ID>_<nama>.xlsx)", "nama HPDB tanpa Cluster ID",
+                blocking=True)
+        elif key == "HPDB_NAMA_FILE_ID_BEDA":
+            m = re.search(r"memuat Cluster ID ([\d, ]+), sedangkan cluster yang dicek (\d+)", L[0]["ket"])
+            add(key, ("Cluster ID di nama file HPDB %s, bukan %s" % (m.group(1).strip(), m.group(2))) if m else
+                "Cluster ID di nama file HPDB beda dari cluster", "ID di nama HPDB beda", blocking=True)
         elif key == "WARN_ID_CLUSTER_TIDAK_DIKETAHUI":
             add(key, "ID cluster tidak ditemukan di nama/isi berkas: cek ID manual", "ID cluster tidak diketahui")
         elif key == "ADMIN_":
@@ -1164,6 +1172,8 @@ SIMPLE = {
     "UNV_BAKP_NOT_SUPPLIED": "BAKP (izin warga) belum dilampirkan",
     "UNV_BAKP_DARI_CLUSTER_SAUDARA": "BAKP wilayah dipakai bersama cluster saudara (pastikan memuat cluster ini)",
     "WARN_ID_CLUSTER_TIDAK_DIKETAHUI": "ID cluster tidak ditemukan di nama berkas",
+    "HPDB_NAMA_FILE_TANPA_ID": "nama file HPDB belum memuat Cluster ID",
+    "HPDB_NAMA_FILE_ID_BEDA": "Cluster ID di nama file HPDB tidak sesuai cluster",
     "WARN_JALUR_BERTUMPUK": "ada garis jalur yang digambar dobel",
     "WARN_TSSR_ID_BEDA": "ID cluster di TSSR berbeda",
     "WARN_TSSR_HP_BEDA": "jumlah homepass di TSSR berbeda",
