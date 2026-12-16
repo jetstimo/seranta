@@ -375,8 +375,10 @@ TOOL1_KIND = [
      "Keluarkan rumah itu dari HPDB dan KMZ, atau perbarui izin warga lalu hapus/ubah poligon larangannya."),
     ("TIANG_DI_AREA_TANPA_IZIN", "Tiang berada di dalam area yang ditandai tanpa izin / tanpa ruang.",
      "Pindahkan tiang keluar area itu, atau lengkapi izinnya."),
-    ("WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "Jalur kabel melintas area yang ditandai tanpa izin / tanpa ruang.",
-     "Pastikan kabel boleh melintas (izin lintasan), atau geser jalur."),
+    ("WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "Jalur kabel melintas >= 5 m di area yang ditandai vendor tanpa izin (poligon di "
+     "folder BOUNDARY; lahan kosong 'NO SPACE' tidak termasuk). Sejak 3.15.56 (arahan tim) alasan reject: wilayah yang "
+     "tidak boleh dilewati.",
+     "Geser jalur keluar area itu, atau lengkapi izin lintasannya."),
     ("WARN_TSSR_ID_BEDA", "File TSSR di folder cluster memuat ID cluster lain: kemungkinan TSSR milik cluster lain yang "
      "ikut tersalin.", "Minta TSSR cluster ini dan cocokkan nama, ID, dan jumlah HP-nya."),
     ("WARN_TSSR_HP_BEDA", "Jumlah homepass di TSSR berbeda dengan jumlah baris HPDB.",
@@ -454,6 +456,12 @@ TOOL1_KIND = [
      "Pindahkan rute, atau ajukan izin crossing lewat portal DJKA Kemenhub. Syarat teknis: di atas rel ruang tinggi >= 6,20 m "
      "dari kepala rel dan tiang >= 10 m dari as rel terluar (Pasal 7); di bawah rel >= 150 cm di bawah subgrade, penanaman "
      "mulai >= 10 m dari sisi terluar jalur (Pasal 8)."),
+    ("WARN_JALUR_MELINTAS_REL_NONAKTIF", "Jalur kabel melintang di JALUR KERETA NONAKTIF (KAI passive) menurut data obstacle "
+     "tim, OpenStreetMap (railway=disused/abandoned/razed) atau file aset KAI. Lahannya tetap milik KAI walau relnya masih "
+     "ada, sudah dibongkar, menjadi jalan, atau ditempati rumah (ruang milik jalur KA, PP 56/2009 Pasal 59 ayat 1). Sejak "
+     "3.15.56 (arahan tim) alasan reject apa pun kondisi fisiknya.",
+     "Pindahkan rute agar tidak melintang di jalur KA nonaktif, atau lampirkan izin pemanfaatan aset KAI (Daop/Divre "
+     "setempat)."),
     ("WARN_JALUR_MELINTAS_JALAN_BESAR", "Jalur kabel memotong jalan besar: jalan nasional/arteri (trunk/primary di OSM), atau "
      "jalan yang lebarnya terbaca >= 4 lajur / >= 14 m (PP 34/2006 Pasal 32: jalan raya minimal 2 lajur per arah dengan median).",
      "Wajib izin penyelenggara jalan (nasional: BBPJN/BPJN; provinsi: gubernur; kabupaten/kota: bupati/wali kota; Permen PU "
@@ -479,6 +487,16 @@ TOOL1_KIND = [
     ("JALUR_MELINTAS_OBSTACLE", "Jalur kabel melintasi obstacle dari data obstacle tim: rel KA aktif/non aktif, jalan tol atau "
      "rencana tol, jalan rencana penurunan kabel, kawasan hutan lindung, kawasan industri atau kawasan militer.",
      "Pindahkan rute agar tidak melintasi obstacle, atau lampirkan izin pemilik/pengelola kawasan bila memang diizinkan."),
+    ("JALUR_MELINTAS_KAWASAN_TERLARANG", "Jalur kabel masuk atau memotong kawasan terlarang menurut peta OpenStreetMap: "
+     "istana kepresidenan, kompleks parlemen, kawasan militer, markas kepolisian, lapas/rutan, kedutaan, bandar udara, "
+     "pembangkit listrik, gardu induk, kilang/depo migas, lahan perkeretaapian, atau kawasan konservasi. Enklave (lubang poligon) bukan kawasan.",
+     "Pindahkan rute keluar kawasan, atau lampirkan izin pengelola kawasan."),
+    ("TIANG_DI_KAWASAN_TERLARANG", "Tiang BARU berdiri di dalam kawasan terlarang (OpenStreetMap atau kawasan hutan "
+     "lindung/industri/militer dari data obstacle tim). Tiang existing tidak dinilai.",
+     "Pindahkan tiang keluar kawasan, atau lampirkan izin pengelola kawasan."),
+    ("HP_DI_KAWASAN_TERLARANG", "Homepass berada di dalam kawasan terlarang (OpenStreetMap atau kawasan obstacle tim): "
+     "biasanya HP nyasar / koordinat salah, atau rumah yang tidak boleh dilayani tanpa izin pengelola kawasan.",
+     "Perbaiki koordinat HP, keluarkan dari HPDB, atau lampirkan izin pengelola kawasan."),
     ("WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE", "Nama file BAKP menyebut kelurahan/kecamatan lain dari cluster ini (menurut FINDIM).",
      "Pastikan BAKP dibuat untuk kelurahan & kecamatan cluster ini sesuai FINDIM; wilayah berbeda = reject."),
     ("HPDB_NAMA_FILE_TANPA_ID", "Nama file HPDB tidak memuat Cluster ID. Sejak 3.15.54 (arahan tim) nama file HPDB wajib "
@@ -491,15 +509,17 @@ TOOL1_KIND = [
      "Beri nama berkas sesuai pola <ID>_<nama cluster> (HPDB, KMZ, BAKP, TSSR) agar ID di FINDIM, di BAKP dan cluster ganda "
      "bisa dicek otomatis."),
     ("WARN_OBSTACLE_REL_DIBONGKAR", "Jalur melintasi garis rel nonaktif dari data obstacle tim, tetapi OpenStreetMap di "
-     "titik yang sama hanya mencatat bekas rel yang relnya sudah dibongkar. Obstacle harus nyata (3.15.53, arahan tim): "
-     "bukan alasan reject.",
-     "Cek citra/lapangan: bila rel masih terpasang, pindahkan rute atau lampirkan izin aset KAI."),
+     "titik yang sama mencatat jalur itu BUKAN milik penyelenggara KA (rel lori PG/PTPN, trem kota lama, atau operator "
+     "lain). Sejak 3.15.56 (arahan tim) kabel melintang hanya reject bila lahannya masih milik KAI/KCIC/LRT/MRT dsb.: "
+     "ini bukan alasan reject.",
+     "Pastikan status lahan ke KAI (Daop/Divre): bila masih aset KAI, minta izin pemanfaatan atau pindahkan rute."),
     ("WARN_OBSTACLE_RENCANA_TOL", "Jalur melintasi trase RENCANA tol dari data obstacle tim, dan menurut OpenStreetMap "
      "jalan tolnya belum ada (belum beroperasi maupun sedang dibangun). Peringatan penting (3.15.53): bukan alasan reject.",
      "Bila tol akan dibangun dalam umur desain, hindari trase ini atau koordinasikan dengan BPJT/pengelola."),
     ("WARN_JALUR_MELINTAS_BEKAS_REL", "Jalur kabel melintasi bekas jalur kereta yang relnya sudah dibongkar (OSM "
-     "railway=abandoned/razed). Bukan alasan reject (3.15.53, arahan tim); rel nonaktif yang relnya masih terpasang tetap "
-     "alasan reject.",
+     "railway=abandoned/razed) yang BELUM TERBUKTI milik penyelenggara KA: OSM tidak mencatat operator/penggunaan jalur "
+     "(usage=main/branch), atau mencatat trem kota lama / operator lain. Sejak 3.15.56 (arahan tim) bukan alasan reject; "
+     "bila terbukti milik KAI (operator, jalur KA umum, data obstacle tim, file aset KAI) menjadi jalur KA nonaktif (reject).",
      "Cek citra/lapangan: bila rel ternyata masih ada, pindahkan rute atau lampirkan izin aset KAI; bila lahan masih aset "
      "KAI, minta izin pemanfaatan."),
     ("WARN_TIANG_DEKAT_REL_NONAKTIF", "Tiang baru berdiri < 10 m dari rel kereta nonaktif (data OSM).",

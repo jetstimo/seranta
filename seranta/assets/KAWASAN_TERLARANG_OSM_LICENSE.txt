@@ -1,0 +1,11 @@
+kawasan_terlarang_osm.json.gz: poligon KAWASAN TERLARANG di Indonesia (Seranta 3.15.56) dari OpenStreetMap:
+istana kepresidenan, kompleks parlemen (DPR/MPR), kawasan militer (landuse=military, military=*), markas kepolisian
+(Mabes/Polda/Polres/Mako/Brimob), lapas/rutan, kedutaan/perwakilan asing, bandar udara (aeroway=aerodrome), pembangkit
+listrik, gardu induk (bukan gardu distribusi), kilang/depo migas, lahan perkeretaapian (landuse=railway), kawasan
+konservasi (taman nasional, cagar alam/suaka, protected_area kelas 1-3). Lubang poligon (enklave) ikut disimpan.
+Garis disederhanakan +-1 m (topologi tetap).
+Sumber: ekstrak OpenStreetMap indonesia-latest.osm.pbf (Geofabrik), data tanggal 27-11-2026. Diperbarui tiap rilis Seranta.
+
+Data (c) kontributor OpenStreetMap, tersedia di bawah Open Database License (ODbL) 1.0:
+https://www.openstreetmap.org/copyright  -  https://opendatacommons.org/licenses/odbl/1-0/
+Basis data turunan ini juga tersedia di bawah ODbL 1.0.

@@ -179,9 +179,39 @@ def _road(tags, pts):
         r["bongkar"] = rw_ not in ("disused", "preserved") and (
             rw_ in ("abandoned", "razed") or bool(tl.get("abandoned:railway")) or bool(tl.get("razed:railway"))
             or (not rw_ and not tl.get("disused:railway") and tl.get("historic") == "railway"))
+        r["milik"], r["pemilik"] = _milik(tl, r)
         if not r["name"]:
             r["name"] = "(tanpa nama)"
     return r
+
+
+# 3.15.56 (arahan tim 16 Des 2026): kabel melintang jalur KA nonaktif = reject HANYA bila lahannya terbukti masih milik
+# penyelenggara perkeretaapian (KAI, KCIC/Whoosh, LRT, MRT, KRL, Railink, DJKA ...). Bukti dari tag OSM:
+#   operator/owner penyelenggara KA; usage=main/branch/freight/spur/tourism (jalur KA umum: aset negara yang dikelola
+#   KAI, grondkaart); rel masih terpasang (railway=disused/preserved); file aset KAI di folder referensi.
+# Bukan milik KA: rel lori PG/PTPN (usage=industrial, lebar sepur < 1000 mm), trem kota lama (di badan jalan kota),
+# operator lain (mis. PLTU, pengembang). Tanpa bukti apa pun (bekas rel tanpa operator/usage) = pemilik belum terbukti.
+KA_OP_RX = re.compile(r"kereta|\bKAI\b|\bKA\b|KCIC|whoosh|\bLRT\b|\bMRT\b|\bKRL\b|commuter|railink|DJKA|"
+                      r"perkeretaapian|\bdaop\b|\bdivre\b|spoorweg|staatsspoor", re.IGNORECASE)
+KA_USAGE = ("main", "branch", "freight", "spur", "tourism")
+
+
+def _milik(tl, r):
+    """-> ('ka' | 'lori' | 'trem' | 'lain' | '?', keterangan pemilik)."""
+    op = (tl.get("operator") or tl.get("owner") or "").strip()
+    if r.get("lori"):
+        return "lori", op or "pabrik gula/perkebunan"
+    if op and KA_OP_RX.search(op):
+        return "ka", "operator %s" % op
+    if tl.get("railway") == "tram" or any(tl.get(k) == "tram" for k in LIFECYCLE_KEYS):
+        return "trem", op or "trem kota lama (badan jalan kota)"
+    if op:
+        return "lain", "operator %s" % op
+    if tl.get("usage") in KA_USAGE:
+        return "ka", "jalur KA umum (OSM usage=%s)" % tl.get("usage")
+    if not r.get("bongkar"):
+        return "ka", "rel masih terpasang"
+    return "?", ""
 
 
 def parse_overpass(js):
@@ -436,6 +466,9 @@ def load_local(paths, bbox, all_relna=False):
                         continue
                     tags = {"railway": "disused", "name": tags.get("name") or tags.get("nama") or "",
                             "description": tags.get("description") or ""}
+                if all_relna and not (tags.get("operator") or tags.get("owner")):
+                    # 3.15.56: garis di file aset KAI = bukti lahan milik KAI
+                    tags["operator"] = "aset KAI (file %s)" % os.path.basename(p)
                 if g is None or not classify(tags):
                     continue
                 gs = [g.GetGeometryRef(i) for i in range(g.GetGeometryCount())] if g.GetGeometryCount() and \
@@ -927,9 +960,20 @@ def add_relna(roads, bbox, cache_dir, ref_dir=None, feedback=None):
     elif not loc:
         srcs.append("TIDAK dicek: %s" % str(why)[:160])
     for r in got:
-        if r["kind"] == "rel_nonaktif" and not any(_same_line(r, h) for h in have):
+        if r["kind"] != "rel_nonaktif":
+            continue
+        same = [h for h in have if _same_line(r, h)]
+        if not same:
             roads.append(r)
             have.append(r)
+        elif r.get("milik") == "ka":
+            # 3.15.56: garis yang sama dari sumber dengan bukti milik KA (file aset KAI, operator) menguatkan garis yang
+            # sudah ada (dulu dibuang sebagai duplikat, sehingga bukti kepemilikannya hilang); lori PG tetap lori
+            for h in same:
+                if h.get("milik") not in ("ka", "lori"):
+                    h2 = dict(h, milik="ka", pemilik=r.get("pemilik", ""))     # salinan: data cache tidak diubah
+                    roads[:] = [h2 if x is h else x for x in roads]
+                    have[:] = [h2 if x is h else x for x in have]
     return roads, "; ".join(srcs), ok
 
 
@@ -998,7 +1042,8 @@ def crossings(segs, roads, kx, ky, merge_m=15.0):
                                 "bridge": r["bridge"], "tunnel": r["tunnel"], "building": r.get("building", False),
                                 "hw": r.get("hw", ""), "lanes": r.get("lanes"), "width": r.get("width"),
                                 "d_end": dmin, "_x": x, "_y": y, "lori": r.get("lori", False),
-                                "razed": r.get("razed", False), "bongkar": r.get("bongkar", False)})
+                                "razed": r.get("razed", False), "bongkar": r.get("bongkar", False),
+                                "milik": r.get("milik", ""), "pemilik": r.get("pemilik", "")})
     return out
 
 
@@ -1019,7 +1064,8 @@ def near_poles(poles, roads, kx, ky, crossed=()):
     lim = {"tol": NEAR_TOLL_M, "rel": NEAR_RAIL_M, "rel_nonaktif": NEAR_RAIL_M}
     rs = []
     for r in roads:
-        if r["kind"] not in lim or r.get("tunnel") or r.get("lori"):      # 3.15.8: rel lori PG bukan jalur KA
+        if r["kind"] not in lim or r.get("tunnel") or r.get("lori") or (     # 3.15.8: rel lori PG bukan jalur KA
+                r["kind"] == "rel_nonaktif" and r.get("milik", "ka") not in ("ka", "")):   # 3.15.56: bukan lahan KA
             continue
         pm = [(p[0] * kx, p[1] * ky) for p in r["pts"]]
         xs, ys = [p[0] for p in pm], [p[1] for p in pm]

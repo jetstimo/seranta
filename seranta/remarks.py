@@ -27,6 +27,9 @@ MARGIN_M = 0.0
 BLOCKING_WARN = {"WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_ID_CLUSTER_GANDA",
                  # 3.15.8: rel KA nonaktif = obstacle (data obstacle tim: Rel Non Aktif) -> jalur yang memotongnya reject
                  "WARN_JALUR_MELINTAS_REL_NONAKTIF",
+                 # 3.15.56 (arahan tim 16 Des 2026: wilayah yang tidak boleh dilewati harus reject): jalur kabel yang
+                 # melewati area tanpa izin di folder BOUNDARY (>= 5 m; HP & tiang di dalamnya sudah reject sejak 3.9.5)
+                 "WARN_JALUR_LEWAT_AREA_TANPA_IZIN",
                  # 3.13.0: percabangan kabel di antara tiang = sambungan tergantung di bentang; sambungan (splice closure)
                  # dipasang di tiang (Fiber Optic Association, Aerial Workmanship)
                  "WARN_SIMPANG_TANPA_TIANG"}
@@ -67,6 +70,7 @@ PRIORITY = [
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA", "WARN_HP_IRISAN_FUNNEL_LAIN",                                 # 3.15.14/17
     "JALUR_MELINTAS_TOL", "JALUR_MELINTAS_REL", "JALUR_MELINTAS_OBSTACLE",                                                          # 3.15.0 standar 10
+    "JALUR_MELINTAS_KAWASAN_TERLARANG", "TIANG_DI_KAWASAN_TERLARANG", "HP_DI_KAWASAN_TERLARANG",   # 3.15.56 reject
     "HP_DROP_MENYEBERANG_JALAN_BESAR", "KABEL_RENDAH_DI_ATAS_JALAN_BESAR",  # 3.15.51 reject
     "WARN_TIANG_DEKAT_JALAN_TOL", "WARN_TIANG_DEKAT_REL",            # 3.15.8 reject (diurutkan bersama persilangan sejak 3.15.51)
     "HPDB_KOORDINAT_TERGESER",                                                                     # 3.15.23 akar masalah
@@ -658,6 +662,24 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                 jn[k_] = jn.get(k_, 0) + 1
             add(key, "jalur melintasi obstacle: %s - pindah rute" % ", ".join("%s (%d titik)" % kv for kv in jn.items()),
                 "jalur melintasi obstacle %d titik" % n)
+        elif key in ("JALUR_MELINTAS_KAWASAN_TERLARANG", "TIANG_DI_KAWASAN_TERLARANG", "HP_DI_KAWASAN_TERLARANG"):
+            # 3.15.56 (arahan tim): kawasan terlarang (istana, militer, bandara, lapas, kedutaan, migas, gardu induk,
+            # lahan KA, konservasi; kawasan tim) - jalur melintas / tiang / HP di dalam = reject
+            jn = {}
+            for f in L:
+                m = re.search(r"KAWASAN TERLARANG: ([^']+?) '", f["ket"] or "")
+                k_ = (m.group(1).strip() if m else "kawasan terlarang")
+                jn[k_] = jn.get(k_, 0) + 1
+            apa_ = ", ".join("%s (%d)" % kv for kv in sorted(jn.items()))
+            if key == "JALUR_MELINTAS_KAWASAN_TERLARANG":
+                add(key, "jalur melintasi kawasan terlarang: %s - pindah rute" % apa_,
+                    "jalur melintasi kawasan terlarang %d titik" % n)
+            elif key == "TIANG_DI_KAWASAN_TERLARANG":
+                add(key, "%d tiang baru di kawasan terlarang: %s - pindahkan tiang" % (n, apa_),
+                    "%d tiang di kawasan terlarang" % n)
+            else:
+                add(key, "%d HP di kawasan terlarang: %s (baris %s)" % (n, apa_, rows_compact(rows, 4)),
+                    "%d HP di kawasan terlarang" % n)
         elif key in ("WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER"):
             # 3.15.8 (masukan pengguna: 1 PIC jangan ada HP dobel dgn cluster lain): kemungkinan dobel wajib tampil
             oth = sorted({short_cluster(m.group(1)) for f in L for m in [re.search(r"tercatat di cluster (.+?)(?: baris|:)", f["ket"] or "")] if m})
@@ -668,17 +690,17 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             add(key, "nama file BAKP menyebut wilayah lain: pastikan BAKP untuk kel./kec. cluster ini",
                 "BAKP menyebut wilayah lain", blocking=False)
         elif key in ("WARN_OBSTACLE_REL_DIBONGKAR", "WARN_OBSTACLE_RENCANA_TOL"):
-            add(key, ("obstacle tim rel nonaktif di %d titik, tetapi relnya sudah dibongkar (OSM): cek citra"
+            add(key, ("obstacle tim rel nonaktif di %d titik, tetapi OSM mencatat pemilik bukan KA: cek status lahan"
                       if key == "WARN_OBSTACLE_REL_DIBONGKAR" else
                       "jalur melintasi trase rencana tol (belum dibangun) di %d titik: hindari bila akan dibangun") % n,
                 "%d titik %s" % (n, "bekas rel (obstacle tim)" if key == "WARN_OBSTACLE_REL_DIBONGKAR" else "rencana tol"),
                 blocking=False)
         elif key == "WARN_JALUR_MELINTAS_BEKAS_REL":
-            add(key, "jalur melintasi bekas rel KA yang sudah dibongkar di %d titik: cek citra" % n,
-                "%d titik bekas rel (dibongkar)" % n, blocking=False)
+            add(key, "jalur melintasi bekas rel yang belum terbukti milik KAI di %d titik: cek status lahan" % n,
+                "%d titik bekas rel (pemilik belum terbukti)" % n, blocking=False)
         elif key == "WARN_JALUR_MELINTAS_REL_NONAKTIF":
-            add(key, "jalur memotong rel KA nonaktif (obstacle) di %d titik: pindah rute" % n,
-                "%d titik melintas rel nonaktif" % n)
+            add(key, "jalur memotong jalur KA nonaktif/KAI passive (lahan KAI) di %d titik: pindah rute/izin KAI" % n,
+                "%d titik melintas jalur KA nonaktif" % n)
         elif key == "WARN_HP_KOORDINAT_BEDA_KMZ":
             add(key, "%d HP koordinat HPDB beda %s KMZ (baris %s): samakan koordinat" % (
                 n, "<= 10 m dari" if n > 1 else "%s m dari" % num(L[0].get("val") or 0), rows_compact(rows, 4)),
@@ -1120,11 +1142,14 @@ SIMPLE = {
     "BOUNDARY_TIDAK_ADA": "KMZ belum memuat boundary cluster",
     "TIANG_BARU_GANDA_SAUDARA": "ada tiang baru yang dicatat di dua cluster (BOQ ganda)",
     "WARN_TIANG_BARU_DEKAT_SAUDARA": "ada tiang baru yang berdampingan dengan tiang baru cluster saudara (pakai tiang bersama)",
-    "WARN_JALUR_MELINTAS_REL_NONAKTIF": "ada jalur kabel yang memotong rel kereta nonaktif (obstacle)",
-    "WARN_JALUR_MELINTAS_BEKAS_REL": "ada jalur kabel yang melintasi bekas rel yang sudah dibongkar (cek citra)",
-    "WARN_OBSTACLE_REL_DIBONGKAR": "ada jalur yang melintasi obstacle rel nonaktif yang relnya sudah dibongkar (cek citra)",
+    "WARN_JALUR_MELINTAS_REL_NONAKTIF": "ada jalur kabel yang melintang di jalur kereta nonaktif (lahan milik KAI)",
+    "WARN_JALUR_MELINTAS_BEKAS_REL": "ada jalur kabel yang melintasi bekas rel yang belum terbukti milik KAI (cek status lahan)",
+    "WARN_OBSTACLE_REL_DIBONGKAR": "ada jalur yang melintasi obstacle rel nonaktif yang menurut OSM bukan milik KAI (cek status lahan)",
     "WARN_OBSTACLE_RENCANA_TOL": "ada jalur yang melintasi trase rencana tol (belum dibangun)",
     "JALUR_MELINTAS_OBSTACLE": "ada jalur kabel yang melintasi obstacle (rel/tol/kawasan terlarang)",
+    "JALUR_MELINTAS_KAWASAN_TERLARANG": "ada jalur kabel yang melintasi kawasan terlarang",
+    "TIANG_DI_KAWASAN_TERLARANG": "ada tiang baru di dalam kawasan terlarang",
+    "HP_DI_KAWASAN_TERLARANG": "ada homepass di dalam kawasan terlarang",
     "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER": "ada homepass yang mungkin dobel dengan cluster {c} (cek citra)",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER": "ada homepass yang mungkin dobel dengan cluster {c} (cek citra)",
     "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE": "nama file BAKP menyebut wilayah lain (pastikan kelurahan/kecamatan BAKP)",

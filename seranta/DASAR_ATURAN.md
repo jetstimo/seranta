@@ -955,3 +955,44 @@ Tambahan 3.15.55 - kepala REMARKS/LAPORAN memakai ID cluster yang dicek
   Dulu ruas jalur tidak dipecah di tiang itu, jadi drop dan jarak lewat jalur diukur dari tiang di ujung ruas: H00060
   tertulis 90.8 m dari NP-03 padahal 52 m dari NP-02 (tetap reject, > 50 m); H00061-H00063 tertulis 68-91 m padahal
   <= 50 m. Batas 50 m dan cara ukur lain tidak berubah.
+
+## Tambahan 3.15.56 - wilayah yang tidak boleh dilewati kabel (arahan tim 16 Des 2026)
+
+Arahan tim: "Ada info dari tim untuk KAI Passive. Kadang bentuknya ada rel kadang udah jadi jalan atau rumah orang,
+tapi tetep pemiliknya KAI ... ketika kabel melintang di wilayah ini berarti reject", dan "bukan hanya KAI, tapi
+wilayah-wilayah yang tidak boleh dilewati juga harus masuk".
+
+1. **Jalur KA nonaktif (KAI passive) = alasan reject bila lahannya masih milik penyelenggara perkeretaapian**
+   (KAI, KCIC/Whoosh, LRT, MRT, KRL, Railink, DJKA ...), apa pun kondisi fisiknya: relnya masih ada, sudah dibongkar,
+   menjadi jalan, atau ditempati rumah (grondkaart KAI; ruang milik jalur KA, PP 56/2009 Pasal 59 ayat 1). Arahan
+   lanjutan tim: "pastikan ini masih properti KAI ... Whoosh atau LRT dan sebagainya". Bukti kepemilikan:
+   - data obstacle tim (folder Rel Non Aktif Jawa/Sumatera + Wikimapia) = daftar KAI passive -> JALUR_MELINTAS_OBSTACLE;
+   - file aset KAI di folder referensi (*REL_NONAKTIF* / *ASET_KAI*);
+   - OpenStreetMap: operator/owner penyelenggara KA, usage=main/branch/freight/spur/tourism (jalur KA umum), atau rel
+     masih terpasang (railway=disused/preserved) -> WARN_JALUR_MELINTAS_REL_NONAKTIF (penghalang persetujuan).
+   Tanpa bukti (bekas rel tanpa operator/usage di OSM), trem kota lama, atau pemilik lain (mis. PLTU, pengembang) =
+   WARN_JALUR_MELINTAS_BEKAS_REL (peringatan: pastikan status lahan). Obstacle tim yang di titik sama menurut OSM jelas
+   bukan milik KA (lori, trem, operator lain) = WARN_OBSTACLE_REL_DIBONGKAR (peringatan). Rel lori pabrik
+   gula/perkebunan tetap catatan. Bila garis OSM sama dengan garis file aset KAI, bukti milik KAI dipakai. Uji: bekas
+   rel Tegal (OSM abandoned, tanpa operator) = peringatan; dengan file aset KAI berisi garis yang sama = REJECT.
+2. **Jalur kabel lewat area tanpa izin = alasan reject.** Poligon di folder BOUNDARY yang ditandai vendor tanpa izin
+   (bukan 'NO SPACE' / lahan kosong): HP dan tiang di dalamnya sudah reject sejak 3.9.5; kini jalur kabel yang melewatinya
+   >= 5 m (WARN_JALUR_LEWAT_AREA_TANPA_IZIN) juga penghalang persetujuan.
+3. **Enklave kawasan hutan lindung dibaca.** Poligon Kawasan Hutan Lindung di data obstacle tim memuat 361 lubang
+   (innerBoundaryIs: permukiman/lahan di dalam kawasan yang bukan hutan lindung). Dulu hanya garis luar yang dibaca,
+   sehingga jalur di enklave dianggap masuk kawasan (reject keliru). Indeks obstacle versi 3 menyimpan lubangnya; indeks
+   dibangun ulang sekali.
+
+4. **Kawasan terlarang = alasan reject** (arahan tim: "semua kawasan terlarang yang secara teori tidak boleh
+   dilintasi kabel atau ada tiang di situ atau justru ada HP nyasar"). Jalur yang masuk/memotong kawasan
+   (JALUR_MELINTAS_KAWASAN_TERLARANG), tiang BARU di dalamnya (TIANG_DI_KAWASAN_TERLARANG) dan HP di dalamnya
+   (HP_DI_KAWASAN_TERLARANG) = ERROR. Sumber: poligon OpenStreetMap yang dibundel (assets/kawasan_terlarang_osm.json.gz,
+   ekstrak 27-11-2026, 4.946 poligon: istana kepresidenan 17, parlemen 3, militer 1.667, markas kepolisian 347, lapas/rutan
+   223, kedutaan 98, bandara 592, pembangkit 338, gardu induk 94, migas 203, lahan perkeretaapian 309, konservasi 1.055)
+   dan poligon kawasan obstacle tim (hutan lindung, industri, militer; untuk tiang & HP - jalurnya sudah
+   JALUR_MELINTAS_OBSTACLE). Enklave (lubang poligon) bukan kawasan. TIDAK termasuk (bukan kawasan terlarang menurut hukum
+   atau data OSM-nya banyak salah tag): kantor pemerintahan biasa (19.087 poligon, ada bank/kelurahan), pos polisi kecil,
+   gardu distribusi, keraton, perumahan dinas, sekolah/tempat ibadah/pasar yang salah bertag militer.
+
+Tidak berubah: jalan tol, rel aktif, kawasan industri, kawasan militer, jalan rencana penurunan kabel = reject; rencana
+tol yang belum dibangun menurut OSM = peringatan penting (3.15.53).

@@ -33,7 +33,10 @@ except ImportError:          # diuji tanpa paket
     import xml_toleran as _xt
 
 TILE = 0.25
-INDEX_VER = 2
+# 3 (3.15.56): lubang poligon (innerBoundaryIs) ikut disimpan - poligon Kawasan Hutan Lindung tim memuat 361 enklave
+# (permukiman/lahan di dalam kawasan yang BUKAN hutan lindung); dulu hanya garis luar dibaca, sehingga jalur di enklave
+# dianggap masuk kawasan
+INDEX_VER = 3
 BIG_TILES = 4          # fitur yang menyentuh > 4 petak disimpan SEKALI di _besar.json (dulu disalin ke tiap petak: 418 MB)
 NAME_RX = re.compile(r"OBSTACLE|RINTANGAN|HAMBATAN", re.IGNORECASE)
 LABEL = {"rel_aktif": "rel KA aktif", "rel_nonaktif": "rel KA non aktif", "tol": "jalan tol",
@@ -170,6 +173,7 @@ def _ensure_index(kmz, cache_dir, feedback=None, bersih=False):
                         nm = next(((c.text or "").strip() for c in el if _st(c.tag) == "name"), "")
                         for g in el.iter():
                             gt = _st(g.tag)
+                            holes = []
                             if gt == "LineString":
                                 cs = _coords(next((c.text for c in g.iter() if _st(c.tag) == "coordinates"), ""))
                                 typ = "L"
@@ -177,13 +181,17 @@ def _ensure_index(kmz, cache_dir, feedback=None, bersih=False):
                                 ob = next((b for b in g.iter() if _st(b.tag) == "outerBoundaryIs"), g)
                                 cs = _coords(next((c.text for c in ob.iter() if _st(c.tag) == "coordinates"), ""))
                                 typ = "P"
+                                for ib in (b for b in g if _st(b.tag) == "innerBoundaryIs"):
+                                    hc = _coords(next((c.text for c in ib.iter() if _st(c.tag) == "coordinates"), ""))
+                                    if len(hc) >= 3:
+                                        holes.append(hc)
                             else:
                                 continue
                             if len(cs) < 2:
                                 continue
                             n_feat += 1
                             counts[k] = counts.get(k, 0) + 1
-                            rec = [n_feat, k, nm[:60], typ, cs]
+                            rec = [n_feat, k, nm[:60], typ, cs, holes]
                             keys = list(_tiles_of(cs))
                             if len(keys) > BIG_TILES:
                                 xs_, ys_ = [q[0] for q in cs], [q[1] for q in cs]
@@ -220,10 +228,10 @@ def query(index_dir, bbox):
         except OSError:
             _MEMO[pb] = []
     for r in _MEMO[pb]:
-        b = r[5]
+        b = r[-1]                       # kotak fitur besar (elemen terakhir)
         if not (b[2] < bbox[0] or b[0] > bbox[2] or b[3] < bbox[1] or b[1] > bbox[3]):
             seen.add(r[0])
-            out.append(r[:5])
+            out.append(r[:-1])
     for tx in range(int(math.floor(bbox[0] / TILE)), int(math.floor(bbox[2] / TILE)) + 1):
         for ty in range(int(math.floor(bbox[1] / TILE)), int(math.floor(bbox[3] / TILE)) + 1):
             p = os.path.join(index_dir, "%d_%d.json" % (tx, ty))
@@ -275,15 +283,22 @@ def _inside(p, ring):
 _GEOM = {}            # id fitur -> (geometri OGR, kotak) selama sesi QGIS
 
 
-def _geom(fid, typ, cs):
+def _ring_wkt(cs):
+    pts = cs + ([cs[0]] if cs[0] != cs[-1] else [])
+    return "(%s)" % ", ".join("%r %r" % (p[0], p[1]) for p in pts)
+
+
+def _geom(fid, typ, cs, holes=()):
     """Geometri OGR (GEOS, kode C) satu fitur, dibuat sekali per sesi. Poligon hutan lindung bisa ratusan ribu titik:
-    menelusurinya dengan Python per cluster memakan menit (uji Tomohon 23 Nov 2026: 472 detik); GEOS milidetik."""
+    menelusurinya dengan Python per cluster memakan menit (uji Tomohon 23 Nov 2026: 472 detik); GEOS milidetik.
+    3.15.56: poligon memakai lubangnya (enklave = bukan kawasan)."""
     g = _GEOM.get(fid)
     if g is None:
         from osgeo import ogr
-        pts = cs + ([cs[0]] if typ == "P" and cs[0] != cs[-1] else [])
-        wkt = ", ".join("%r %r" % (p[0], p[1]) for p in pts)
-        geo = ogr.CreateGeometryFromWkt(("POLYGON ((%s))" if typ == "P" else "LINESTRING (%s)") % wkt)
+        if typ == "P":
+            geo = ogr.CreateGeometryFromWkt("POLYGON (%s)" % ", ".join(_ring_wkt(r) for r in [cs] + list(holes or [])))
+        else:
+            geo = ogr.CreateGeometryFromWkt("LINESTRING (%s)" % ", ".join("%r %r" % (p[0], p[1]) for p in cs))
         if geo is not None and typ == "P" and not geo.IsValid():
             fixed = geo.MakeValid() if hasattr(geo, "MakeValid") else None
             geo = fixed if fixed is not None else geo.Buffer(0)
@@ -315,8 +330,9 @@ def crossings(segs, feats, kx, ky):
     for snm, a, b in segs:
         sb = (min(a[0], b[0]) - mg, min(a[1], b[1]) - mg, max(a[0], b[0]) + mg, max(a[1], b[1]) + mg)
         sl = None
-        for fid, k, nm, typ, cs in feats:
-            geo, fb = _geom(fid, typ, cs)
+        for f_ in feats:
+            fid, k, nm, typ, cs = f_[:5]
+            geo, fb = _geom(fid, typ, cs, f_[5] if len(f_) > 5 else ())
             if fb[2] < sb[0] or fb[0] > sb[2] or fb[3] < sb[1] or fb[1] > sb[3] or geo is None:
                 continue
             if sl is None:
