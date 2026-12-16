@@ -99,7 +99,7 @@ ada di FINDIM usang.
 | HP duplikat koordinat (≤ 0,5 m) / ID | ada | ERROR | satu rumah satu homepass |
 | Kemungkinan duplikat | 0,5–**5 m** (naik dari 3 m), nomor rumah sama/kosong | INFO | RISET: GPS ponsel 4,9 m |
 | HP duplikat **lintas cluster** (folder cluster saudara di folder induk) | koordinat ≤ 0,5 m; label survei ?NNN / nama usaha sama ≤ **25 m** (25–50 m WARNING); no. rumah biasa sama ≤ **15 m** (≤ 30 m bila nama jalan sama) | ERROR | pola temuan tim QC (review Jambi 2026); RISET: GPS ponsel 7–13 m urban |
-| HP duplikat **label** di dalam satu cluster (HP_DUPLIKAT_LABEL) | label survei sama <= 25 m, nomor rumah sama <= 15 m (3.15.52: nomor rumah 15-30 m di jalan yang sama = WARN_HP_LABEL_SAMA) | ERROR | pola temuan tim QC |
+| HP duplikat **label** di dalam satu cluster (HP_DUPLIKAT_LABEL) | label survei sama <= 25 m, nomor rumah sama <= 15 m (3.15.52: nomor rumah 15-30 m di jalan yang sama = WARN_HP_LABEL_SAMA) | WARNING penting (3.15.53, WARN_HP_DUPLIKAT_LABEL) | pola temuan tim QC |
 | Mungkin duplikat lintas cluster | nama mirip ≥ 85 % ≤ 30 m; dua titik ≤ 2 m beda label; label umum (RUKO-1, TOKO 2) sama 5–25 m | WARNING | salah ketik / satu bangunan / nomor unit dipakai ulang per deret |
 | Label umum sama (kata generik + nomor unit) | ERROR hanya ≤ **5 m** (`generic_label_match_m`); 5–25 m WARNING cek citra; > 25 m tidak dilaporkan | ERROR / WARNING | review Tomohon 2026 (RUKO-1 L3 vs Ruko-1 L7, 17 m, deret bersambung); RISET: GPS ponsel 4,9 m langit terbuka |
 | Kemungkinan duplikat lintas cluster | 0,5–5 m, no. rumah kosong | INFO | GPS.gov 4,9 m |
@@ -902,3 +902,38 @@ Informasi tim atas dua temuan contoh ('tidak usah reject'):
 Uji keakuratan perubahan: UJI_KETAHANAN/uji_beda_versi.py (3.15.51 vs 3.15.52 pada seluruh korpus uji + Tomohon).
 Tetap alasan reject: HP_DROP_MENYEBERANG_JALAN_BESAR, KABEL_RENDAH_DI_ATAS_JALAN_BESAR, HP_DUPLIKAT_KOORDINAT,
 HP_DUPLIKAT_ID, jalur memotong tol/rel, tiang dekat tol/rel aktif.
+
+## Tambahan 3.15.53 - arahan tim: label sama dengan koordinat berbeda bukan reject (16 Des 2026)
+
+Contoh: Pekalongan Curug RW 03, label survei '?-15' (17,3 m) dan '?-101' (23,5 m), koordinat berbeda. Arahan tim: 'bukan
+koordinat sama -> tidak usah reject'. HP_DUPLIKAT_LABEL di dalam cluster menjadi WARN_HP_DUPLIKAT_LABEL, WARNING PENTING
+(IMPORTANT_WARN): status tidak berubah karena temuan ini, tetapi selalu disebut di remarks ('Catatan penting') dan laporan
+dengan baris HPDB, label, jarak dan tikor. Batas jarak deteksi tidak berubah. Tetap reject: HP_DUPLIKAT_KOORDINAT (titik
+berimpit <= 0,5 m) dan HP_DUPLIKAT_ID.
+
+Tambahan 3.15.53 kedua - bekas rel yang sudah dibongkar (arahan tim 16 Des 2026)
+Contoh: Tegal Pekauman RW 05, EP-08 - EP-10 memotong OSM way 1566691741 railway=abandoned; citra Esri: tidak ada rel
+(bekas jalur di tepi jalan raya sudah tertutup bangunan/bahu jalan), data obstacle tim kosong dalam 400 m. Arahan tim:
+'kalau sebenarnya nonaktif tapi berbentuk rel tetap reject'. Maka:
+- rel masih terpasang: railway=disused/preserved, disused:railway, file aset KAI lokal -> WARN_JALUR_MELINTAS_REL_NONAKTIF,
+  tetap alasan reject (BLOCKING_WARN, tidak berubah);
+- rel sudah dibongkar: railway=abandoned/razed, abandoned:railway, razed:railway, historic=railway (kunci railway utama
+  menang) -> WARN_JALUR_MELINTAS_BEKAS_REL, peringatan cek citra/lapangan (bukan reject);
+- obstacle tim tetap reject; persilangan obstacle tim tidak lagi digabung dengan persilangan bekas rel OSM.
+Dasar: wiki OSM Key:abandoned:railway / railway=abandoned (rel dan bantalan sudah diangkat) dan railway=disused (rel masih
+ada, tidak dipakai). Tiang dekat rel nonaktif tidak berubah.
+
+Tambahan 3.15.53 ketiga - obstacle tim harus nyata (arahan tim 16 Des 2026: 'setiap obstacle baik dari data tim atau
+OSM kondisinya harus real ada')
+Data obstacle tim (Obstacle (Rel KAI, Toll, dll).kmz, 23-11-2026) tidak mencatat kondisi fisik, maka persilangan jenis yang
+bisa berubah dibuktikan dengan OSM di titik yang sama (<= 30 m, qc obstacle_bukti_osm_m):
+- rel nonaktif tim: OSM rel aktif atau rel nonaktif yang relnya masih terpasang -> JALUR_MELINTAS_OBSTACLE (reject);
+  OSM hanya bekas rel yang sudah dibongkar -> WARN_OBSTACLE_REL_DIBONGKAR (peringatan); OSM tidak punya data -> reject
+  (data tim dianggap benar sampai ada bukti sebaliknya).
+- rencana tol tim: OSM tol beroperasi/sedang dibangun -> reject; belum ada -> WARN_OBSTACLE_RENCANA_TOL (peringatan penting).
+- tol beroperasi, rel aktif, hutan lindung, kawasan industri, kawasan militer, jalan rencana penurunan kabel: tidak berubah
+  (reject). Kawasan = batas wilayah legal; penurunan kabel = kebijakan pemerintah setempat.
+Sebaran pada data tim (titik tengah tiap garis): rel nonaktif 217 = 66 bekas rel dibongkar (peringatan), 16 OSM rel aktif,
+53 rel masih terpasang, 82 tanpa data OSM (ketiganya tetap reject); rencana tol 9 = semuanya sudah ada/dibangun di OSM
+(tetap reject). Citra Esri: contoh Kudus -6.815048, 110.830231 (bekas rel kini jalan permukiman, tanpa rel) dan contoh
+-7.24986, 110.540359 (koridor rel utuh) sesuai penilaian OSM.

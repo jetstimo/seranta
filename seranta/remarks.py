@@ -34,7 +34,9 @@ BLOCKING_WARN = {"WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_ID_CLUSTER_GANDA"
 # 3.15.14: WARNING PENTING - bukan alasan reject (status tidak berubah), tetapi selalu disebut di remarks; pada cluster
 # Reject ditulis sebagai 'Catatan penting: ...' setelah alasan reject
 IMPORTANT_WARN = {"WARN_GANG_PERLU_TIANG",
-                  "WARN_TIANG_DI_JALAN_BESAR"}   # 3.15.52: tiang di badan/bahu jalan besar (arahan tim: bukan reject)
+                  "WARN_TIANG_DI_JALAN_BESAR",   # 3.15.52: tiang di badan/bahu jalan besar (arahan tim: bukan reject)
+                  "WARN_HP_DUPLIKAT_LABEL",      # 3.15.53: label sama, koordinat berbeda (arahan tim: bukan reject)
+                  "WARN_OBSTACLE_RENCANA_TOL"}   # 3.15.53: rencana tol yang belum dibangun (obstacle harus nyata)
 
 # 3.15.26: penanda temuan per HP yang lahir dari koordinat HPDB salinan cluster lain (ditambahkan buat_input_desain)
 SALINAN_TAG = "akar masalah: koordinat HPDB disalin dari cluster"
@@ -81,12 +83,13 @@ PRIORITY = [
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
     "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DI_JALAN_BESAR",
     "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "WARN_HP_DI_AREA_NO_SPACE",
-    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_LABEL_SAMA", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
+    "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_DUPLIKAT_LABEL", "WARN_HP_LABEL_SAMA", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
     # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
     # (12 cluster; FINDIM referensi tertinggal) tidak lagi masuk remarks - hanya catatan di laporan
     "WARN_ADMIN_KELURAHAN_BELUM_DI_FINDIM", "WARN_ADMIN_EJAAN_FINDIM_BEDA_RESMI",                     # 3.15.32
     "WARN_JALUR_LINTAS_FUNNEL_1PIC", "WARN_HP_KOORDINAT_BEDA_KMZ", "WARN_JALUR_MELINTAS_REL_NONAKTIF",  # 3.15.8
-    "WARN_TIANG_DEKAT_REL_NONAKTIF",
+    "WARN_TIANG_DEKAT_REL_NONAKTIF", "WARN_JALUR_MELINTAS_BEKAS_REL", "WARN_OBSTACLE_REL_DIBONGKAR",
+    "WARN_OBSTACLE_RENCANA_TOL",
     "WARN_RENTANG_REGULASI_DAERAH",       # 3.15.33: span 50-60 m hanya di kota ber-Perwal 50 m - peringatan, bukan reject
     "COLO_TITIK_MASUK_TIDAK_DI_JALUR", "COLO_HP_TIDAK_TERJANGKAU_JALUR", "WARN_TIANG_LUAR_BOUNDARY", "WARN_JALUR_LUAR_BOUNDARY",
     "WARN_JALUR_BERTUMPUK",
@@ -309,7 +312,7 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                 mx = max(f["val"] or 0 for f in real)
                 add(key, "%d HP >%s m ke tiang (baris %s; maks %s m)" % (len(real), lim, rows_compact(rr), num(mx)),
                     "%d HP >%s m ke tiang" % (len(real), lim))
-        elif key in ("HP_DUPLIKAT_LABEL", "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID"):
+        elif key in ("HP_DUPLIKAT_LABEL", "HP_DUPLIKAT_KOORDINAT", "HP_DUPLIKAT_ID", "WARN_HP_DUPLIKAT_LABEL"):
             parts = []
             kmz_only = all((f["ket"] or "").startswith("KMZ:") for f in L)
             for f in L[:2]:
@@ -321,7 +324,7 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                         ("'%s'" % lab.group(1)) if lab else "", " & ".join(str(x) for x in r[:3]) or "?"))
                     continue
                 parts.append("HPDB baris %s%s double" % (" & ".join(str(x) for x in r[:3]),
-                                                          (" label %s" % lab.group(1)) if lab and key == "HP_DUPLIKAT_LABEL" else ""))
+                                                          (" label %s" % lab.group(1)) if lab and key in ("HP_DUPLIKAT_LABEL", "WARN_HP_DUPLIKAT_LABEL") else ""))
             add(key, "; ".join(parts) + (" (+%d lain)" % (n - 2) if n > 2 else ""),
                 "%d HP double di %s" % (n, "KMZ" if kmz_only else "HPDB"))
         elif key == "HP_LUAR_FUNNEL":
@@ -656,6 +659,15 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         elif key == "WARN_BAKP_WILAYAH_LAIN_DI_NAMA_FILE":
             add(key, "nama file BAKP menyebut wilayah lain: pastikan BAKP untuk kel./kec. cluster ini",
                 "BAKP menyebut wilayah lain", blocking=False)
+        elif key in ("WARN_OBSTACLE_REL_DIBONGKAR", "WARN_OBSTACLE_RENCANA_TOL"):
+            add(key, ("obstacle tim rel nonaktif di %d titik, tetapi relnya sudah dibongkar (OSM): cek citra"
+                      if key == "WARN_OBSTACLE_REL_DIBONGKAR" else
+                      "jalur melintasi trase rencana tol (belum dibangun) di %d titik: hindari bila akan dibangun") % n,
+                "%d titik %s" % (n, "bekas rel (obstacle tim)" if key == "WARN_OBSTACLE_REL_DIBONGKAR" else "rencana tol"),
+                blocking=False)
+        elif key == "WARN_JALUR_MELINTAS_BEKAS_REL":
+            add(key, "jalur melintasi bekas rel KA yang sudah dibongkar di %d titik: cek citra" % n,
+                "%d titik bekas rel (dibongkar)" % n, blocking=False)
         elif key == "WARN_JALUR_MELINTAS_REL_NONAKTIF":
             add(key, "jalur memotong rel KA nonaktif (obstacle) di %d titik: pindah rute" % n,
                 "%d titik melintas rel nonaktif" % n)
@@ -1079,6 +1091,7 @@ SIMPLE = {
     "HP_DUPLIKAT_KOORDINAT": "ada homepass duplikat (koordinat sama)",
     "HP_DUPLIKAT_ID": "ada ID homepass ganda",
     "HP_DUPLIKAT_LABEL": "ada homepass duplikat (label sama)",
+    "WARN_HP_DUPLIKAT_LABEL": "ada homepass dengan label survei sama, titik bergeser (cek citra, hapus bila rumah yang sama)",
     "HP_HPDB_TIDAK_ADA_DI_KMZ": "ada homepass di HPDB yang tidak ada di KMZ",
     "HP_KMZ_TIDAK_ADA_DI_HPDB": "ada homepass di KMZ yang tidak ada di HPDB",
     "HP_SUDAH_ADA_DI_DESIGN_LITE": "ada homepass yang sudah ada di jaringan eksisting",
@@ -1100,6 +1113,9 @@ SIMPLE = {
     "TIANG_BARU_GANDA_SAUDARA": "ada tiang baru yang dicatat di dua cluster (BOQ ganda)",
     "WARN_TIANG_BARU_DEKAT_SAUDARA": "ada tiang baru yang berdampingan dengan tiang baru cluster saudara (pakai tiang bersama)",
     "WARN_JALUR_MELINTAS_REL_NONAKTIF": "ada jalur kabel yang memotong rel kereta nonaktif (obstacle)",
+    "WARN_JALUR_MELINTAS_BEKAS_REL": "ada jalur kabel yang melintasi bekas rel yang sudah dibongkar (cek citra)",
+    "WARN_OBSTACLE_REL_DIBONGKAR": "ada jalur yang melintasi obstacle rel nonaktif yang relnya sudah dibongkar (cek citra)",
+    "WARN_OBSTACLE_RENCANA_TOL": "ada jalur yang melintasi trase rencana tol (belum dibangun)",
     "JALUR_MELINTAS_OBSTACLE": "ada jalur kabel yang melintasi obstacle (rel/tol/kawasan terlarang)",
     "WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER": "ada homepass yang mungkin dobel dengan cluster {c} (cek citra)",
     "INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER": "ada homepass yang mungkin dobel dengan cluster {c} (cek citra)",
@@ -1241,7 +1257,9 @@ def build_simple(findings, rowmap=None, findim_stale=False, max_len=MAX_LEN, rou
     imp = [t for _k, t in imp_k]
     # versi pendek bila kalimat lengkap tidak muat 255 karakter (3.15.52: per kode peringatan penting)
     pendek_ = {"WARN_GANG_PERLU_TIANG": "perlu tambah tiang di gang (lihat laporan)",
-               "WARN_TIANG_DI_JALAN_BESAR": "ada tiang di badan/bahu jalan besar (lihat laporan)"}
+               "WARN_TIANG_DI_JALAN_BESAR": "ada tiang di badan/bahu jalan besar (lihat laporan)",
+               "WARN_HP_DUPLIKAT_LABEL": "ada HP label sama, titik bergeser (lihat laporan)",
+               "WARN_OBSTACLE_RENCANA_TOL": "jalur melintasi trase rencana tol (lihat laporan)"}
     imp_txt = ["Catatan penting: %s." % imp[0], "Catatan penting: %s." % pendek_.get(imp_k[0][0], "lihat laporan")] \
         if imp else [""]
 

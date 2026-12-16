@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.52"
+__version__ = "3.15.53"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2388,6 +2388,12 @@ QC_LABELS = [
      "satu tiang fisik satu catatan BOQ; jaringan 1 PIC desain"),
     (r"^WARN_TIANG_BARU_DEKAT_SAUDARA", 2, "Tiang baru berdekatan dgn tiang baru cluster saudara di jalur yang sama",
      "W2_TIANG_BARU_DEKAT_SAUDARA", "1 PIC: satu ruas satu deret tiang; tiang bersama dicatat sekali (UU 36/1999 ps. 34B)"),
+    (r"^WARN_OBSTACLE_REL_DIBONGKAR", 10, "Obstacle tim rel nonaktif, tetapi rel sudah dibongkar (OSM)", "W10_OBST_REL_BONGKAR",
+     "3.15.53 arahan tim: obstacle harus nyata; OSM railway=abandoned/razed"),
+    (r"^WARN_OBSTACLE_RENCANA_TOL", 10, "Obstacle tim rencana tol, jalan tol belum ada (OSM)", "W10_OBST_RENCANA_TOL",
+     "3.15.53 arahan tim: obstacle harus nyata"),
+    (r"^WARN_JALUR_MELINTAS_BEKAS_REL", 10, "Jalur melintasi bekas rel KA (sudah dibongkar)", "W10_BEKAS_REL",
+     "OSM railway=abandoned/razed: rel sudah diangkat; 3.15.53 arahan tim: bukan reject"),
     (r"^WARN_JALUR_MELINTAS_REL_NONAKTIF", 10, "Jalur memotong rel kereta nonaktif (aset KAI)", "W10_REL_NONAKTIF",
      "lahan jalur KA nonaktif umumnya tetap aset KAI (PP 56/2009); izin pemanfaatan aset"),
     (r"^WARN_HP_KOORDINAT_BEDA_KMZ", 4, "Koordinat HPDB sedikit beda dari titik KMZ (rumah sama, saling terdekat <= 10 m)",
@@ -2437,6 +2443,8 @@ QC_LABELS = [
      "I2_BOUNDARY_BERIRISAN", "garis BOUNDARY digambar tangan"),
     (r"^HP_DUPLIKAT_LABEL", 4, "HP duplikat: label survei / nomor rumah sama, titik bergeser", "S4_DUPLIKAT_LABEL",
      "pola temuan tim QC (review Jambi 2026): label survei ?NNN unik per rumah; GPS ponsel 7-13 m urban (PLOS ONE 2019)"),
+    (r"^WARN_HP_DUPLIKAT_LABEL", 4, "HP label sama, titik bergeser (peringatan penting)",
+     "W4_DUPLIKAT_LABEL", "pola temuan tim QC (review Jambi 2026); 3.15.53 arahan tim: koordinat berbeda = bukan reject"),
     (r"^WARN_HP_LABEL_SAMA", 4, "Label survei sama berjauhan (duplikat atau salah label)", "W4_LABEL_SAMA",
      "label survei unik per rumah; > 2x galat GPS urban"),
     (r"^WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", 4, "Mungkin duplikat lintas cluster (nama mirip / titik berimpit / label umum sama)",
@@ -5782,7 +5790,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         for i_, j_, d_, n_, sure_ in lbl_pairs[:300]:
             gen_ = _lintas.label_kind(n_) == "gen"
             if sure_ and gen_:
-                qc.append((data[j_][1], "HP_DUPLIKAT_LABEL",
+                qc.append((data[j_][1], "WARN_HP_DUPLIKAT_LABEL",   # 3.15.53: arahan tim, bukan reject
                            "%s dan %s memakai label umum yang sama '%s' dan hanya berjarak %.1f m: unit yang sama tercatat dua "
                            "kali. Hapus salah satu, atau perbaiki label bila memang unit berbeda"
                            % (_hpname(i_), _hpname(j_), _lbl(data[i_][0]).upper(), d_), [data[i_][1], data[j_][1]], round(d_, 1),
@@ -5804,7 +5812,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                            % (_hpname(i_), _hpname(j_), _lbl(data[i_][0]).upper(), d_), [data[i_][1], data[j_][1]], round(d_, 1),
                            float(qcp("same_street_match_m", 30.0))))
             elif sure_:
-                qc.append((data[j_][1], "HP_DUPLIKAT_LABEL",
+                qc.append((data[j_][1], "WARN_HP_DUPLIKAT_LABEL",   # 3.15.53: arahan tim, bukan reject
                            "%s dan %s memakai label/nomor rumah yang sama '%s' tetapi berjarak %.1f m: satu rumah tercatat dua "
                            "kali (titik bergeser). Hapus salah satu, atau perbaiki label bila memang rumah berbeda"
                            % (_hpname(i_), _hpname(j_), _lbl(data[i_][0]).upper(), d_), [data[i_][1], data[j_][1]], round(d_, 1),
@@ -10150,8 +10158,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             d_.append("lebar %.0f m" % x_["width"])
                         return (", " + ", ".join(d_)) if d_ else ""
                     for x_ in xr_:
-                        n_k_[x_["kind"] if not x_.get("lori") else "rel_lori"] = \
-                            n_k_.get(x_["kind"] if not x_.get("lori") else "rel_lori", 0) + 1
+                        kk_ = "rel_lori" if x_.get("lori") else (
+                            "rel_bekas" if x_["kind"] == "rel_nonaktif" and x_.get("bongkar") else x_["kind"])
+                        n_k_[kk_] = n_k_.get(kk_, 0) + 1
                         lok_ = "rentang %s, tikor %.6f, %.6f" % (x_["seg"], x_["lat"], x_["lon"])
                         sp_ = (" Ruas jalan/rel di titik ini tercatat sebagai jembatan/layang: kabel tetap berada di ruang "
                                "milik ruas tersebut, izin tetap diperlukan." if (x_["bridge"] or x_["tunnel"]) else "") + \
@@ -10185,6 +10194,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "Jalur kabel melintasi bekas REL LORI pabrik gula/perkebunan %s (%s; data %s): bukan "
                                        "jalur KA umum dan bukan aset KAI; lahan umumnya milik PG/PTPN atau sudah menjadi "
                                        "jalan. Cek di lapangan; bila masih lahan PG/PTPN, minta izin pemiliknya.%s"
+                                       % (x_["name"], lok_, src_, sp_)))
+                        elif x_["kind"] == "rel_nonaktif" and x_.get("bongkar"):
+                            # 3.15.53 (arahan tim): bekas rel yang relnya sudah dibongkar bukan alasan reject
+                            qc.append((pt_, "WARN_JALUR_MELINTAS_BEKAS_REL",
+                                       "Jalur kabel melintasi BEKAS REL KERETA %s yang relnya sudah dibongkar (%s; data %s, "
+                                       "OSM railway=abandoned/razed): bukan alasan reject. Cek citra/lapangan: bila ternyata "
+                                       "rel masih terpasang, perlakukan sebagai rel nonaktif (pindah rute atau izin aset KAI); "
+                                       "bila lahan masih tercatat aset KAI, minta izin pemanfaatan.%s"
                                        % (x_["name"], lok_, src_, sp_)))
                         elif x_["kind"] == "rel_nonaktif":
                             # 3.15.8: rel nonaktif = tidak ada kereta, tetapi ruang milik jalur KA umumnya tetap aset KAI
@@ -10301,9 +10318,46 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             import math as _math
                             osm_same_ = {"tol": "tol", "tol_rencana": "tol", "rel_aktif": "rel", "rel_nonaktif": "rel_nonaktif"}
                             obs_hits_ = [h_ for h_ in obs_hits_ if not any(
-                                x_["kind"] == osm_same_.get(h_["kind"]) and
+                                x_["kind"] == osm_same_.get(h_["kind"]) and not x_.get("bongkar") and
                                 _math.hypot((x_["lon"] - h_["lon"]) * kx_o, (x_["lat"] - h_["lat"]) * ky_o) <= 30.0
                                 for x_ in xr_)]
+                            # 3.15.53 (arahan tim 16 Des 2026: 'setiap obstacle kondisinya harus real ada'): rel nonaktif
+                            # dan rencana tol dari data tim dibuktikan dengan data OSM di titik yang sama (<= 30 m).
+                            #  - rel nonaktif tim: OSM rel aktif / rel nonaktif yang relnya masih terpasang -> reject;
+                            #    OSM hanya bekas rel yang sudah dibongkar -> peringatan; OSM tidak punya data -> tetap reject
+                            #    (data tim dianggap benar sampai ada bukti sebaliknya)
+                            #  - rencana tol tim: OSM tol beroperasi / sedang dibangun -> reject; belum ada -> peringatan
+                            #    penting (jalannya belum ada)
+                            lim_nyata_ = float(qcp("obstacle_bukti_osm_m", 30.0))
+                            sisa_ = []
+                            for h_ in obs_hits_:
+                                if h_["kind"] == "rel_nonaktif":
+                                    dk_ = _osm.dekat_titik(roads_, h_["lon"], h_["lat"], kx_o, ky_o, ("rel", "rel_nonaktif"),
+                                                           lim_nyata_)
+                                    if dk_ and not any(r_["kind"] == "rel" or not r_.get("bongkar") for _d, r_ in dk_):
+                                        qc.append((QgsPointXY(h_["lon"], h_["lat"]), "WARN_OBSTACLE_REL_DIBONGKAR",
+                                                   "Jalur kabel %s OBSTACLE %s '%s' (rentang %s, tikor %.6f, %.6f; data "
+                                                   "obstacle tim %s), tetapi OpenStreetMap di titik ini (%.0f m) mencatat "
+                                                   "BEKAS rel yang relnya sudah dibongkar (railway=abandoned/razed): bukan "
+                                                   "alasan reject. Cek citra/lapangan: bila rel masih terpasang, pindahkan "
+                                                   "rute atau lampirkan izin aset KAI." % (
+                                                       h_["mode"], h_["label"], h_["name"] or "-", h_["seg"], h_["lat"],
+                                                       h_["lon"], obs_src_, dk_[0][0])))
+                                        continue
+                                elif h_["kind"] == "tol_rencana":
+                                    dk_ = _osm.dekat_titik(roads_, h_["lon"], h_["lat"], kx_o, ky_o, ("tol",), lim_nyata_)
+                                    if not dk_:
+                                        qc.append((QgsPointXY(h_["lon"], h_["lat"]), "WARN_OBSTACLE_RENCANA_TOL",
+                                                   "Jalur kabel %s OBSTACLE %s '%s' (rentang %s, tikor %.6f, %.6f; data "
+                                                   "obstacle tim %s), tetapi jalan tolnya belum ada di lapangan menurut "
+                                                   "OpenStreetMap (tidak ada tol beroperasi/sedang dibangun <= %.0f m): bukan "
+                                                   "alasan reject. Bila trase tol akan dibangun dalam umur desain, hindari "
+                                                   "trase ini atau koordinasikan dengan BPJT/pengelola." % (
+                                                       h_["mode"], h_["label"], h_["name"] or "-", h_["seg"], h_["lat"],
+                                                       h_["lon"], obs_src_, lim_nyata_)))
+                                        continue
+                                sisa_.append(h_)
+                            obs_hits_ = sisa_
                             for h_ in obs_hits_:
                                 qc.append((QgsPointXY(h_["lon"], h_["lat"]), "JALUR_MELINTAS_OBSTACLE",
                                            "Jalur kabel %s OBSTACLE %s '%s' (rentang %s, tikor %.6f, %.6f; data obstacle tim %s). "
@@ -10326,6 +10380,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         # 3.15.8: rel non aktif = obstacle tim -> alasan reject
                         parts_.append(("Memotong rel nonaktif", "ERROR", "%d titik rel KA nonaktif (obstacle): pindahkan "
                                        "rute" % n_k_["rel_nonaktif"]))
+                    if n_k_.get("rel_bekas"):
+                        # 3.15.53: bekas rel (sudah dibongkar) = peringatan, bukan reject
+                        parts_.append(("Melintasi bekas rel (dibongkar)", "WARNING", "%d titik bekas rel KA yang relnya sudah "
+                                       "dibongkar: cek citra/lapangan" % n_k_["rel_bekas"]))
                     if obs_hits_:
                         jn_ = {}
                         for h_ in obs_hits_:
@@ -10379,16 +10437,21 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     n_k_["tol"], n_k_["rel"], n_k_["besar"], n_k_["sedang"], n_k_["sungai"],
                                     n_k_["rel_nonaktif"] if relna_ok_ else "tidak dicek", n_k_.get("rel_lori", 0),
                                     n_near_["tol"], n_near_["rel"], len(dijalan_), len(seberang_), src_))
+                    if n_k_.get("rel_bekas"):
+                        osm_line = osm_line.replace("; rel nonaktif ", "; bekas rel dibongkar %d, rel nonaktif "
+                                                    % n_k_["rel_bekas"], 1)
                     rep.append("")
                     rep.append("PERSILANGAN JALUR DENGAN JALAN TOL / REL / JALAN BESAR / SUNGAI (standar 10)")
                     rep.append(osm_line.strip())
                     # 3.15.8: label rel nonaktif/lori (dulu KeyError -> standar 10 'tidak dicek - galat' bila ada rel nonaktif)
                     lab_ = {"tol": "[ERROR] jalan tol", "rel": "[ERROR] rel kereta", "besar": "[CEK]   jalan besar",
                             "sedang": "[i]     jalan kolektor", "sungai": "[i]     sungai/kanal",
-                            "rel_nonaktif": "[CEK]   rel KA nonaktif", "rel_lori": "[i]     bekas rel lori PG"}
+                            "rel_nonaktif": "[CEK]   rel KA nonaktif", "rel_lori": "[i]     bekas rel lori PG",
+                            "rel_bekas": "[CEK]   bekas rel KA (sudah dibongkar)"}
                     for x_ in xr_:
                         rep.append("  - %s %s: rentang %s, tikor %.6f, %.6f%s" % (
-                            lab_["rel_lori" if x_.get("lori") else x_["kind"]], x_["name"], x_["seg"], x_["lat"], x_["lon"],
+                            lab_["rel_lori" if x_.get("lori") else ("rel_bekas" if x_["kind"] == "rel_nonaktif" and
+                                                                    x_.get("bongkar") else x_["kind"])], x_["name"], x_["seg"], x_["lat"], x_["lon"],
                             " (jembatan/layang)" if (x_["bridge"] or x_["tunnel"]) else ""))
                     for n_ in near_:
                         rep.append("  - [CEK]   tiang %s %.0f m dari %s %s" % (

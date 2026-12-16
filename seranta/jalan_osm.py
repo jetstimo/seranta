@@ -169,6 +169,16 @@ def _road(tags, pts):
         r["lori"] = bool(LORI_RX.search(" ".join(tl.get(x, "") for x in ("name", "operator", "owner", "description")))
                          or tl.get("usage") == "industrial" or (gauge is not None and gauge < 1000))
         r["razed"] = tl.get("railway") == "razed" or bool(tl.get("razed:railway"))
+        # 3.15.53 (arahan tim 16 Des 2026): rel nonaktif yang RELNYA MASIH TERPASANG (railway=disused/preserved,
+        # disused:railway, file aset KAI) tetap alasan reject; BEKAS rel yang relnya SUDAH DIBONGKAR (OSM
+        # railway=abandoned/razed, abandoned:/razed:railway, historic=railway - wiki OSM 'Key:abandoned:railway': rel
+        # dan bantalan sudah diangkat) = peringatan cek citra/lapangan
+        # kunci utama railway menang: railway=disused/preserved (rel masih ada) tetap rel nonaktif walau ada tag
+        # abandoned:railway tambahan
+        rw_ = tl.get("railway", "")
+        r["bongkar"] = rw_ not in ("disused", "preserved") and (
+            rw_ in ("abandoned", "razed") or bool(tl.get("abandoned:railway")) or bool(tl.get("razed:railway"))
+            or (not rw_ and not tl.get("disused:railway") and tl.get("historic") == "railway"))
         if not r["name"]:
             r["name"] = "(tanpa nama)"
     return r
@@ -988,7 +998,7 @@ def crossings(segs, roads, kx, ky, merge_m=15.0):
                                 "bridge": r["bridge"], "tunnel": r["tunnel"], "building": r.get("building", False),
                                 "hw": r.get("hw", ""), "lanes": r.get("lanes"), "width": r.get("width"),
                                 "d_end": dmin, "_x": x, "_y": y, "lori": r.get("lori", False),
-                                "razed": r.get("razed", False)})
+                                "razed": r.get("razed", False), "bongkar": r.get("bongkar", False)})
     return out
 
 
@@ -1058,6 +1068,24 @@ def setengah_badan(r):
     if r.get("lanes"):
         return float(r["lanes"]) * LAJUR_M / 2.0
     return LAJUR_M
+
+
+def dekat_titik(roads, lon, lat, kx, ky, kinds, lim=30.0):
+    """3.15.53: ruas data jalan/rel berjenis `kinds` yang garisnya <= lim m dari titik (lon, lat) -> [(jarak m, ruas)]
+    (dipakai untuk membuktikan obstacle tim benar-benar ada di lapangan menurut OSM)."""
+    p = (lon * kx, lat * ky)
+    out = []
+    for r in roads or []:
+        if r["kind"] not in kinds or len(r.get("pts") or []) < 2:
+            continue
+        xs, ys = [q[0] for q in r["pts"]], [q[1] for q in r["pts"]]
+        if (min(xs) * kx - lim > p[0] or max(xs) * kx + lim < p[0] or min(ys) * ky - lim > p[1]
+                or max(ys) * ky + lim < p[1]):
+            continue
+        d = _pt_line(p, [(q[0] * kx, q[1] * ky) for q in r["pts"]])
+        if d <= lim:
+            out.append((d, r))
+    return sorted(out, key=lambda t: t[0])
 
 
 def _rs(roads, kinds, kx, ky):

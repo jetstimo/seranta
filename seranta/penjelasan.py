@@ -484,6 +484,18 @@ TOOL1_KIND = [
     ("WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "ID cluster (9-12 digit) tidak ditemukan di nama berkas/folder maupun isi berkas.",
      "Beri nama berkas sesuai pola <ID>_<nama cluster> (HPDB, KMZ, BAKP, TSSR) agar ID di FINDIM, di BAKP dan cluster ganda "
      "bisa dicek otomatis."),
+    ("WARN_OBSTACLE_REL_DIBONGKAR", "Jalur melintasi garis rel nonaktif dari data obstacle tim, tetapi OpenStreetMap di "
+     "titik yang sama hanya mencatat bekas rel yang relnya sudah dibongkar. Obstacle harus nyata (3.15.53, arahan tim): "
+     "bukan alasan reject.",
+     "Cek citra/lapangan: bila rel masih terpasang, pindahkan rute atau lampirkan izin aset KAI."),
+    ("WARN_OBSTACLE_RENCANA_TOL", "Jalur melintasi trase RENCANA tol dari data obstacle tim, dan menurut OpenStreetMap "
+     "jalan tolnya belum ada (belum beroperasi maupun sedang dibangun). Peringatan penting (3.15.53): bukan alasan reject.",
+     "Bila tol akan dibangun dalam umur desain, hindari trase ini atau koordinasikan dengan BPJT/pengelola."),
+    ("WARN_JALUR_MELINTAS_BEKAS_REL", "Jalur kabel melintasi bekas jalur kereta yang relnya sudah dibongkar (OSM "
+     "railway=abandoned/razed). Bukan alasan reject (3.15.53, arahan tim); rel nonaktif yang relnya masih terpasang tetap "
+     "alasan reject.",
+     "Cek citra/lapangan: bila rel ternyata masih ada, pindahkan rute atau lampirkan izin aset KAI; bila lahan masih aset "
+     "KAI, minta izin pemanfaatan."),
     ("WARN_TIANG_DEKAT_REL_NONAKTIF", "Tiang baru berdiri < 10 m dari rel kereta nonaktif (data OSM).",
      "Jalur KA tidak beroperasi, tetapi lahannya umumnya aset KAI: pastikan tiang di luar lahan KAI atau ada izin "
      "pemanfaatan aset (PP 56/2009 Pasal 59)."),
@@ -627,6 +639,10 @@ TOOL1_KIND = [
     ("WARN_HP_LABEL_SAMA", "Dua HP memakai label survei yang sama tetapi berjauhan (25-50 m), atau label umum yang sama "
      "(mis. 'RUKO-1') pada 5-25 m: rumah yang sama dengan titik bergeser, atau rumah/unit berbeda berlabel sama.",
      "Cek citra satelit: bila rumah sama hapus salah satu; bila berbeda beri label unik (mis. nomor yang hilang di urutan)."),
+    ("WARN_HP_DUPLIKAT_LABEL", "Dua baris HP di cluster ini memakai label survei (mis. ?-15) atau nama/nomor rumah yang sama "
+     "dengan koordinat berbeda (titik bergeser): kemungkinan besar satu rumah tercatat dua kali. Peringatan penting (3.15.53, "
+     "arahan tim): bukan alasan reject karena koordinatnya tidak sama, selalu disebut di remarks.",
+     "Cek citra: bila rumah yang sama hapus salah satu baris HPDB dan titik KMZ-nya; bila rumah berbeda beri label unik."),
     ("HP_DUPLIKAT_LABEL", "Dua baris HP di cluster ini memakai label survei (mis. ?327) atau nama/nomor rumah yang sama "
      "tetapi titiknya bergeser: satu rumah tercatat dua kali.",
      "Hapus salah satu baris HPDB dan titik KMZ; bila memang rumah berbeda, perbaiki label/nomor rumahnya."),
