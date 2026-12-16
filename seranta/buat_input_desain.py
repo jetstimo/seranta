@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.54"
+__version__ = "3.15.55"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -6650,8 +6650,33 @@ class BuatInputDesain(QgsProcessingAlgorithm):
 
             def _m(q):
                 return (q.x() * _kx_a, q.y() * _ky_a)
-            _ak = _akses_mod.Akses([(ka, kb, _m(a_), _m(b_)) for ka, kb, _L, a_, b_ in seg_list],
-                                   [("P", i_) for i_ in range(len(poles))])
+            # 3.15.55 (kajian TEGAL PECABEAN RW 03, 16 Des 2026): tiang yang berdiri di tengah garis jalur (on_line, sama
+            # dengan pemecahan rentang tiang di atas) juga menjadi simpul graf akses. Dulu ruasnya tidak dipecah, jadi drop
+            # diukur dari tiang di ujung ruas (H00060: 90.8 m dari NP-03) padahal NP-02 berdiri di jalur itu.
+            seg_ak_ = []
+            for ka, kb, _L, a_, b_ in seg_list:
+                pa_, pb_ = _m(a_), _m(b_)
+                dx_, dy_ = pb_[0] - pa_[0], pb_[1] - pa_[1]
+                ll_ = dx_ * dx_ + dy_ * dy_
+                cut_ = []
+                if ll_ > 0:
+                    L_s = ll_ ** 0.5
+                    for qi_ in on_line:
+                        if ("P", qi_) in (ka, kb):
+                            continue
+                        q_ = _m(poles[qi_])
+                        t_ = ((q_[0] - pa_[0]) * dx_ + (q_[1] - pa_[1]) * dy_) / ll_
+                        if not (1.0 / L_s < t_ < 1.0 - 1.0 / L_s):
+                            continue
+                        f_ = (pa_[0] + t_ * dx_, pa_[1] + t_ * dy_)     # simpul di garis: bentuk jalur tidak berubah
+                        if ((q_[0] - f_[0]) ** 2 + (q_[1] - f_[1]) ** 2) ** 0.5 <= POLE_ON_LINE_M:
+                            cut_.append((t_, qi_, f_))
+                prev_k, prev_p = ka, pa_
+                for t_, qi_, q_ in sorted(cut_):
+                    seg_ak_.append((prev_k, ("P", qi_), prev_p, q_))
+                    prev_k, prev_p = ("P", qi_), q_
+                seg_ak_.append((prev_k, kb, prev_p, pb_))
+            _ak = _akses_mod.Akses(seg_ak_, [("P", i_) for i_ in range(len(poles))])
         except Exception as _e:
             _log.note(_e)
             _ak = None
@@ -10945,9 +10970,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             if pic_group:
                 summ.append("    1 PIC / jaringan bersama: %s -> review bersama" % "; ".join(
                     "%s (%s)" % (g_["label"], "satu jaringan" if g_["one_net"] else "kemungkinan") for g_ in pic_group))
+            # 3.15.55: bila Cluster ID di nama HPDB salah (HPDB_NAMA_FILE_ID_BEDA), kepala REMARKS menulis ID cluster
+            # yang sebenarnya dicek, bukan ID dari nama HPDB yang salah
+            id_tampil_ = next((q_[5] for q_ in qc if q_[1] == "HPDB_NAMA_FILE_ID_BEDA" and len(q_) > 5 and q_[5]), cl_id)
             with open(outp("REMARKS.txt"), "w", encoding="utf-8") as fh_:
                 fh_.write("Cluster : %s\nID      : %s\nStatus  : %s\nPanjang : %d karakter (maks 255)\n\n%s\n\n" % (
-                    cluster_label(outdir, hpdb), cl_id or "-", rmk["status"], rmk["length"], rmk["text"]))
+                    cluster_label(outdir, hpdb), id_tampil_ or "-", rmk["status"], rmk["length"], rmk["text"]))
                 fh_.write("Jenis data (dinilai otomatis): %s\n\n" % rmk["jenis"])
                 if rmk.get("rinci") and rmk["rinci"] != rmk["text"]:
                     fh_.write("Rincian untuk pemeriksa (baris, jarak, nilai):\n%s\n\n" % rmk["rinci"])
@@ -10964,10 +10992,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             feedback.reportError("Automatic remarks not created: %s" % e, fatalError=False)
         summ.append("")
 
+        id_lap_ = next((q_[5] for q_ in qc if q_[1] == "HPDB_NAMA_FILE_ID_BEDA" and len(q_) > 5 and q_[5]), cl_id)  # 3.15.55
         head = ["LAPORAN INPUT DESAIN OTOMATIS APD",
                 "Alat    : %s v%s (c) %s, integritas %s" % (__product__, __version__, __author__, integrity_status()),
                 "Cluster : %s  (kode %s%s)" % (
-                    cluster_label(outdir, hpdb), kode, ", ID %s" % cl_id if cl_id else ""),
+                    cluster_label(outdir, hpdb), kode, ", ID %s" % id_lap_ if id_lap_ else ""),
                 "Dibuat  : %s" % _dt.datetime.now().strftime("%d-%m-%Y %H:%M"),
                 "HPDB    : %s" % (hpdb or "TIDAK ADA - QC KMZ saja (cek berbasis HPDB dilewati, bukan input desain)"),
                 "Tiang   : %s" % pole_path, "Jalur   : %s" % road_path,

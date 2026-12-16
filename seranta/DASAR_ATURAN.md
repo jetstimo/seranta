@@ -946,3 +946,12 @@ Tambahan 3.15.54 - nama file HPDB wajib memuat Cluster ID (arahan tim 16 Des 202
   file KMZ + nama dokumen di KMZ + isi TSSR (harus sepakat satu ID); folder induk hanya bila sumber itu tanpa ID sama
   sekali (folder induk bisa berisi beberapa cluster). Tanpa acuan, hanya cek 'tanpa ID' yang berlaku.
 - Bila HPDB_NAMA_FILE_ID_BEDA, ID BAKP dicocokkan ke ID cluster yang dicek (dulu BAKP yang benar ikut dituduh ID beda).
+
+Tambahan 3.15.55 - kepala REMARKS/LAPORAN memakai ID cluster yang dicek
+- Bila HPDB_NAMA_FILE_ID_BEDA, baris 'ID' di REMARKS.txt dan 'Cluster : ... ID' di LAPORAN_INPUT menulis ID cluster yang
+  sebenarnya dicek (cluster_id_acuan), bukan ID dari nama HPDB yang salah. Temuan dan keputusan tidak berubah.
+- Perbaikan ukuran drop (kajian TEGAL PECABEAN RW 03, 16 Des 2026): tiang yang berdiri di tengah garis jalur (<= 3 m,
+  bukan titik sudut; sama dengan pemecahan rentang tiang ke tiang) kini juga simpul graf akses (akses.py / drop_bebas.py).
+  Dulu ruas jalur tidak dipecah di tiang itu, jadi drop dan jarak lewat jalur diukur dari tiang di ujung ruas: H00060
+  tertulis 90.8 m dari NP-03 padahal 52 m dari NP-02 (tetap reject, > 50 m); H00061-H00063 tertulis 68-91 m padahal
+  <= 50 m. Batas 50 m dan cara ukur lain tidak berubah.

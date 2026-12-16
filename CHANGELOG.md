@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.55
+
+Drop length fix: a pole standing on the route line between two route vertices (already used to split pole-to-pole spans) is now also a starting point for the drop measurement. Before, the drop was measured from the pole at the end of that route piece, so homes served by the middle pole could be reported as more than 50 m away (case Tegal Pecabean RW 03: H00060 90.8 m from NP-03, really 52 m from NP-02; H00061-H00063 within 50 m). When the HPDB file name carries another cluster's ID, the ID line at the top of the remarks file and of the report now shows the ID of the cluster being checked instead of the wrong ID from the HPDB name. Findings and decisions are unchanged.
+
 ## 3.15.54
 
 The HPDB file name must contain the Cluster ID of the cluster being checked (for example HPDB_2292634153_SLAWI WETAN RW 01_225HP.xlsx): a name without a Cluster ID, or with another cluster's ID, is a reject reason. The cluster being checked is taken from the cluster folder name, or from the KMZ name, KMZ document name and TSSR when the folder has no ID.
