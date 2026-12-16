@@ -228,8 +228,9 @@ def _ocr_desktop(paths, siapkan=False):
             fl = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "QGIS_PREFIX", "GDAL",
                                                                                   "PROJ", "QT_"))}
-        r = subprocess.run([py_, "-I", "-B", os.path.join(d_, "ocr_cli.py"), req, out], capture_output=True,
-                           timeout=60 + 20 * len(paths), creationflags=fl, env=env, cwd=tmp)
+        # OCR bawaan Simpul: python sendiri (-I), skrip tetap, daftar argumen tanpa shell
+        r = subprocess.run([py_, "-I", "-B", os.path.join(d_, "ocr_cli.py"), req, out],  # nosec B603
+                           capture_output=True, timeout=60 + 20 * len(paths), creationflags=fl, env=env, cwd=tmp)
         if r.returncode or not os.path.isfile(out):
             msg = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:] or ["kode %d" % r.returncode]
             return {p: {"galat": "OCR gagal: %s" % msg[0][:160]} for p in paths}

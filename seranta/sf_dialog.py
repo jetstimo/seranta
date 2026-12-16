@@ -209,6 +209,6 @@ class SfDialog(QDialog):
 
     def buka(self):
         try:
-            os.startfile(self.folder)        # noqa: S606 - folder milik pengguna sendiri
+            os.startfile(self.folder)        # noqa: S606  # nosec B606 - folder milik pengguna sendiri
         except (AttributeError, OSError) as e:
             _log.note(e)
