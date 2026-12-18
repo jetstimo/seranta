@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.60"
+__version__ = "3.15.61"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -376,6 +376,49 @@ def find_ref_dir(cluster_dir, max_dirs=600):
                 if best is None or score > best[0]:
                     best = (score, root)
     return best[1] if best else ""
+
+
+def find_ref_dir_bersama(max_dirs=4000, roots=None):
+    """3.15.61: laptop baru -> folder referensi BERSAMA tim yang tersinkron (OneDrive / Google Drive): folder berisi arsip HP
+    atau rencana colo tim + Funnel/Design Lite. Hanya nama berkas yang dicocokkan; tidak ada yang dibaca atau dikirim."""
+    if roots is None:
+        roots = _akar_bersama()
+    best, seen, n = None, set(), 0
+    for base in roots:
+        if not base or not os.path.isdir(base):
+            continue
+        for root, dirs, files in os.walk(base):
+            k = os.path.normcase(os.path.abspath(root))
+            if k in seen or n > max_dirs:
+                dirs[:] = []
+                continue
+            seen.add(k)
+            n += 1
+            rel = os.path.relpath(root, base)
+            d = 0 if rel == "." else rel.count(os.sep) + 1
+            dirs[:] = [] if d >= 4 else sorted(x for x in dirs if not x.startswith((".", "~", "$"))
+                                               and not x.upper().startswith(("INPUT", "HASIL")))
+            if not any(_lintas.ARSIP_POLA.match(f) or COLO_POLA.match(f) for f in files):
+                continue
+            kinds = {kk for f in files for kk, (pat, exts) in REF_KINDS.items()
+                     if kk != "sdproj" and f.lower().endswith(exts) and re.search(pat, f, re.IGNORECASE)}
+            if "funnel" in kinds or "designlite" in kinds:
+                score = (len(kinds), "designlite" in kinds)
+                if best is None or score > best[0]:
+                    best = (score, root)
+    return best[1] if best else ""
+
+
+def _akar_bersama():
+    """Folder akar sinkronisasi OneDrive / Google Drive di laptop ini."""
+    home = os.path.expanduser("~")
+    roots = [os.environ.get(k) or "" for k in ("OneDriveCommercial", "OneDriveConsumer", "OneDrive")]
+    try:
+        roots += [e.path for e in os.scandir(home) if e.is_dir() and e.name.lower().startswith(("onedrive", "google drive"))]
+    except OSError as e:
+        _ = e
+    roots += ["G:\\My Drive", "G:\\Shared drives", "G:\\Drive Saya", "G:\\Drive bersama"]
+    return roots
 
 
 def _ring_xy(el):
@@ -1840,10 +1883,39 @@ def read_reservations(path):
 
 def write_reservations(path, rows):
     import csv
-    with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+    tmp = path + ".tmp"     # 3.15.61: tulis atomik (folder bersama tersinkron tidak pernah melihat berkas setengah jadi)
+    with open(tmp, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(["tanggal", "cluster", "fdt", "splitter", "hp", "id_cluster"])
         w.writerows(rows)
+    os.replace(tmp, path)
+
+
+# 3.15.61: folder referensi bersama tim -> tiap laptop menulis COLO_RENCANA_<laptop>.csv, semua COLO_RENCANA*.csv dibaca
+COLO_POLA = re.compile(r"^COLO_RENCANA.*\.csv$", re.IGNORECASE)
+
+
+def colo_berkas(folder):
+    """Berkas rencana colo yang DITULIS laptop ini."""
+    return os.path.join(folder, "COLO_RENCANA_%s.csv" % _lintas.nama_laptop())
+
+
+def read_reservations_folder(folder):
+    """3.15.61: rencana colo semua laptop (COLO_RENCANA*.csv, juga berkas lama & salinan konflik sinkronisasi). Satu
+    cluster tercatat di beberapa berkas -> baris bertanggal terbaru yang dipakai (tanggal sama: berkas yang diubah paling
+    akhir); baris tanpa FDT = rencana cluster itu dibatalkan. Satu berkas lama saja = isi berkas itu (sama dengan 3.15.60)."""
+    if not folder or not os.path.isdir(folder):
+        return []
+    semua = []
+    for p in _lintas.berkas_bersama(folder, COLO_POLA):
+        mt = os.path.getmtime(p)
+        for r in read_reservations(p):
+            semua.append(((_lintas._tgl_ord(r[0]), mt), r))
+    best = {}
+    for s, r in semua:
+        if r[1] not in best or s > best[r[1]]:
+            best[r[1]] = s
+    return [r for s, r in semua if s == best[r[1]] and r[2]]
 
 
 # ---------- Jenis tiang: existing (EP/EXT/TE) atau baru (NP) ----------
@@ -4201,7 +4273,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             self.REMARK_STYLE, self.tr("Review remarks wording (255 characters)"), options=self.REMARK_STYLE_OPTS,
             defaultValue=0))
         self._adv(QgsProcessingParameterBoolean(
-            self.COLO_LOG, self.tr("Record in the reference folder: this cluster's planned FDT (COLO_RENCANA.csv, avoids double booking) and its homepasses (ARSIP_HP_CLUSTER.json, finds homes already in an earlier checked cluster)"),
+            self.COLO_LOG, self.tr("Record in the reference folder: this cluster's planned FDT (COLO_RENCANA_<computer>.csv, avoids double booking) and its homepasses (ARSIP_HP_CLUSTER_<computer>.json, finds homes already in an earlier checked cluster). Every computer's files in a shared team folder are read"),
             defaultValue=True))
         self._adv(QgsProcessingParameterBoolean(
             self.TEMPLATE_STD, self.tr("Strict standard: HPDB headers/mandatory cells as template HP MANAGEMENT and KMZ "
@@ -4853,7 +4925,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             ref_dir = ""
         if not ref_dir:
             # Pengguna baru (mis. pasang dari ZIP) belum pernah mengisi isian 2: cari otomatis di sekitar folder cluster.
-            auto = find_ref_dir(outdir)
+            auto = find_ref_dir(outdir) or find_ref_dir_bersama()
             if auto:
                 ref_dir = auto
                 st.setValue("seranta/ref_dir", auto)
@@ -8707,6 +8779,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         rep.append("")
         banding_ids_ = None     # 3.15.60: ID cluster yang HP-nya ikut dibandingkan (None = cek lintas cluster tidak jalan)
         banding_nama_ = []      # 3.15.60: nama cluster pembanding (saudara tanpa ID, mis. KMZ 1 PIC yang dipecah per area)
+        banding_n_ = None       # 3.15.61: (cluster saudara dibandingkan, entri arsip HP) - None = cek lintas cluster tidak jalan
         if opt.get("cross", True):
             feedback.setProgressText("Cross-cluster check")
             try:
@@ -8785,11 +8858,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 tol_1pic_ = bool(qcp("cross_1pic_overlap_ok", True))
                 # 3.15.60: cluster yang sudah dicek sebelumnya (arsip HP di folder referensi) dan tidak ada sebagai folder
                 # saudara ikut dibandingkan untuk HP duplikat (review TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07)
-                arsip_path_ = os.path.join(funnel_dir, _lintas.ARSIP_NAMA) if funnel_dir else ""
-                arsip_sib_ = []
+                # 3.15.61: folder referensi bersama -> semua berkas arsip (tiap laptop) dibaca, laptop ini menulis berkasnya sendiri
+                arsip_path_ = _lintas.arsip_berkas(funnel_dir) if funnel_dir and os.path.isdir(funnel_dir) else ""
+                arsip_sib_, arsip_isi_ = [], {}
                 if arsip_path_:
                     try:
-                        arsip_sib_ = _lintas.arsip_saudara(_lintas.arsip_baca(arsip_path_), own_c, sibs_)
+                        arsip_isi_ = _lintas.arsip_baca_folder(funnel_dir)
+                        arsip_sib_ = _lintas.arsip_saudara(arsip_isi_, own_c, sibs_)
                     except Exception as e_ar:
                         _log.note(e_ar)
                 cres = _lintas.compare(own_c, sibs_ + arsip_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
@@ -8809,6 +8884,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         banding_ids_ |= _lintas.ids_cluster(s_)
                         if s_.get("label") and not s_.get("far"):
                             banding_nama_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", s_["label"]))
+                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_))
                 if arsip_path_ and colo_log:
                     try:
                         _lintas.arsip_simpan(arsip_path_, own_c, _dt.date.today().strftime("%d-%m-%Y"))
@@ -9712,6 +9788,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     rep.append("  " + w)
         if not dl_files:
             rep.append("  Design Lite                  : tidak ada di folder Funnel (analisis colo dilewati)")
+            # 3.15.61: tanpa cluster saudara, arsip HP, dan Design Lite, HP yang sama dengan cluster lain TIDAK bisa dinilai
+            # (laptop baru / folder referensi kosong) -> standar 4 [--], bukan [OK]
+            if banding_n_ is not None and banding_n_ == (0, 0):
+                ok4_n_, t4_n_ = std.get(4, (None, ""))
+                std[4] = (None if ok4_n_ is True else ok4_n_,
+                          (t4_n_ + " | " if t4_n_ else "") + "Pembanding lintas cluster [--]: tidak ada data pembanding "
+                          "(tidak ada folder cluster lain, arsip HP, maupun Design Lite di folder referensi), HP yang sama "
+                          "dengan cluster lain belum bisa dinilai; pilih folder referensi bersama tim lalu jalankan ulang")
+                rep.append("  ! Tidak ada data pembanding lintas cluster (arsip HP & Design Lite tidak ada): HP duplikat dengan "
+                           "cluster lain belum dinilai. Pilih folder referensi bersama tim.")
         else:
             feedback.setProgressText("5/5 Colocation analysis on the existing network")
             import math
@@ -9749,9 +9835,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             cl_id = cluster_id_of(hpdb, outdir, cluster_kmz)
             induk = _base(mine[1]) if mine else ""
 
-            res_path = os.path.join(funnel_dir, "COLO_RENCANA.csv")
+            res_path = colo_berkas(funnel_dir)
             try:
-                res_rows = read_reservations(res_path)
+                res_rows = read_reservations_folder(funnel_dir)
             except Exception as e:
                 res_rows = []
                 feedback.reportError("COLO_RENCANA.csv not readable: %s" % e, fatalError=False)
@@ -10113,10 +10199,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             own_dl = [g for g in rows if g["own"]]
             if colo_log and (rec or any(r[1] in (cname, kode) for r in res_rows)):
                 try:
-                    keep = [r for r in res_rows if r[1] not in (cname, kode)]
+                    # 3.15.61: hanya berkas laptop ini yang ditulis; rencana cluster ini di berkas laptop lain / berkas lama
+                    # diganti oleh baris bertanggal hari ini (baris tanpa FDT = rencana dibatalkan)
+                    hari_ = _dt.date.today().strftime("%d-%m-%Y")
+                    keep = [r for r in read_reservations(res_path) if r[1] not in (cname, kode)]
+                    for k_ in sorted({r[1] for r in res_rows if r[1] in (cname, kode)} - ({kode} if rec else set())):
+                        keep.append([hari_, k_, "", "0", "0", cl_id])
                     if rec:
-                        keep.append([_dt.date.today().strftime("%d-%m-%Y"), kode, rec["code"],
-                                     str(need), str(n_hp), cl_id])
+                        keep.append([hari_, kode, rec["code"], str(need), str(n_hp), cl_id])
                     write_reservations(res_path, keep)
                     rep.append("  Rencana dicatat di           : %s" % res_path)
                 except Exception as e:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.61
+
+Shared team reference folder (OneDrive / Google Drive): every computer now writes its own ARSIP_HP_CLUSTER_<computer>.json and COLO_RENCANA_<computer>.csv and reads every computer's files in the folder (also older single files and sync conflict copies), so a cluster checked on one laptop is compared on every other laptop and nobody's records are overwritten; per cluster the newest record wins. A new computer finds the synced team folder by itself. When there is nothing to compare with (no neighbouring cluster folders, no homepass archive and no Design Lite), check 4 says UNVERIFIED instead of OK. Detection rules unchanged.
+
 ## 3.15.60
 
 Homes recorded in two clusters are found more reliably. (1) A row of 3 or more homes, each within 3 m of a home in a neighbouring cluster, is now a reject (HP_DUPLIKAT_LINTAS_CLUSTER) even when the house numbers are blank; a single nearby point stays a note. (2) Each checked cluster's homepasses are kept in ARSIP_HP_CLUSTER.json in your reference folder (never published), so a cluster checked later is compared with clusters checked earlier even when they are not in the same folder. (3) When the cable of an older design in Design Lite (another cluster ID) runs within 15 m of 3 or more of this cluster's homes but that design's homes were not compared, check 4 no longer says OK: it lists the cluster IDs (with the strand link from a saved Salesforce page when available) so you can download that strand and run again. This list is not a reject. Other checks unchanged.

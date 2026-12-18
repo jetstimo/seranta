@@ -399,7 +399,7 @@ class AlokasiFdtFat(QgsProcessingAlgorithm):
         if not dl_files:
             feedback.reportError("No existing-network file found in the reference folder: every FAT will be proposed on a new FDT.",
                                  fatalError=False)
-        res_rows = B.read_reservations(os.path.join(ref, "COLO_RENCANA.csv")) if ref else []
+        res_rows = B.read_reservations_folder(ref) if ref else []
         inputs = self._find_inputs(root)
         if not inputs:
             raise QgsProcessingException(

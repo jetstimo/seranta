@@ -1046,3 +1046,20 @@ Tambahan 3.15.60 - desain lama yang HP-nya belum dibandingkan:
 | Desain Design Lite ber-ID lain yang kabelnya <= 15 m dari >= 3 HP cluster ini (Tegal: 9 dari 10 HP dobel <= 10 m dari kabel lama; 3 = aturan deret); bila ID cluster ini tidak diketahui, desain bernama sama dianggap desain sendiri; padahal HP-nya tidak ikut dibandingkan (bukan folder saudara, tidak di arsip) | standar 4 [--] 'Desain lama belum dibandingkan' + daftar ID di laporan; BUKAN temuan / alasan reject | Design Lite tidak memuat titik HP desain, jadi duplikat dengan desain itu tidak bisa dinilai: standar 4 tidak boleh [OK]. Kajian 18-12-2026 (86 pasangan tetangga, 51 cluster): menebak HP dobel dari kabel hanya tepat 9 dari 63 (14%) dan alarm palsu di 20 dari 84 pasangan normal, jadi kabel hanya dipakai untuk menunjuk ID yang perlu dibandingkan |
 | Link strand cluster lama dari salinan halaman Salesforce tersimpan (isian 'Link Strand / Site File') | ditulis di daftar | link dibuka pengguna sendiri di browser (login oleh pengguna); Seranta tidak login |
 | Pengisian arsip dari folder cluster lama di laptop (lintas_cluster.arsip_isi): pembaca sama dengan cluster saudara, versi ganda = HPDB terbaru, folder tanpa ID cluster dilewati, entri hasil cek Seranta yang tidak lebih lama tidak ditimpa | - | hasil banding dari arsip = hasil bila folder itu ditaruh sebagai saudara |
+
+
+## Tambahan 3.15.61 - folder referensi bersama tim (18 Des 2026)
+
+Kasus TEGAL: PECABEAN RW 06 dicek di laptop yang tidak pernah mengecek GROBOG WETAN RW 07, sehingga arsip HP laptop itu
+kosong. Arsip dan rencana colo kini bisa dipakai bersama lewat satu folder OneDrive / Google Drive yang tersinkron.
+
+| Aturan | Tingkat | Dasar |
+|---|---|---|
+| Tiap komputer MENULIS berkasnya sendiri: ARSIP_HP_CLUSTER_<komputer>.json dan COLO_RENCANA_<komputer>.csv (tulis atomik) | - | satu berkas hanya ditulis satu komputer: tidak ada yang saling menimpa dan sinkronisasi tidak membuat konflik yang menghilangkan data |
+| Setiap run MEMBACA semua berkas yang cocok pola (berkas tiap komputer, berkas lama tanpa nama komputer, salinan konflik OneDrive/Drive); kode cluster sama -> catatan bertanggal terbaru (tanggal sama: berkas yang diubah paling akhir) | sama dengan 3.15.60 | satu berkas lama saja = hasil identik dengan 3.15.60 (diuji pada COLO 74 baris dan arsip 58 cluster) |
+| Rencana colo cluster yang diulang di komputer lain: baris baru menggantikan baris lama; tanpa rekomendasi lagi -> baris tanpa FDT (pembatalan) | sama dengan 3.15.60 | dulu baris lama dihapus dari satu berkas; kini berkas komputer lain tidak disentuh |
+| Komputer baru tanpa folder referensi: folder OneDrive/Google Drive yang berisi arsip/colo tim + Funnel/Design Lite dipakai otomatis (QGIS: isian folder referensi; Simpul: folder sumber pustaka) | - | hanya nama berkas yang dicocokkan; tidak ada yang dikirim ke luar laptop |
+| Tidak ada data pembanding lintas cluster sama sekali (0 cluster saudara dibandingkan, arsip HP kosong, Design Lite tidak ada) | standar 4 [--] 'Pembanding lintas cluster', bukan [OK]; bukan temuan / alasan reject | HP yang sama dengan cluster lain tidak bisa dinilai tanpa data pembanding |
+
+Simpul menarik berkas bersama dari folder sumber sebelum analisis dan mengirim berkas komputer ini sesudahnya. Seranta Web
+membaca berkas bersama yang ikut dipilih bersama folder referensi, tetapi catatannya tetap di browser (tidak dikirim balik).

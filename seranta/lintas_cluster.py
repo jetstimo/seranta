@@ -1594,7 +1594,7 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
         R.append("    ~ diabaikan: %s (%s)" % (nm, why))
     if res.get("arsip_used"):
         R.append("  Arsip HP (cluster yang sudah dicek, %s): %d cluster dibandingkan (HP duplikat saja)" % (
-            ARSIP_NAMA, len(res["arsip_used"])))
+            "ARSIP_HP_CLUSTER*.json", len(res["arsip_used"])))
         for nm, tg, nf in res["arsip_used"]:
             R.append("    - %-34s dicek %s: %d temuan HP" % (nm[:34], tg, nf))
     R.append("  HP duplikat lintas cluster    : %d (ERROR)" % n_dup)
@@ -1889,4 +1889,56 @@ def desain_lama(hp_xy, cables, skip_ids, lim_m=DESAIN_LAMA_M, min_n=DESAIN_LAMA_
                 dmin = best if dmin is None or best < dmin else dmin
         if near >= min_n:
             out[did] = {"design": dname, "n_hp": near, "d_min": dmin}
+    return out
+
+
+# ---------- 3.15.61: folder referensi BERSAMA tim (OneDrive / Google Drive tersinkron) ----------
+# Laptop berbeda membaca folder yang sama. Supaya dua laptop tidak pernah menimpa berkas yang sama (dan sinkronisasi tidak
+# membuat salinan konflik yang isinya hilang), tiap laptop MENULIS berkasnya sendiri (ARSIP_HP_CLUSTER_<laptop>.json,
+# COLO_RENCANA_<laptop>.csv) dan setiap run MEMBACA semua berkas yang cocok pola: berkas tiap laptop, berkas lama tanpa
+# nama laptop, dan salinan konflik OneDrive/Drive ("ARSIP_HP_CLUSTER-LAPTOP.json", "ARSIP_HP_CLUSTER (1).json").
+ARSIP_POLA = re.compile(r"^ARSIP_HP_CLUSTER.*\.json$", re.IGNORECASE)
+
+
+def nama_laptop():
+    """Nama komputer untuk nama berkas (huruf/angka/-), mis. 'LAPTOP-7Q2K'. Browser / tanpa nama -> 'LAPTOP'."""
+    n = os.environ.get("COMPUTERNAME") or ""
+    if not n:
+        try:
+            import socket
+            n = socket.gethostname() or ""
+        except Exception as e:      # noqa: BLE001 - Pyodide/sandbox tanpa socket
+            _ = e
+            n = ""
+    n = re.sub(r"[^A-Za-z0-9-]+", "-", n).strip("-").upper()[:40]
+    return n if n and n != "LOCALHOST" else "LAPTOP"
+
+
+def berkas_bersama(folder, pola):
+    """Berkas di `folder` (tanpa subfolder) yang namanya cocok `pola`, urut nama."""
+    try:
+        nama = os.listdir(folder)
+    except OSError:
+        return []
+    return [os.path.join(folder, n) for n in sorted(nama) if pola.match(n) and os.path.isfile(os.path.join(folder, n))]
+
+
+def arsip_berkas(folder):
+    """Berkas arsip yang DITULIS laptop ini."""
+    return os.path.join(folder, "ARSIP_HP_CLUSTER_%s.json" % nama_laptop())
+
+
+def arsip_baca_folder(folder):
+    """{kode: entri} gabungan semua berkas arsip di folder. Kode sama di beberapa berkas -> entri bertanggal terbaru
+    (tanggal sama: berkas yang diubah paling akhir). Satu berkas saja = isi berkas itu apa adanya (sama dengan 3.15.60)."""
+    out, skor = {}, {}
+    for p in berkas_bersama(folder, ARSIP_POLA):
+        try:
+            mt = os.path.getmtime(p)
+        except OSError:
+            continue
+        for k, e in arsip_baca(p).items():
+            s = (_tgl_ord(e.get("tanggal")) if isinstance(e, dict) else 0, mt)
+            if k not in skor or s > skor[k]:
+                skor[k], out[k] = s, e
     return out
