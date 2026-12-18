@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.58"
+__version__ = "3.15.59"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -1046,6 +1046,7 @@ INACTIVE_RX = re.compile(r"reject|drop|ny macro|cancel|batal", re.IGNORECASE)
 EXCL_AREA_RX = _tambah.EXCL_AREA_RX
 # 3.15.8: 'NO SPACE' = lahan kosong (bukan tolak izin), lihat bagian area tanpa izin
 NOSPACE_RX = re.compile(r"\bno[\s_-]*space\b|lahan\s*kosong", re.IGNORECASE)
+NOSPACE_TOL_M = 1.0   # 3.15.59: HP lebih dari 1 m di dalam poligon NO SPACE = REJECT; <= 1 m dari tepi = warning
 HIDDEN_CHAR_RX = _tambah.HIDDEN_CHAR_RX
 
 
@@ -2351,8 +2352,11 @@ def write_pole_kmz(path, doc_name, recs):
 QC_LABELS = [
     # (pola kode, nomor standar, label, nama file kategori, dasar aturan)
     # --- 3.9.5: dari review Jambi Argenta 6, Tegal Karangmangu, Minahasa Tataaran Satu, Cianjur Nyalindung (Nov 2026) ---
-    (r"^WARN_HP_DI_AREA_NO_SPACE", 5, "HP di dalam poligon NO SPACE (lahan kosong)", "W5_HP_NO_SPACE",
-     "NO SPACE = lahan kosong; rumah tidak mungkin di sana: cek poligon/koordinat"),
+    (r"^HP_DI_AREA_NO_SPACE", 5, "HP > 1 m di dalam poligon NO SPACE (lahan kosong) buatan surveyor", "S5_HP_NO_SPACE",
+     "review KANDANG LIMUN RW 04 (18 Des 2026): surveyor menandai lahan kosong tanpa rumah, HP di dalamnya = data "
+     "bertentangan; toleransi 1 m untuk garis yang menempel atap/pagar"),
+    (r"^WARN_HP_DI_AREA_NO_SPACE", 5, "HP di tepi poligon NO SPACE (lahan kosong, <= 1 m)", "W5_HP_NO_SPACE",
+     "NO SPACE = lahan kosong; HP <= 1 m dari garis: cek poligon/koordinat"),
     (r"^HP_DI_AREA_TANPA_IZIN", 5, "HP di area tanpa izin / tanpa ruang (poligon di folder BOUNDARY)",
      "S5_HP_AREA_TANPA_IZIN", "Standar Review Strand: izin warga (BAKP); area ditandai vendor di KMZ"),
     (r"^TIANG_DI_AREA_TANPA_IZIN", None, "Tiang di area tanpa izin / tanpa ruang", "T_TIANG_AREA_TANPA_IZIN",
@@ -2415,8 +2419,8 @@ QC_LABELS = [
      "satu tiang fisik satu catatan BOQ; jaringan 1 PIC desain"),
     (r"^INFO_SATU_PIC_DESAIN", 2, "Satu PIC desain / jaringan bersama dengan cluster lain", "I2_SATU_PIC_DESAIN",
      "review paket bersama: tiang bersama, BOUNDARY, HP ganda, rencana FDT"),
-    (r"^WARN_TIANG_DUPLIKAT_KMZ", None, "Tiang ganda di KMZ (koordinat sama / <= 1 m)", "W_TIANG_DUPLIKAT_KMZ",
-     "satu tiang fisik satu catatan BOQ"),
+    (r"^TIANG_DUPLIKAT_KMZ", None, "Tiang ganda di KMZ (koordinat sama / <= 1 m)", "S_TIANG_DUPLIKAT_KMZ",
+     "satu tiang fisik satu catatan BOQ; 3.15.59 (arahan pengguna 18 Des 2026): BOQ tiang ganda / tinggi tidak pasti = reject"),
     (r"^WARN_POLE_SHEET_BEDA_KMZ", None, "Sheet tiang HPDB beda dengan KMZ", "W_POLE_SHEET_BEDA_KMZ",
      "konsistensi HPDB-KMZ (BOQ tiang)"),
     (r"^WARN_HP_TANPA_EVIDENCE", 4, "HP tanpa foto evidence", "W4_HP_TANPA_EVIDENCE",
@@ -6196,7 +6200,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             dirs_ = sorted({t[2] for t in pole_dups if t[2]} | {t[1] for t in pole_dups if t[1]})
             rep.append("  ! Tiang ganda di KMZ: %d titik tiang tercatat dua kali (koordinat sama / <= 1 m)%s; folder: %s"
                        % (len(pole_dups), ", %d beda tinggi" % n_hdiff if n_hdiff else "", "; ".join(dirs_[:4])))
-            qc.append((pole_dups[0][0], "WARN_TIANG_DUPLIKAT_KMZ",
+            qc.append((pole_dups[0][0], "TIANG_DUPLIKAT_KMZ",
                        "%d titik tiang tercatat dua kali di KMZ (koordinat sama atau <= 1 m)%s, mis. %s. Satu tiang fisik "
                        "hanya dihitung sekali di BOQ; hapus salinannya dan samakan tingginya. Folder: %s" % (
                            len(pole_dups), " - %d di antaranya beda tinggi" % n_hdiff if n_hdiff else "",
@@ -8254,13 +8258,29 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                "tidak boleh masuk HPDB - keluarkan HP atau perbarui izin" % (hid, hit_ or "-")))
                 elif any(in_poly(x, y, g_) for g_, _n in kosong_):
                     hp_kosong_.append((x, y, hid))
-            if hp_kosong_:
-                qc.append((QgsPointXY(hp_kosong_[0][0], hp_kosong_[0][1]), "WARN_HP_DI_AREA_NO_SPACE",
-                           "%d HP berada di dalam poligon 'NO SPACE' (lahan kosong) di folder BOUNDARY: %s. Rumah tidak "
-                           "mungkin di lahan kosong - cek di citra; perbaiki poligon NO SPACE atau koordinat HP" % (
-                               len(hp_kosong_), ", ".join(h_ for _x, _y, h_ in hp_kosong_[:6])
-                               + (" dst" if len(hp_kosong_) > 6 else "")),
-                           [QgsPointXY(x_, y_) for x_, y_, _h in hp_kosong_[:50]], len(hp_kosong_), 0))
+            # 3.15.59 (KANDANG LIMUN RW 04, 18 Des 2026): HP > NOSPACE_TOL_M di dalam poligon NO SPACE = data saling
+            # bertentangan (surveyor sendiri menandai lahan itu tanpa rumah) -> REJECT HP_DI_AREA_NO_SPACE. HP <= toleransi
+            # dari tepi (garis NO SPACE digambar menempel atap/pagar) tetap WARN_HP_DI_AREA_NO_SPACE
+            dalam_ns_, tepi_ns_ = [], []
+            for x_, y_, h_ in hp_kosong_:
+                d_ns_ = min(dist_to_poly_m(x_, y_, g_) for g_, _n in kosong_ if in_poly(x_, y_, g_))
+                (dalam_ns_ if d_ns_ > NOSPACE_TOL_M else tepi_ns_).append((x_, y_, h_, d_ns_))
+            if dalam_ns_:
+                qc.append((QgsPointXY(dalam_ns_[0][0], dalam_ns_[0][1]), "HP_DI_AREA_NO_SPACE",
+                           "%d HP di dalam poligon 'NO SPACE' (lahan kosong) yang digambar surveyor di folder BOUNDARY: %s. "
+                           "Surveyor menandai lahan itu tanpa rumah, tetapi HP ditaruh di dalamnya (data bertentangan): "
+                           "cek di citra, lalu perbaiki koordinat HP atau poligon NO SPACE" % (
+                               len(dalam_ns_), ", ".join("%s (baris %s, %.1f m dari tepi; %.6f, %.6f)" % (
+                                   h_, hid_row.get(h_, "-"), d_, y_, x_) for x_, y_, h_, d_ in dalam_ns_[:4])
+                               + (" dst" if len(dalam_ns_) > 4 else "")),
+                           [QgsPointXY(x_, y_) for x_, y_, _h, _d in dalam_ns_[:50]], len(dalam_ns_), 0))
+            if tepi_ns_:
+                qc.append((QgsPointXY(tepi_ns_[0][0], tepi_ns_[0][1]), "WARN_HP_DI_AREA_NO_SPACE",
+                           "%d HP berada di tepi dalam poligon 'NO SPACE' (lahan kosong, <= %.0f m dari garis) di folder "
+                           "BOUNDARY: %s. Cek di citra; rapikan garis NO SPACE atau koordinat HP" % (
+                               len(tepi_ns_), NOSPACE_TOL_M, ", ".join("%s (%.1f m)" % (h_, d_) for _x, _y, h_, d_ in tepi_ns_[:6])
+                               + (" dst" if len(tepi_ns_) > 6 else "")),
+                           [QgsPointXY(x_, y_) for x_, y_, _h, _d in tepi_ns_[:50]], len(tepi_ns_), 0))
             pole_excl_ = []
             for k_, pp_ in enumerate(poles):
                 hit_ = next((n_ for g_, n_ in tolak_ if in_poly(pp_.x(), pp_.y(), g_)), None)
@@ -8287,8 +8307,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             rep.append("  Area tanpa izin di BOUNDARY  : %d poligon (%s): HP di dalam %d, tiang %d, jalur +-%.0f m" % (
                 len(tolak_), ", ".join(names_x_[:4]) or "-", len(hp_excl), len(pole_excl_), len_x_))
             if kosong_:
-                rep.append("  Lahan kosong (NO SPACE)      : %d poligon: HP di dalam %d (dicek), tiang %d (boleh, bukan "
-                           "alasan reject)" % (len(kosong_), len(hp_kosong_), n_pole_kosong_))
+                rep.append("  Lahan kosong (NO SPACE)      : %d poligon: HP di dalam %d (> %.0f m dari tepi, reject: %d; di tepi, "
+                           "dicek: %d), tiang %d (boleh, bukan alasan reject)" % (
+                               len(kosong_), len(hp_kosong_), NOSPACE_TOL_M, len(dalam_ns_), len(tepi_ns_), n_pole_kosong_))
         near, mine, out_fun, edge_fun, mine_status = [], None, [], [], ""
         luar_funnel_ = []   # 3.15.58: HP di luar SEMUA poligon Funnel (Funnel cluster ini tidak ada)
         out_fun_h = []      # 3.15.31: koordinat HPDB di luar Funnel, titik KMZ rumah yang sama di dalam

@@ -580,8 +580,8 @@ TOOL1_KIND = [
     ("INFO_SATU_PIC_DESAIN", "Cluster ini didesain sebagai satu jaringan / satu PIC dengan cluster lain (tiang bersama, kabel "
      "tersambung, BAKP sama, atau BOUNDARY berdampingan).",
      "Review sebagai satu paket: tiang bersama dihitung sekali, HP tidak ganda, BOUNDARY tidak saling masuk, satu rencana FDT."),
-    ("WARN_TIANG_DUPLIKAT_KMZ", "Satu titik tiang digambar dua kali di KMZ (koordinat sama atau berjarak <= 1 m), kadang "
-     "dengan tinggi berbeda.", "Hapus salinannya dan samakan tinggi tiang."),
+    ("TIANG_DUPLIKAT_KMZ", "Satu titik tiang digambar dua kali di KMZ (koordinat sama atau berjarak <= 1 m), kadang "
+     "dengan tinggi berbeda. Sejak 3.15.59 alasan reject: jumlah tiang di BOQ jadi ganda.", "Hapus salinannya dan samakan tinggi tiang."),
     ("WARN_POLE_SHEET_BEDA_KMZ", "Sheet daftar tiang di HPDB tidak sama dengan tiang di KMZ (tinggi, posisi, atau baris ganda).",
      "Samakan sheet tiang dengan KMZ."),
     ("WARN_HP_TANPA_EVIDENCE", "Ada rumah di HPDB yang tidak punya foto survei (evidence) di laporan evidence maupun di KMZ.",
@@ -708,6 +708,7 @@ TOOL1_KIND = [
     ("HP_LUAR_FUNNEL_HPDB", "Rumahnya di dalam Funnel (titik KMZ di dalam), tetapi koordinat di HPDB bergeser sehingga "
      "keluar dari batas Funnel.", "Samakan koordinat HPDB dengan titik KMZ rumah yang sama; rumah tidak perlu dikeluarkan."),
     ("CLUSTER_LUAR_FUNNEL", "Rumah-rumah cluster ini tidak berada di Boundary Funnel mana pun: cluster ini belum punya Funnel (wilayah layanan) di file Funnel tim.", "Ajukan hanya rumah di dalam Funnel cluster ini, atau minta tim Funnel menambahkan Funnel cluster ini lebih dulu."),
+    ("HP_DI_AREA_NO_SPACE", "Rumah berada lebih dari 1 m di dalam poligon 'NO SPACE' (lahan kosong) yang digambar surveyor sendiri: data menyebut lahan itu tanpa rumah, tetapi homepass ditaruh di dalamnya.", "Cek di citra: bila rumahnya ada, betulkan garis NO SPACE; bila titik HP salah tempat, pindahkan ke atap rumahnya."),
     ("HP_LUAR_FUNNEL", "Rumah di luar batas Funnel.", "Keluarkan HP atau ajukan perubahan batas."),
     ("HP_LUAR_BOUNDARY", "Rumah jelas di luar BOUNDARY KMZ (lebih jauh dari toleransi GPS).",
      "Pastikan rumah memang masuk cluster: bila ya, lebarkan BOUNDARY; bila tidak, keluarkan HP."),

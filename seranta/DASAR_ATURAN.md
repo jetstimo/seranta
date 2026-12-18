@@ -187,7 +187,7 @@ ini dilaporkan **UNVERIFIED**, bukan lolos. Kasus 23/26 dicek oleh alat 3 dari s
 | INFO_SATU_PIC_DESAIN | Cluster saudara ≤ 2 km dengan: tiang sama koordinat (≤ 1 m), jalur kabel tersambung (≤ 1,5 m), atau sub-folder KMZ ber-ID cluster lain = satu jaringan; BAKP identik atau BOUNDARY ≤ 5 m (jarak ≤ 300 m) = kemungkinan 1 PIC | INFO | Review paket bersama |
 | WARN_TIANG_GANDA_LINTAS_CLUSTER | Tiang cluster ini ≤ 1 m dari tiang cluster saudara | WARNING (menghalangi Approve di remarks) | Satu tiang satu catatan BOQ |
 | INFO_HP_TEPI_FUNNEL_LAIN | HP ≤ toleransi Funnel (15 m) di dalam Funnel lain dan ≤ 15 m dari/di dalam Funnel sendiri | INFO | Galat GPS ponsel 4,9 m (GPS.gov), 7–13 m urban (PLOS ONE 2019) |
-| WARN_TIANG_DUPLIKAT_KMZ | Titik tiang di KMZ koordinat sama atau ≤ 1 m (dua folder) | WARNING | BOQ |
+| TIANG_DUPLIKAT_KMZ | Titik tiang di KMZ koordinat sama atau ≤ 1 m (dua folder) | ERROR (sejak 3.15.59) | BOQ |
 | WARN_POLE_SHEET_BEDA_KMZ | Sheet tiang HPDB: tinggi beda, posisi > 5 m, baris koordinat ganda | WARNING | Konsistensi HPDB-KMZ |
 | WARN_HP_TANPA_EVIDENCE | HP tanpa foto ≤ 5 m atau berlabel sama ≤ 30 m (Evidence*.xlsx + folder EVIDENCE KMZ) | WARNING | Standar Review Strand |
 | WARN_CLUSTER_NAME_KOSONG | CLUSTER_NAME kosong/'-' | WARNING | Format HPDB |
@@ -1012,3 +1012,11 @@ tol yang belum dibangun menurut OSM = peringatan penting (3.15.53).
   detektor: jalan lokal OSM dan pola mulut gang); 3-4 HP tetap WARN_GANG_PERLU_TIANG (warning penting). Ambang pola mulut
   gang 8 -> 5 rumah (syarat lain tetap: > 30 m dari tiang, > 20 m dari jalur, saling <= 30 m, >= 2 rumah > 35 m). Bila
   tiang bersama 1 PIC menurunkan sisa rumah di bawah 5, temuan turun menjadi warning penting.
+
+
+## Tambahan 3.15.59 - NO SPACE berisi rumah & tiang ganda di KMZ = REJECT (18 Des 2026)
+
+Arahan pengguna (review BENGKULU KANDANG LIMUN RW 04): data yang bertentangan dengan dirinya sendiri adalah alasan reject.
+
+- **HP_DI_AREA_NO_SPACE (REJECT):** koordinat HPDB lebih dari 1 m di dalam poligon 'NO SPACE' / 'lahan kosong' yang digambar surveyor di folder BOUNDARY. Surveyor sendiri menandai lahan itu tanpa rumah. HP yang <= 1 m dari garis tetap WARN_HP_DI_AREA_NO_SPACE (garis lahan kosong lazim digambar menempel atap/pagar; galat gambar). Tiang dan jalur di lahan kosong tetap boleh (keputusan 24 Nov 2026 tidak berubah).
+- **TIANG_DUPLIKAT_KMZ (REJECT, dulu WARN_TIANG_DUPLIKAT_KMZ):** dua titik tiang berimpit (koordinat sama atau <= 1 m) di KMZ. Satu tiang fisik tercatat dua kali: jumlah tiang di BOQ ganda dan tingginya bisa tidak pasti. Titik berjarak > 1 m dianggap dua tiang berbeda.

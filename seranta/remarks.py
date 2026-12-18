@@ -85,11 +85,11 @@ PRIORITY = [
     "HPDB_ISI_DI_LUAR_TABEL",                                                                      # 3.15.23 reject
     "SALESFORCE_ISIAN_BEDA",                                                                       # 3.15.49 reject
     "WARN_HP_TAKE_OUT_MASIH_DI_HPDB",                                                              # 3.15.49 warning
-    "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "WARN_TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
+    "ADMIN_", "WARN_ADMIN_FINDIM_TIDAK_KONSISTEN", "TIANG_DUPLIKAT_KMZ", "WARN_BELOKAN_TANPA_TIANG", "WARN_JALUR_TERPUTUS", "WARN_JALUR_BERSILANG_TANPA_TIANG",
     "WARN_POLE_SHEET_BEDA_KMZ", "WARN_CLUSTER_NAME_KOSONG",
     "WARN_HPDB_CLUSTER_NAME_CAMPUR", "WARN_HPDB_RT_RW_TIDAK_SESUAI", "WARN_NAMA_BERKAS_WILAYAH_BEDA", "WARN_BOUNDARY_TIDAK_VALID",
     "WARN_JALUR_MELINTAS_JALAN_BESAR", "WARN_TIANG_DI_JALAN_BESAR",
-    "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "WARN_HP_DI_AREA_NO_SPACE",
+    "WARN_HP_KOORDINAT_BEDA_FOTO", "WARN_JALUR_LEWAT_AREA_TANPA_IZIN", "HP_DI_AREA_NO_SPACE", "WARN_HP_DI_AREA_NO_SPACE",
     "WARN_HP_TANPA_EVIDENCE", "TIANG_NGANGGUR", "WARN_HP_DUPLIKAT_LABEL", "WARN_HP_LABEL_SAMA", "WARN_HP_DROP_LEWAT_JALAN_DEPAN", "HP_BERGESER",
     # 3.15.19 (audit 26 cluster nyata 3 Des 2026): INFO_HP_AKSES_DALAM (18 cluster) dan INFO_ADMIN_ID_CLUSTER_TIDAK_TERDAFTAR
     # (12 cluster; FINDIM referensi tertinggal) tidak lagi masuk remarks - hanya catatan di laporan
@@ -545,7 +545,7 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
         elif key == "WARN_ID_CLUSTER_GANDA":
             m = re.search(r"cluster (.+?) memakai|HPDB cluster (.+?) \(", L[0]["ket"])
             add(key, "ID cluster dipakai juga cluster lain")
-        elif key == "WARN_TIANG_DUPLIKAT_KMZ":
+        elif key == "TIANG_DUPLIKAT_KMZ":
             m = re.match(r"^(\d+) titik tiang", L[0]["ket"])
             hd = re.search(r"(\d+) di antaranya beda tinggi", L[0]["ket"])
             add(key, "%s tiang double di KMZ%s" % (m.group(1) if m else "", " (%s beda tinggi)" % hd.group(1) if hd else ""))
@@ -753,6 +753,10 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             m = re.search(r"di dalam area '([^']*)'", L[0]["ket"] or "")
             add(key, "%d HP di area %s (baris %s)" % (n, ("'%s'" % m.group(1)) if m else "tanpa izin", rows_compact(rows, 4)),
                 "%d HP di area tanpa izin" % n)
+        elif key == "HP_DI_AREA_NO_SPACE":
+            nn = sum(int(f.get("val") or 1) for f in L)
+            add(key, "%d HP di dalam poligon NO SPACE/lahan kosong buatan surveyor (baris %s): perbaiki koordinat HP atau poligon"
+                % (nn, rows_compact(rows, 4)), "%d HP di poligon NO SPACE" % nn)
         elif key == "WARN_HP_DI_AREA_NO_SPACE":
             add(key, "%d HP di poligon NO SPACE (lahan kosong): cek poligon/koordinat" % sum(int(f.get("val") or 1) for f in L),
                 "HP di poligon NO SPACE", blocking=False)
@@ -1125,6 +1129,7 @@ SIMPLE = {
     "HP_LUAR_BOUNDARY": "ada homepass di luar boundary",
     "HP_DI_AREA_TANPA_IZIN": "ada homepass di area tanpa izin",
     "TIANG_DI_AREA_TANPA_IZIN": "ada tiang di area tanpa izin",
+    "HP_DI_AREA_NO_SPACE": "ada homepass di dalam poligon NO SPACE (lahan kosong) yang digambar surveyor sendiri",
     "WARN_HP_DI_AREA_NO_SPACE": "ada homepass di poligon NO SPACE (lahan kosong), cek poligonnya",
     "HP_JAUH_DARI_TIANG": "ada homepass yang jaraknya dari tiang lebih dari {lim} m",
     "RENTANG_NP_NP": "ada jarak antar tiang lebih dari {lim} m",
@@ -1173,7 +1178,7 @@ SIMPLE = {
     "WARN_JALUR_LINTAS_FUNNEL_1PIC": "ada jalur yang tersambung lewat cluster saudara 1 PIC (bangun bersama)",
     "CLUSTER_GANDA_DESAIN": "area ini sudah didesain dengan {c}, mohon konfirmasi apakah ID ini pengganti",
     "WARN_CLUSTER_GANDA_DESAIN": "kemungkinan cluster ganda dengan {c} yang sudah didesain, mohon konfirmasi",
-    "WARN_TIANG_DUPLIKAT_KMZ": "ada tiang dobel di KMZ",
+    "TIANG_DUPLIKAT_KMZ": "ada tiang dobel di KMZ",
     "WARN_BELOKAN_TANPA_TIANG": "ada belokan jalur tanpa tiang",
     "WARN_JALUR_TERPUTUS": "ada jalur kabel yang terputus",
     "WARN_JALUR_BERSILANG_TANPA_TIANG": "ada jalur kabel bersilang tanpa tiang",
