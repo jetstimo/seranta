@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.59"
+__version__ = "3.15.60"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -4201,7 +4201,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             self.REMARK_STYLE, self.tr("Review remarks wording (255 characters)"), options=self.REMARK_STYLE_OPTS,
             defaultValue=0))
         self._adv(QgsProcessingParameterBoolean(
-            self.COLO_LOG, self.tr("Colocation: record this cluster's planned FDT in COLO_RENCANA.csv (avoids double booking)"),
+            self.COLO_LOG, self.tr("Record in the reference folder: this cluster's planned FDT (COLO_RENCANA.csv, avoids double booking) and its homepasses (ARSIP_HP_CLUSTER.json, finds homes already in an earlier checked cluster)"),
             defaultValue=True))
         self._adv(QgsProcessingParameterBoolean(
             self.TEMPLATE_STD, self.tr("Strict standard: HPDB headers/mandatory cells as template HP MANAGEMENT and KMZ "
@@ -8705,6 +8705,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         except Exception as e:
             _log.note(e)
         rep.append("")
+        banding_ids_ = None     # 3.15.60: ID cluster yang HP-nya ikut dibandingkan (None = cek lintas cluster tidak jalan)
+        banding_nama_ = []      # 3.15.60: nama cluster pembanding (saudara tanpa ID, mis. KMZ 1 PIC yang dipecah per area)
         if opt.get("cross", True):
             feedback.setProgressText("Cross-cluster check")
             try:
@@ -8781,7 +8783,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     s_["funnel"], s_["funnel_key"] = fn_, _base(fn_) if fn_ else ""
                     s_["funnel_poly"] = next((f_["poly"] for f_ in near if f_["name"] == fn_), None) if fn_ else None
                 tol_1pic_ = bool(qcp("cross_1pic_overlap_ok", True))
-                cres = _lintas.compare(own_c, sibs_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
+                # 3.15.60: cluster yang sudah dicek sebelumnya (arsip HP di folder referensi) dan tidak ada sebagai folder
+                # saudara ikut dibandingkan untuk HP duplikat (review TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07)
+                arsip_path_ = os.path.join(funnel_dir, _lintas.ARSIP_NAMA) if funnel_dir else ""
+                arsip_sib_ = []
+                if arsip_path_:
+                    try:
+                        arsip_sib_ = _lintas.arsip_saudara(_lintas.arsip_baca(arsip_path_), own_c, sibs_)
+                    except Exception as e_ar:
+                        _log.note(e_ar)
+                cres = _lintas.compare(own_c, sibs_ + arsip_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
                                        name_m=float(qcp("cross_name_match_m", 15.0)),
                                        label_m=float(qcp("cross_label_match_m", 25.0)),
                                        label_warn_m=float(qcp("label_review_m", 50.0)),
@@ -8792,6 +8803,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        route_dup_m=float(qcp("cross_route_dup_m", 30.0)),
                                        gen_m=float(qcp("generic_label_match_m", 5.0)),
                                        hp_per_spl=hp_per_spl, fdt_cap=opt["prof"]["fdt_cap"], ratio=opt["prof"]["ratio"])
+                banding_ids_ = {str(i_) for i_ in ids_h_} | {str(cl_id0)} if cl_id0 else {str(i_) for i_ in ids_h_}
+                for s_ in sibs_ + arsip_sib_:
+                    if s_:
+                        banding_ids_ |= _lintas.ids_cluster(s_)
+                        if s_.get("label") and not s_.get("far"):
+                            banding_nama_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", s_["label"]))
+                if arsip_path_ and colo_log:
+                    try:
+                        _lintas.arsip_simpan(arsip_path_, own_c, _dt.date.today().strftime("%d-%m-%Y"))
+                    except Exception as e_aw:
+                        feedback.reportError("%s cannot be written: %s" % (_lintas.ARSIP_NAMA, e_aw), fatalError=False)
                 pic_group = cres.get("pic") or []
                 bakp_shared = [s_["label"] for s_ in cres["used"]
                                if s_.get("bakp_sha") and s_["bakp_sha"] == own_c.get("bakp_sha")]
@@ -9544,15 +9566,33 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 n_err4 = cn["dup"] + sum(1 for f_ in cres["findings"] if f_["kind"] == "WARN_ID_CLUSTER_GANDA")
                 n_err2 = cn["in_bnd"] + sum(1 for f_ in cres["findings"] if f_["kind"] in (
                     "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_TIANG_GANDA_LINTAS_CLUSTER", "BOUNDARY_MEMUAT_CLUSTER_LAIN"))
+                arsip_u_ = cres.get("arsip_used") or []
+                if arsip_u_ and not cres["used"]:
+                    # 3.15.60: hanya cluster arsip yang dibandingkan: standar 4 saja (BOUNDARY/tiang tidak diarsipkan)
+                    ok4, t4 = std.get(4, (None, ""))
+                    if s4 is not None:
+                        if cn["dup"]:
+                            s4.setdefault("dup_items", []).append(
+                                "%d HP sama dengan cluster yang sudah dicek sebelumnya (arsip HP, %d cluster)"
+                                % (cn["dup"], len(arsip_u_)))
+                        else:
+                            s4.setdefault("dup_scope", []).append("arsip HP %d cluster yang sudah dicek" % len(arsip_u_))
+                        t4 = std4_text(s4)
+                    else:
+                        t4 = (t4 + "; " if t4 else "") + "arsip HP: %d HP duplikat dengan %d cluster yang sudah dicek" % (
+                            cn["dup"], len(arsip_u_))
+                    std[4] = (False if n_err4 else ok4, t4)
                 if cres["used"]:
                     ok4, t4 = std.get(4, (None, ""))
                     if s4 is not None:
                         if cn["dup"]:
                             s4.setdefault("dup_items", []).append(
-                                "%d HP sama dengan cluster saudara (lintas cluster, dibandingkan dengan %d cluster)"
-                                % (cn["dup"], len(cres["used"])))
+                                "%d HP sama dengan cluster saudara (lintas cluster, dibandingkan dengan %d cluster%s)"
+                                % (cn["dup"], len(cres["used"]),
+                                   (" + arsip HP %d cluster" % len(arsip_u_)) if arsip_u_ else ""))
                         else:
-                            s4.setdefault("dup_scope", []).append("lintas %d cluster saudara" % len(cres["used"]))
+                            s4.setdefault("dup_scope", []).append("lintas %d cluster saudara%s" % (
+                                len(cres["used"]), (" + arsip HP %d cluster" % len(arsip_u_)) if arsip_u_ else ""))
                         if cn["id"]:
                             s4["idc"] = "%d ID cluster dipakai juga oleh cluster lain" % cn["id"]
                         t4 = std4_text(s4)
@@ -10008,6 +10048,60 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        "yang sama (jalur bersama di jalan yang sama boleh)" % (h_, pct_, d_[:80])))
             except Exception as e_ov:
                 _log.note(e_ov)
+            # 3.15.60 (kasus TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07): desain lama di Design Lite (ID lain) yang kabelnya
+            # <= 15 m dari >= 3 HP cluster ini, tetapi HP-nya tidak ikut dibandingkan (bukan folder saudara, tidak di arsip HP).
+            # Design Lite tidak memuat titik HP desain, jadi HP duplikat dengan desain itu belum bisa dinilai: standar 4 tidak
+            # boleh tertulis [OK]. Bukan temuan / alasan reject: daftar ID untuk dibandingkan (strand lama diunduh pengguna).
+            try:
+                if banding_ids_ is not None and cab_:
+                    lama_ = _lintas.desain_lama(hp_xy, cab_, banding_ids_ | ({str(cl_id)} if cl_id else set()))
+                    # desain bernama sama dengan cluster pembanding = HP-nya sudah dibandingkan (saudara tanpa ID); bila ID
+                    # cluster ini tidak diketahui (mis. KMZ 1 PIC), desain bernama sama = desain cluster ini sendiri
+                    nama_l_ = list(banding_nama_)
+                    if not cl_id:
+                        nama_l_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", cluster_label(outdir, hpdb or "")))
+                    lama_ = {k_: v_ for k_, v_ in lama_.items() if not any(_lintas.nama_sama(
+                        re.sub(r"_?\d{2}-\d{2}-\d{4}\s*$", "", re.sub(r"^\d{9,12}_?(APD[^_]*_)?", "", v_["design"])), n_)
+                        for n_ in nama_l_)}
+                    if lama_:
+                        from . import salesforce as _sf
+                        par_l_ = os.path.dirname(os.path.abspath(outdir).rstrip("\\/"))
+                        link_ = _sf.link_strand([(funnel_dir, 2), (outdir, 1)] + ([(par_l_, 1)] if par_l_ else []))
+                        fdt_of_ = {}
+                        for g_ in fdts:
+                            for e_ in g_["designs"]:
+                                m_ = _lintas.ID_RX.search(e_.get("design") or "")
+                                if m_:
+                                    fdt_of_.setdefault(m_.group(1), g_["code"])
+                        urut_ = sorted(lama_.items(), key=lambda kv: (-kv[1]["n_hp"], kv[0]))
+                        rep.append("  HP DESAIN LAMA BELUM DIBANDINGKAN: %d desain lama (Design Lite, ID lain) kabelnya <= %.0f m "
+                                   "dari >= %d HP cluster ini, tetapi HP-nya tidak ada untuk dibandingkan (Design Lite tidak memuat "
+                                   "titik HP desain; bukan folder saudara, tidak ada di arsip HP). Rumah yang sama belum bisa "
+                                   "dinilai - bukan alasan reject%s:" % (
+                                       len(lama_), _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN,
+                                       "" if cl_id else "; ID cluster ini tidak diketahui, pastikan bukan desain cluster ini sendiri"))
+                        for did_, v_ in urut_:
+                            tg_ = re.search(r"(\d{2}-\d{2}-\d{4})\s*$", v_["design"])
+                            nm_ = re.sub(r"^\d{9,12}_?(APD[^_]*_)?", "", v_["design"])
+                            nm_ = re.sub(r"_?\d{2}-\d{2}-\d{4}\s*$", "", nm_).strip(" _")
+                            lk_ = link_.get(did_)
+                            rep.append("   - ID %s '%s'%s%s: %d HP cluster ini <= %.0f m dari kabelnya (terdekat %.0f m); %s" % (
+                                did_, nm_[:60], (", desain %s" % tg_.group(1)) if tg_ else "",
+                                (", FDT %s" % fdt_of_[did_]) if did_ in fdt_of_ else "", v_["n_hp"], _lintas.DESAIN_LAMA_M,
+                                v_["d_min"], ("strand lama: %s (dari %s)" % lk_) if lk_ else
+                                "link strand belum ada: cari ID %s di Salesforce (isian Link Strand / Site File)" % did_))
+                        rep.append("     -> unduh strand desain itu (HPDB + KMZ), taruh foldernya di samping folder cluster ini "
+                                   "atau di folder pembanding (Extra folder of neighbouring clusters), lalu jalankan ulang: "
+                                   "HP duplikat dihitung pasti per ID")
+                        ids_t_ = ", ".join(d_ for d_, _v in urut_[:4]) + (" +%d lagi" % (len(urut_) - 4) if len(urut_) > 4 else "")
+                        ok4_l_, t4_l_ = std.get(4, (None, ""))
+                        t4_l_ = (t4_l_ or "").replace("HP duplikat [OK]: ", "HP duplikat [--]: sebatas data yang dibandingkan, ", 1)
+                        std[4] = (None if ok4_l_ is True else ok4_l_,
+                                  "%s | Desain lama belum dibandingkan [--]: %d desain (ID %s) kabelnya <= %.0f m dari >= %d HP "
+                                  "cluster ini, HP-nya belum ada; unduh strand-nya lalu jalankan ulang" % (
+                                      t4_l_, len(lama_), ids_t_, _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN))
+            except Exception as e_dl:
+                _log.note(e_dl)
 
             # konflik: rekomendasi kita juga dipesan cluster lain
             for g in rows:

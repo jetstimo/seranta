@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.60
+
+Homes recorded in two clusters are found more reliably. (1) A row of 3 or more homes, each within 3 m of a home in a neighbouring cluster, is now a reject (HP_DUPLIKAT_LINTAS_CLUSTER) even when the house numbers are blank; a single nearby point stays a note. (2) Each checked cluster's homepasses are kept in ARSIP_HP_CLUSTER.json in your reference folder (never published), so a cluster checked later is compared with clusters checked earlier even when they are not in the same folder. (3) When the cable of an older design in Design Lite (another cluster ID) runs within 15 m of 3 or more of this cluster's homes but that design's homes were not compared, check 4 no longer says OK: it lists the cluster IDs (with the strand link from a saved Salesforce page when available) so you can download that strand and run again. This list is not a reject. Other checks unchanged.
+
 ## 3.15.59
 
 Two data contradictions are now reasons to reject. (1) A home placed more than 1 m inside a 'NO SPACE' (empty land) polygon that the surveyor drew in the BOUNDARY folder (HP_DI_AREA_NO_SPACE); homes within 1 m of its edge stay a warning. (2) A pole recorded twice in the KMZ (same point or within 1 m, often with two heights), which doubles the pole count in the BOQ (TIANG_DUPLIKAT_KMZ). Other checks unchanged.

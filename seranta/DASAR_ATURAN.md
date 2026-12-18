@@ -1020,3 +1020,29 @@ Arahan pengguna (review BENGKULU KANDANG LIMUN RW 04): data yang bertentangan de
 
 - **HP_DI_AREA_NO_SPACE (REJECT):** koordinat HPDB lebih dari 1 m di dalam poligon 'NO SPACE' / 'lahan kosong' yang digambar surveyor di folder BOUNDARY. Surveyor sendiri menandai lahan itu tanpa rumah. HP yang <= 1 m dari garis tetap WARN_HP_DI_AREA_NO_SPACE (garis lahan kosong lazim digambar menempel atap/pagar; galat gambar). Tiang dan jalur di lahan kosong tetap boleh (keputusan 24 Nov 2026 tidak berubah).
 - **TIANG_DUPLIKAT_KMZ (REJECT, dulu WARN_TIANG_DUPLIKAT_KMZ):** dua titik tiang berimpit (koordinat sama atau <= 1 m) di KMZ. Satu tiang fisik tercatat dua kali: jumlah tiang di BOQ ganda dan tingginya bisa tidak pasti. Titik berjarak > 1 m dianggap dua tiang berbeda.
+
+## Tambahan 3.15.60 - deret HP duplikat lintas cluster & arsip HP (18 Des 2026)
+
+Kasus: review TEGAL PECABEAN RW 06 (2292637164) dan GROBOG WETAN RW 07 (2292637143) yang berdampingan. Satu deret rumah di
+sisi utara jalan (+-75 m) tercatat di kedua cluster: 10 pasangan HP <= 5 m (7 pasangan <= 3 m). Nomor rumah kosong / label
+urut diulang per cluster, sehingga tiap pasangan hanya INFO_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER dan standar 4 tampil OK.
+Design Lite Tegal hanya memuat FDT + kabel (tanpa titik HP), sehingga cluster yang dicek terpisah tidak punya pembanding.
+
+| Aturan | Tingkat | Dasar |
+|---|---|---|
+| >= 3 HP bernomor kosong, masing-masing <= 3 m dari HP cluster lain (pasangan satu-satu), saling bersambung <= 30 m | ERROR HP_DUPLIKAT_LINTAS_CLUSTER | satu titik berdekatan bisa rumah bersebelahan di batas cluster; satu DERET pasangan = rumah yang sama disurvei dua cluster. 3 m < galat GPS ponsel urban (7-13 m) tetapi < lebar muka rumah umum (4-6 m) |
+| Pasangan tunggal / deret < 3 / jarak 3-5 m | INFO (tidak berubah) | |
+| Arsip HP: tiap run yang mencatat rencana colo menyimpan HP, BOUNDARY dan tiang cluster ke ARSIP_HP_CLUSTER.json di folder referensi (kunci = kode cluster, entri > 365 hari dibuang) | - | arsip tidak pernah ikut terbit (data internal) |
+| Cluster arsip <= 2 km yang bukan folder saudara dan bukan cluster ini (kode / ID cluster sama) dibandingkan dengan aturan HP duplikat lintas cluster yang sama | sama dengan cluster saudara | BOUNDARY/tiang/jalur cluster arsip tidak dinilai (hanya HP duplikat) |
+
+Seranta Web tidak punya folder referensi yang bisa ditulis (sama dengan COLO_RENCANA.csv), jadi arsip HP hanya di QGIS dan
+Simpul. Suite uji mematikan pencatatan colo, jadi arsip tidak ditulis dan hasil uji tidak bergantung urutan run.
+
+
+Tambahan 3.15.60 - desain lama yang HP-nya belum dibandingkan:
+
+| Aturan | Tingkat | Dasar |
+|---|---|---|
+| Desain Design Lite ber-ID lain yang kabelnya <= 15 m dari >= 3 HP cluster ini (Tegal: 9 dari 10 HP dobel <= 10 m dari kabel lama; 3 = aturan deret); bila ID cluster ini tidak diketahui, desain bernama sama dianggap desain sendiri; padahal HP-nya tidak ikut dibandingkan (bukan folder saudara, tidak di arsip) | standar 4 [--] 'Desain lama belum dibandingkan' + daftar ID di laporan; BUKAN temuan / alasan reject | Design Lite tidak memuat titik HP desain, jadi duplikat dengan desain itu tidak bisa dinilai: standar 4 tidak boleh [OK]. Kajian 18-12-2026 (86 pasangan tetangga, 51 cluster): menebak HP dobel dari kabel hanya tepat 9 dari 63 (14%) dan alarm palsu di 20 dari 84 pasangan normal, jadi kabel hanya dipakai untuk menunjuk ID yang perlu dibandingkan |
+| Link strand cluster lama dari salinan halaman Salesforce tersimpan (isian 'Link Strand / Site File') | ditulis di daftar | link dibuka pengguna sendiri di browser (login oleh pengguna); Seranta tidak login |
+| Pengisian arsip dari folder cluster lama di laptop (lintas_cluster.arsip_isi): pembaca sama dengan cluster saudara, versi ganda = HPDB terbaru, folder tanpa ID cluster dilewati, entri hasil cek Seranta yang tidak lebih lama tidak ditimpa | - | hasil banding dari arsip = hasil bila folder itu ditaruh sebagai saudara |

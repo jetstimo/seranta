@@ -20,9 +20,10 @@ Dasar ambang (lihat DASAR_ATURAN.md):
   * koordinat sama <= 0,5 m = satu titik yang disalin (ERROR, sama dengan aturan duplikat di dalam cluster);
   * nomor rumah/nama titik sama dalam <= 15 m = rumah yang sama (GPS ponsel 4,9 m langit terbuka, GPS.gov;
     7-13 m di permukiman, Merry & Bettinger PLOS ONE 2019) -> ERROR;
-  * 0,5-5 m dengan nomor rumah kosong = kemungkinan duplikat (INFO);
+  * 0,5-5 m dengan nomor rumah kosong = kemungkinan duplikat (INFO); 3.15.60: deret >= 3 pasangan <= 3 m = ERROR;
   * HP > 10 m di dalam BOUNDARY cluster saudara = ERROR; <= 10 m = INFO tepi (garis BOUNDARY digambar tangan).
 """
+import io
 import math
 import os
 import re
@@ -1040,6 +1041,50 @@ def copied_from(own, sib, pairs, bnd_tol=10.0, max_same_label=0.2, min_share=0.8
                       "koordinat yang lain; arah salinan tidak bisa dipastikan dari BOUNDARY - cek manual" % n}
 
 
+# 3.15.60 (review TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07, 18 Des 2026): satu deret rumah di sisi jalan yang sama
+# disurvei oleh dua cluster. Nomor rumah kosong / label urut diulang per cluster, sehingga tiap pasangan hanya INFO
+# 'kemungkinan duplikat'. Satu titik berdekatan bisa kebetulan (rumah bersebelahan di batas cluster); >= DERET_DUP_MIN
+# pasangan satu-satu <= DERET_DUP_M yang saling bersambung <= DERET_LINK_M = rumah yang sama -> ERROR.
+DERET_DUP_M = 3.0
+DERET_DUP_MIN = 3
+DERET_LINK_M = 30.0
+
+
+def deret_duplikat(matched, dup_m=DERET_DUP_M, min_n=DERET_DUP_MIN, link_m=DERET_LINK_M):
+    """matched = [(hp cluster ini, (rank, d, j, alasan))]. Pasangan rank 2 (nomor rumah kosong) <= dup_m, satu titik
+    cluster saudara dipakai sekali (pasangan terdekat). Kembali {id(hp): ukuran deret} untuk deret >= min_n titik yang
+    bersambung (jarak antar-HP cluster ini <= link_m)."""
+    best = {}
+    for h, b in matched:
+        if b[0] == 2 and b[1] <= dup_m:
+            k = b[2]
+            if k not in best or (b[1], h.get("row") or 0) < (best[k][1][1], best[k][0].get("row") or 0):
+                best[k] = (h, b)
+    pts = sorted((v[0] for v in best.values()), key=lambda h: (h.get("row") or 0, h["x"], h["y"]))
+    if len(pts) < min_n:
+        return {}
+    par = list(range(len(pts)))
+
+    def root(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for i in range(len(pts)):
+        for k in range(i + 1, len(pts)):
+            if dist_m(pts[i]["x"], pts[i]["y"], pts[k]["x"], pts[k]["y"]) <= link_m:
+                par[root(i)] = root(k)
+    grp = {}
+    for i in range(len(pts)):
+        grp.setdefault(root(i), []).append(pts[i])
+    out = {}
+    for g in grp.values():
+        if len(g) >= min_n:
+            for h in g:
+                out[id(h)] = len(g)
+    return out
+
+
 def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, near_km=2.0, same_frac=0.6,
             label_m=25.0, fuzzy_m=30.0, fuzzy=0.85, bldg_m=2.0, street_m=30.0, label_warn_m=50.0,
             pole_same_m=1.0, pic_gap_m=300.0, hp_per_spl=32, fdt_cap=384, ratio=4, induk_frac=0.5, route_dup_m=30.0,
@@ -1115,13 +1160,21 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
             res["skipped"].append((s["label"], "%d dari %d HP berkoordinat sama dengan cluster ini: kemungkinan versi lain "
                                                "cluster yang sama (bukan cluster saudara)" % (n_exact, len(s["hp"]))))
             continue
-        res["used"].append(s)
-        res["scene"]["bnd"].extend((b, s["label"]) for b in s["bnd"])
-        res["scene"]["hp"].extend((q["x"], q["y"], q["hn"], s["label"]) for q in s["hp"])
+        arsip_ = s.get("arsip")
+        if not arsip_:
+            res["used"].append(s)
+            res["scene"]["bnd"].extend((b, s["label"]) for b in s["bnd"])
+            res["scene"]["hp"].extend((q["x"], q["y"], q["hn"], s["label"]) for q in s["hp"])
+        nF_ = len(F)
         dup_own = set()
+        deret_ = deret_duplikat(matched)
         for h, (rank, d, j, why) in matched:
             q = s["hp"][j]
             dup_own.add(id(h))
+            if id(h) in deret_:
+                # 3.15.60: titik berdekatan bernomor kosong yang membentuk DERET = rumah yang sama disurvei dua cluster
+                rank, why = 1, "berjarak %.1f m, nomor rumah kosong; satu deret %d HP berpasangan <= %.0f m dengan HP cluster " \
+                               "itu (rumah yang sama disurvei dua cluster)" % (d, deret_[id(h)], DERET_DUP_M)
             do, ds = depth_m(h["x"], h["y"], own["bnd"]), depth_m(q["x"], q["y"], s["bnd"])
             po, ps = _nearest_pole(h["x"], h["y"], own["poles"]), _nearest_pole(q["x"], q["y"], s["poles"])
             keep = _keep_advice(own["label"], s["label"], do, ds, po, ps)
@@ -1138,6 +1191,8 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                            "kemungkinan disurvei dua kali, cek citra" % (lab, d, gu[0], rel["celah"], rel["jarak_unit"]))
                 keep = "Bila dari citra memang bangunan yang sama: " + keep[0].lower() + keep[1:] + \
                        " Bila berbeda: beri label unik/catat di remarks tambahan."
+            if arsip_:
+                keep += " Data cluster itu dari arsip HP Seranta (dicek %s)." % arsip_
             ket = ("%s (no. rumah %s) juga tercatat di cluster %s%s: %s. %s" % (
                 h["hid"], nm, s["label"], (" baris %d" % q["row"]) if q.get("row") else "", why, keep))
             kind = {0: "HP_DUPLIKAT_LINTAS_CLUSTER", 1: "HP_DUPLIKAT_LINTAS_CLUSTER",
@@ -1164,12 +1219,16 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                 n_maybe += 1
             dup_pairs.append((h["hid"], nm, s["label"], d, rank))
             F.append({"x": h["x"], "y": h["y"], "kind": kind, "ket": ket, "val": round(d, 1),
-                      "lim": {0: dup_exact, 1: (label_m if label_kind(norm_name(nm)) in ("seq", "name") else
+                      "lim": DERET_DUP_M if id(h) in deret_ else {0: dup_exact, 1: (label_m if label_kind(norm_name(nm)) in ("seq", "name") else
                                                 gen_m if label_kind(norm_name(nm)) == "gen" else
                                                 (street_m if h.get("adr") and h.get("adr") == q.get("adr") else name_m)),
                               3: fuzzy_m, 4: bldg_m, 5: label_warn_m, 6: label_m, 2: dup_near}[rank],
                       "line": [(h["x"], h["y"]), (q["x"], q["y"])] if d > 0.05 else None,
                       "other": s["label"], "other_row": q.get("row"), "other_file": s.get("hpdb") or s.get("kmz")})
+        if arsip_:
+            # 3.15.60: cluster dari arsip HP hanya dipakai untuk HP duplikat (BOUNDARY/tiang/jalur tidak diarsipkan)
+            res.setdefault("arsip_used", []).append((s["label"], arsip_, len(F) - nF_))
+            continue
         # BOUNDARY identik (poligon yang sama disalin ke KMZ beberapa cluster; review Jambi Suka Karya 2026: 7 KMZ RT memuat
         # BOUNDARY 'RT 014 SUKA KARYA KOTA BARU' yang sama persis): satu akar masalah untuk seluruh paket wilayah. Dilaporkan
         # SEKALI per cluster sebagai boundary induk (lihat setelah perulangan), bukan per pasangan cluster dan bukan per HP.
@@ -1533,6 +1592,11 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                                                     ("; " + "; ".join(s["note"])) if s["note"] else ""))
     for nm, why in res["skipped"]:
         R.append("    ~ diabaikan: %s (%s)" % (nm, why))
+    if res.get("arsip_used"):
+        R.append("  Arsip HP (cluster yang sudah dicek, %s): %d cluster dibandingkan (HP duplikat saja)" % (
+            ARSIP_NAMA, len(res["arsip_used"])))
+        for nm, tg, nf in res["arsip_used"]:
+            R.append("    - %-34s dicek %s: %d temuan HP" % (nm[:34], tg, nf))
     R.append("  HP duplikat lintas cluster    : %d (ERROR)" % n_dup)
     for hid, nm, other, d, rank in dup_pairs[:40]:
         if rank in (0, 1):
@@ -1616,3 +1680,213 @@ def _keep_advice(own_lbl, sib_lbl, do, ds, po, ps):
         win = "cluster ini" if po < ps else sib_lbl
         return "Saran: pertahankan di %s (tiang terdekat %.0f m vs %.0f m)." % (win, min(po, ps), max(po, ps))
     return "Tentukan satu cluster pemilik, lalu hapus dari cluster yang lain."
+
+
+# ---------- 3.15.60: arsip HP cluster yang sudah dicek (folder data referensi) ----------
+# Review TEGAL 18 Des 2026: PECABEAN RW 06 diajukan setelah GROBOG WETAN RW 07 lolos QC dan didesain. Design Lite kota
+# itu hanya memuat FDT + kabel (tanpa titik HP), sehingga rumah yang sama di dua cluster tidak terlihat bila keduanya
+# tidak ada di satu folder. Setiap run yang mencatat rencana colo juga menyimpan HP/BOUNDARY/tiang cluster ke
+# ARSIP_HP_CLUSTER.json di folder referensi; run berikutnya membandingkan HP-nya (aturan HP duplikat lintas cluster yang
+# sama) dengan cluster arsip <= 2 km yang tidak ada sebagai folder saudara. Arsip tidak pernah ikut terbit.
+ARSIP_NAMA = "ARSIP_HP_CLUSTER.json"
+ARSIP_HARI = 365
+
+
+def _tgl_ord(s):
+    try:
+        d, m, y = [int(v) for v in str(s).split("-")]
+        return y * 372 + m * 31 + d
+    except (TypeError, ValueError):
+        return 0
+
+
+def arsip_baca(path):
+    """{kode: entri}; {} bila file tidak ada / rusak."""
+    import json
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        c = d.get("cluster") if isinstance(d, dict) else None
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError) as e:
+        _ = e
+        return {}
+
+
+def arsip_simpan(path, own, tanggal):
+    """Tambah/ganti entri cluster ini (kunci = kode cluster). Entri > ARSIP_HARI hari dibuang. Tulis atomik."""
+    c = arsip_baca(path)
+    c[str(own["kode"])] = _arsip_entri(own, tanggal)
+    _arsip_tulis(path, c, tanggal)
+
+
+def _arsip_entri(own, tanggal):
+    r7 = lambda v: round(float(v), 7)
+    return {
+        "label": own.get("label") or "", "kode": own["kode"], "tanggal": tanggal,
+        "ids": sorted(str(i) for i in (own.get("ids_hpdb") or ())),
+        "bbox": [r7(v) for v in own["bbox"]],
+        "hp": [[r7(p["x"]), r7(p["y"]), p.get("hn") or "", p.get("hid") or "", p.get("row") or 0,
+                p.get("adr") or "", p.get("blk") or ""] for p in own["hp"]],
+        "bnd": [{"o": [[r7(pt[0]), r7(pt[1])] for pt in poly[0]],
+                 "h": [[[r7(pt[0]), r7(pt[1])] for pt in ring] for ring in poly[1]]} for poly in (own.get("bnd") or [])],
+        "poles": [[r7(pl[0]), r7(pl[1]), str(pl[2] or "") if len(pl) > 2 else ""] for pl in (own.get("poles") or [])]}
+
+
+def _arsip_tulis(path, c, tanggal):
+    import json
+    batas = _tgl_ord(tanggal) - ARSIP_HARI
+    c = {k: v for k, v in c.items() if _tgl_ord(v.get("tanggal")) >= batas}
+    tmp = path + ".tmp"
+    with io.open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"versi": 1, "keterangan": "Arsip HP Seranta (data internal, jangan dibagikan)", "cluster": c}, f,
+                  ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def arsip_isi(path, dirs, helpers, hari_ini, log=None):
+    """3.15.60: isi arsip dari folder cluster lama di laptop (sekali jalan). Pembaca = load_cluster, sama persis dengan
+    pembaca cluster saudara, jadi hasil banding dari arsip = hasil banding bila folder itu ditaruh sebagai saudara.
+    Versi ganda satu cluster (kode sama atau ID HPDB sama): HPDB terbaru dipakai. Entri yang sudah ada dan tanggalnya
+    tidak lebih lama (mis. hasil cek Seranta) tidak ditimpa. Tanggal entri = tanggal berkas HPDB.
+    -> (jumlah ditambah/diganti, jumlah dilewati, catatan)"""
+    import datetime as _d
+    calon = {}
+    catatan = []
+    for d in dirs:
+        try:
+            s = load_cluster(d, helpers)
+        except Exception as e:      # noqa: BLE001 - satu folder rusak tidak menghentikan yang lain
+            catatan.append("%s: %s" % (os.path.basename(d), str(e)[:100]))
+            continue
+        if not s or s.get("far") or not s.get("hp") or s.get("hp_src") != "HPDB" or not s.get("hpdb"):
+            catatan.append("%s: dilewati (HPDB tidak terbaca)" % os.path.basename(d))
+            continue
+        if not ids_cluster(s):
+            catatan.append("%s: dilewati (tidak ada ID cluster di HPDB / nama folder)" % os.path.basename(d))
+            continue
+        mt = os.path.getmtime(s["hpdb"])
+        kunci = str(s["kode"])
+        lama = calon.get(kunci)
+        if lama is None or mt > lama[0]:
+            calon[kunci] = (mt, s)
+    pilih = {}
+    for kunci, (mt, s) in sorted(calon.items(), key=lambda kv: -kv[1][0]):
+        ids = frozenset(ids_cluster(s))
+        if any(ids & ids_cluster(v[1]) for v in pilih.values()):
+            continue
+        pilih[kunci] = (mt, s)
+    c = arsip_baca(path)
+    n_add, n_skip = 0, 0
+    for kunci, (mt, s) in pilih.items():
+        tgl = _d.date.fromtimestamp(mt).strftime("%d-%m-%Y")
+        ada = c.get(kunci)
+        if ada and _tgl_ord(ada.get("tanggal")) >= _tgl_ord(tgl):
+            n_skip += 1
+            continue
+        own = dict(s)
+        own["ids_hpdb"] = ids_cluster(s)       # ID dari HPDB + nama folder: versi lain cluster yang dicek tetap dikenali
+        c[kunci] = _arsip_entri(own, tgl)
+        n_add += 1
+        if log:
+            log("%s: %d HP (%s)" % (s.get("label") or kunci, len(s["hp"]), tgl))
+    _arsip_tulis(path, c, hari_ini)
+    return n_add, n_skip, catatan
+
+
+def arsip_saudara(arsip, own, sibs, near_km=2.0):
+    """Entri arsip sebagai cluster pembanding (hanya HP duplikat): bukan cluster ini (kode / ID cluster sama), bukan
+    cluster yang sudah ada sebagai folder saudara, dan <= near_km dari cluster ini."""
+    own_ids = {str(i) for i in (own.get("ids_hpdb") or ())}
+    ada = {str(s.get("kode")) for s in sibs if s} | {str(own.get("kode"))}
+    out = []
+    for k in sorted(arsip):
+        e = arsip[k]
+        try:
+            if str(e.get("kode")) in ada or (own_ids and own_ids & set(e.get("ids") or ())):
+                continue
+            bb = tuple(e["bbox"])
+            if _bbox_gap_m(own["bbox"], bb) > near_km * 1000.0:
+                continue
+            hp = [{"x": h[0], "y": h[1], "hn": h[2], "hid": h[3], "row": h[4] or None, "adr": h[5], "blk": h[6]}
+                  for h in e.get("hp") or []]
+            out.append({"label": e.get("label") or k, "kode": e.get("kode") or k, "bbox": bb, "hp": hp,
+                        "bnd": [([tuple(p) for p in poly["o"]], [[tuple(p) for p in r] for r in poly.get("h") or []])
+                                for poly in e.get("bnd") or []],
+                        "poles": [tuple(p) for p in e.get("poles") or []], "lines": [], "dir": "",
+                        "arsip": e.get("tanggal") or "?", "ids_arsip": [str(i) for i in e.get("ids") or ()]})
+        except (KeyError, TypeError, ValueError, IndexError) as ex:
+            _ = ex
+            continue
+    return out
+
+
+# 3.15.60: desain lama di Design Lite yang HP-nya belum ikut dibandingkan. Design Lite (17-12-2026, 23 wilayah) tidak memuat
+# titik HP desain, hanya FDT + kabel. Kabel desain ID lain <= DESAIN_LAMA_M dari >= DESAIN_LAMA_MIN HP cluster ini = rumahnya
+# bisa sama (TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07: 9 dari 10 HP dobel <= 10 m dari kabel desain lama; minimal 3 HP =
+# sama dengan aturan deret duplikat), tetapi tanpa HPDB desain itu duplikat TIDAK bisa dinilai. Hasil = daftar ID untuk
+# dibandingkan (bukan temuan). Kajian 18-12-2026: menebak HP dobel dari kabel tepat 14% (9/63), jadi tidak dipakai.
+DESAIN_LAMA_M = 15.0
+DESAIN_LAMA_MIN = 3
+
+
+def nama_sama(a, b):
+    """Nama cluster sama (urutan kata, huruf besar/kecil, nol di depan angka diabaikan): 'LINGKUNGAN 7-KAKASKASEN' =
+    'KAKASKASEN LINGKUNGAN 07'."""
+    def tok(s):
+        return {str(int(w)) if w.isdigit() else w for w in re.findall(r"[A-Z0-9]+", str(s or "").upper())}
+    ta, tb = tok(a), tok(b)
+    return bool(ta) and ta == tb
+
+
+def ids_cluster(s):
+    """ID cluster yang HP-nya ikut dibandingkan dari satu cluster saudara / entri arsip."""
+    out = {str(i) for i in (s.get("ids_hpdb") or ())} | {str(i) for i in (s.get("ids_arsip") or ())}
+    out |= set(ID_RX.findall("%s %s %s" % (s.get("label") or "", s.get("kode") or "",
+                                            os.path.basename(str(s.get("dir") or "").rstrip("\\/")))))
+    return out
+
+
+def desain_lama(hp_xy, cables, skip_ids, lim_m=DESAIN_LAMA_M, min_n=DESAIN_LAMA_MIN):
+    """hp_xy: [(x, y, ...)] WGS84; cables: [dict(design, coords, bb)] dari read_dl_cables. Desain ber-ID (bukan skip_ids)
+    yang kabelnya <= lim_m dari HP -> {id: dict(design, n_hp, d_min)}; n_hp = jumlah HP cluster ini <= lim_m dari kabelnya."""
+    if not hp_xy or not cables:
+        return {}
+    lat0 = sum(h[1] for h in hp_xy) / float(len(hp_xy))
+    kx = 111320.0 * math.cos(math.radians(lat0))
+    ky = 110540.0
+    pad_x, pad_y = lim_m / kx, lim_m / ky
+    skip = {str(i) for i in skip_ids or ()}
+    per = {}
+    for c in cables:
+        m = ID_RX.search(c.get("design") or "")
+        if not m or m.group(1) in skip:
+            continue
+        per.setdefault(m.group(1), [c["design"], []])[1].append(c)
+    out = {}
+    for did, (dname, cs) in per.items():
+        near, dmin = 0, None
+        for h in hp_xy:
+            x, y = h[0], h[1]
+            best = None
+            for c in cs:
+                bb = c["bb"]
+                if x < bb[0] - pad_x or x > bb[2] + pad_x or y < bb[1] - pad_y or y > bb[3] + pad_y:
+                    continue
+                p = c["coords"]
+                for i in range(len(p) - 1):
+                    ax, ay = (p[i][0] - x) * kx, (p[i][1] - y) * ky
+                    bx, by = (p[i + 1][0] - x) * kx, (p[i + 1][1] - y) * ky
+                    dx, dy = bx - ax, by - ay
+                    t = max(0.0, min(1.0, -(ax * dx + ay * dy) / ((dx * dx + dy * dy) or 1e-12)))
+                    d = math.hypot(ax + t * dx, ay + t * dy)
+                    if best is None or d < best:
+                        best = d
+            if best is not None and best <= lim_m:
+                near += 1
+                dmin = best if dmin is None or best < dmin else dmin
+        if near >= min_n:
+            out[did] = {"design": dname, "n_hp": near, "d_min": dmin}
+    return out

@@ -656,7 +656,9 @@ TOOL1_KIND = [
      "belum terlihat.", "Cek di lapangan atau street view: ada gang, atau izin melintas pekarangan tetangga? Gambar gang "
      "itu sebagai jalur bila ada."),
     ("HP_DUPLIKAT_LINTAS_CLUSTER", "Rumah yang sama juga tercatat di cluster saudara (koordinat sama, atau nomor rumah/nama "
-     "sama dalam jarak galat GPS). Satu rumah akan dihitung dua kali bila kedua cluster didesain.",
+     "sama dalam jarak galat GPS). Sejak 3.15.60 juga: deret >= 3 HP bernomor kosong yang masing-masing <= 3 m dari HP "
+     "cluster lain (satu deret rumah disurvei dua cluster), dan cluster yang sudah dicek sebelumnya (arsip HP di folder "
+     "referensi). Satu rumah akan dihitung dua kali bila kedua cluster didesain.",
      "Tentukan satu cluster pemilik (lihat saran: di dalam BOUNDARY siapa, tiang siapa lebih dekat), hapus baris HPDB dan "
      "titik KMZ dari cluster yang lain, lalu rapikan BOUNDARY."),
     ("WARN_HP_MUNGKIN_DUPLIKAT_LINTAS_CLUSTER", "HP cluster ini sangat mungkin rumah yang sama dengan HP cluster saudara: "

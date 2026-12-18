@@ -271,6 +271,33 @@ def muat(dirs, read_xlsx=None, log=None, cache_dir=None):
     return per, semua, files
 
 
+def link_strand(dirs):
+    """3.15.60: {ID cluster: (link, nama berkas)} dari salinan teks halaman task (.txt) yang memuat 'Link Strand / Site
+    File'. Hanya membaca berkas di laptop; link dibuka pengguna sendiri di browser-nya (login oleh pengguna). Berkas
+    terbaru menang. Pembacaan isian lain (cek Salesforce) tidak berubah."""
+    out = {}
+    try:
+        files = [p for p in cari_berkas(dirs) if p.lower().endswith(".txt")]
+        files.sort(key=os.path.getmtime)
+    except OSError as e:
+        _ = e
+        return out
+    for p in files:
+        try:
+            t = _baca_teks(p)
+        except OSError as e:
+            _ = e
+            continue
+        m = re.search(r"link strand\s*/\s*site file[ \t]*(?:\r?\n[ \t]*)?(https?://[^\s<>\"']+)", t, re.IGNORECASE)
+        tk = _parse_txt(t, os.path.basename(p)) if m else []
+        for d in tk:
+            for k in ("id", "tmp"):
+                i = id_norm(d.get(k))
+                if i:
+                    out[i] = (m.group(1), os.path.basename(p))
+    return out
+
+
 def pilih_task(per, semua, cl_id, acuan):
     """Task milik cluster ini: menurut ID; bila tidak ada, menurut Cluster Name + wilayah (ID Salesforce salah ketik).
     -> (task atau None, cara)."""
