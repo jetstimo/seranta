@@ -996,3 +996,19 @@ wilayah-wilayah yang tidak boleh dilewati juga harus masuk".
 
 Tidak berubah: jalan tol, rel aktif, kawasan industri, kawasan militer, jalan rencana penurunan kabel = reject; rencana
 tol yang belum dibangun menurut OSM = peringatan penting (3.15.53).
+
+## Tambahan 3.15.58 - cluster di luar semua Funnel & gang tanpa tiang = REJECT (18 Des 2026)
+- GORONTALO DULOMO UTARA RW 02 (2170538558, 257 HP): ID cluster tidak ada di file Funnel 17-12-2026 dan tidak ada HP di
+  dalam poligon Funnel mana pun (Funnel terdekat DULOMO SELATAN-RW 002 +-556 m). Sebelumnya Seranta hanya menandai standar 5
+  [CEK] tanpa temuan (temuan HP_LUAR_FUNNEL dihitung terhadap Funnel milik cluster, yang di sini tidak ada), sehingga
+  remarks bisa Approve. Kini: CLUSTER_LUAR_FUNNEL = REJECT, satu temuan untuk semua HP yang di luar SEMUA poligon Funnel
+  (lebih dari toleransi tepi), dengan garis sebaran HP di peta. Syarat: file Funnel mencakup lokasi (ada poligon <= 1 km);
+  bila file Funnel tidak mencakup kota itu, tetap 'tambahkan Funnel kota ini' (tidak bisa dinilai). Standar 6 menulis
+  'TIDAK ADA Boundary Funnel untuk cluster ini' (dulu 'data referensi tidak tersedia').
+- LHOKSEUMAWE KAMPUNG JAWA DUSUN GEUCHIK NOERIMAN (2357037954, 317 HP): dua blok rumah tanpa tiang/jalur di gangnya,
+  drop 31-38 m dari tiang di jalan keliling melintas di atas atap rumah lain (reviewer: lingkaran di Google Earth). Blok
+  selatan (16 HP) sudah tertangkap sebagai WARNING PENTING; blok utara (5 HP drop 31-37 m) terlewat karena ambang pola
+  mulut gang 8 rumah. Kini: GANG_TANPA_TIANG = REJECT bila >= 5 HP drop > 30 m tanpa tiang/jalur di gangnya (kedua
+  detektor: jalan lokal OSM dan pola mulut gang); 3-4 HP tetap WARN_GANG_PERLU_TIANG (warning penting). Ambang pola mulut
+  gang 8 -> 5 rumah (syarat lain tetap: > 30 m dari tiang, > 20 m dari jalur, saling <= 30 m, >= 2 rumah > 35 m). Bila
+  tiang bersama 1 PIC menurunkan sisa rumah di bawah 5, temuan turun menjadi warning penting.

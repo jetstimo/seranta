@@ -62,9 +62,11 @@ PRIORITY = [
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "HPDB_NAMA_FILE_TANPA_ID", "HPDB_NAMA_FILE_ID_BEDA",      # 3.15.54
     "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
     "BAKP_ADA_GAMBAR_TEMPELAN", "BAKP_NAMA_FILE_ID_BEDA", "WARN_BAKP_ID_METADATA_BEDA", "BAKP_DIEDIT_APLIKASI_GRAFIS", "FUNNEL_SENDIRI_REJECT",
+    "CLUSTER_LUAR_FUNNEL",                                                                              # 3.15.58 reject
     "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG",
     "HP_JAUH_LEWAT_JALUR",                                                                              # 3.15.47 reject
     "HP_DROP_LEWAT_JALAN_DEPAN",
+    "GANG_TANPA_TIANG",                                                                                 # 3.15.58 reject
     "WARN_GANG_PERLU_TIANG",                                                                            # 3.15.14 warning penting
     "RENTANG_NP_NP", "RENTANG_NP_EP",
     "JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", "WARN_SIMPANG_TANPA_TIANG",      # 3.13.0 integritas jalur
@@ -332,6 +334,12 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                                                           (" label %s" % lab.group(1)) if lab and key in ("HP_DUPLIKAT_LABEL", "WARN_HP_DUPLIKAT_LABEL") else ""))
             add(key, "; ".join(parts) + (" (+%d lain)" % (n - 2) if n > 2 else ""),
                 "%d HP double di %s" % (n, "KMZ" if kmz_only else "HPDB"))
+        elif key == "CLUSTER_LUAR_FUNNEL":
+            # 3.15.58 (DULOMO UTARA RW 02): Funnel cluster ini tidak ada; HP di luar semua Funnel
+            nn = sum(int(f.get("val") or 0) for f in L) or n
+            mb_ = re.search(r"\(baris ([^)]+?) HPDB\)", L[0]["ket"] or "")
+            add(key, "cluster tidak di Boundary Funnel mana pun (%d HP, baris %s)" % (nn, mb_.group(1)[:24] if mb_ else "-"),
+                "%d HP di luar semua Funnel" % nn)
         elif key == "HP_LUAR_FUNNEL":
             mx = max((f.get("val") or 0) for f in L)
             add(key, "%d HP di luar funnel (baris %s; s/d %s m)" % (n, rows_compact(rows, 4), num(mx, 0)),
@@ -586,6 +594,13 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             else:
                 add(key, "HP baris %s drop lewat jalan depan %s m (sedikit >%s m): ukur ulang" % (
                     rows_compact(rr, 4), num(mx), lim), "%d HP drop lewat jalan ~%s m" % (len(L), lim))
+        elif key == "GANG_TANPA_TIANG":
+            # 3.15.58 (LHOKSEUMAWE): >= 5 HP di gang/blok tanpa tiang, drop > 30 m berjajar di atas rumah -> reject
+            sg = [re.search(r"usulan titik ([-\d.]+, [-\d.]+)", f["ket"]) for f in L]
+            sg = [m.group(1) for m in sg if m]
+            nh = sum(int((re.match(r"^\s*(\d+) HP", f["ket"]) or [0, "0"])[1]) for f in L)
+            add(key, "%d HP di gang tanpa tiang, drop >30 m di atas rumah (baris %s), usulan tiang %s" % (
+                nh, rows_compact(rows, 4), "; ".join(sg[:2])), "%d HP di gang tanpa tiang (usulan tiang di laporan)" % nh)
         elif key == "WARN_GANG_PERLU_TIANG":
             # 3.15.14: warning PENTING - usulan titik tiang langsung di remarks (reviewer: 'need tiang di titik ...')
             sg = [re.search(r"usulan titik ([-\d.]+, [-\d.]+)", f["ket"]) for f in L]
@@ -1104,6 +1119,7 @@ SIMPLE = {
     "WARN_BAKP_ID_METADATA_BEDA": "ID cluster di BAKP berbeda",
     "BAKP_DIEDIT_APLIKASI_GRAFIS": "BAKP terdeteksi diedit dengan aplikasi grafis",
     "FUNNEL_SENDIRI_REJECT": "funnel cluster ini berstatus reject/batal",
+    "CLUSTER_LUAR_FUNNEL": "cluster tidak berada di boundary funnel mana pun",
     "HP_LUAR_FUNNEL": "ada homepass di luar funnel",
     "HP_LUAR_FUNNEL_HPDB": "koordinat HPDB ada yang keluar funnel (titik KMZ di dalam), samakan dengan KMZ",
     "HP_LUAR_BOUNDARY": "ada homepass di luar boundary",
@@ -1177,6 +1193,7 @@ SIMPLE = {
     "WARN_HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang drop-nya lewat jalan sedikit di atas {lim} m",
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA": "ujung jalur di batas funnel cluster tetangga: pastikan tiang sambungnya ada di KMZ cluster itu",
     "WARN_HP_IRISAN_FUNNEL_LAIN": "ada homepass di irisan funnel cluster ini dengan funnel cluster lain: pastikan tidak diajukan dua kali",
+    "GANG_TANPA_TIANG": "ada gang/blok berisi banyak homepass tanpa tiang, kabel drop melintas di atas rumah (usulan titik tiang di laporan)",
     "WARN_GANG_PERLU_TIANG": "perlu tambah tiang di jalan/gang yang berisi beberapa homepass tanpa tiang (usulan titik di laporan)",
     "INFO_HP_AKSES_DALAM": "ada homepass yang jauh dari jalur kabel",
     "HP_BERGESER": "ada homepass yang posisinya bergeser",

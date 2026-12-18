@@ -646,6 +646,7 @@ TOOL1_KIND = [
      "melintas, lampirkan buktinya."),
     ("WARN_HP_DROP_LEWAT_JALAN_DEPAN", "Seperti di atas, tetapi kelebihannya kecil (<= 5 m, setara galat GPS/peta).",
      "Ukur ulang di lapangan atau street view."),
+    ("GANG_TANPA_TIANG", "Lima rumah atau lebih di satu gang/blok tidak punya tiang maupun jalur kabel di gangnya: drop dari tiang di jalan lain lebih dari 30 m dan berjajar melintas di atas atap/pekarangan rumah lain. Walau tiap rumah masih <= 50 m garis lurus ke tiang, desain seperti ini tidak bisa dibangun dan ditolak reviewer.", "Tambahkan tiang di usulan titik yang tertulis (sudah dihitung agar drop terjauh paling pendek) dan tarik jalur kabel ke gang itu, atau keluarkan rumah-rumah tersebut dari HP."),
     ("WARN_GANG_PERLU_TIANG", "PENTING (sering diminta reviewer: 'need tiang'): tiga rumah atau lebih menghadap jalan/gang "
      "yang tidak punya tiang. Semuanya ditarik dari tiang di jalan lain dengan drop lebih dari 30 m yang berjajar di atas "
      "jalan. Masih di bawah batas 50 m, tetapi satu tiang di jalan itu membuat semua drop pendek.",
@@ -706,6 +707,7 @@ TOOL1_KIND = [
     ("LAT_LONG_TERTUKAR", "Kolom latitude dan longitude tampaknya tertukar.", "Tukar nilai kedua kolom pada baris tersebut."),
     ("HP_LUAR_FUNNEL_HPDB", "Rumahnya di dalam Funnel (titik KMZ di dalam), tetapi koordinat di HPDB bergeser sehingga "
      "keluar dari batas Funnel.", "Samakan koordinat HPDB dengan titik KMZ rumah yang sama; rumah tidak perlu dikeluarkan."),
+    ("CLUSTER_LUAR_FUNNEL", "Rumah-rumah cluster ini tidak berada di Boundary Funnel mana pun: cluster ini belum punya Funnel (wilayah layanan) di file Funnel tim.", "Ajukan hanya rumah di dalam Funnel cluster ini, atau minta tim Funnel menambahkan Funnel cluster ini lebih dulu."),
     ("HP_LUAR_FUNNEL", "Rumah di luar batas Funnel.", "Keluarkan HP atau ajukan perubahan batas."),
     ("HP_LUAR_BOUNDARY", "Rumah jelas di luar BOUNDARY KMZ (lebih jauh dari toleransi GPS).",
      "Pastikan rumah memang masuk cluster: bila ya, lebarkan BOUNDARY; bila tidak, keluarkan HP."),

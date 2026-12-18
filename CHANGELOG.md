@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.58
+
+Two gaps closed from the latest reviews. (1) A cluster whose homes lie in no service boundary (Funnel) at all is now a reason to reject (CLUSTER_LUAR_FUNNEL); before, only check 5 was marked and the cluster could still be approved. Check 6 now says the cluster has no Funnel instead of 'reference data not available'. (2) A lane or block with 5 or more homes whose drop cables run more than 30 m over other houses, with no pole or cable in the lane, is now a reason to reject (GANG_TANPA_TIANG, with suggested pole points); groups of 3-4 homes stay an important warning. The lane-pattern check now finds groups from 5 homes (was 8). Other checks unchanged.
+
 ## 3.15.57
 
 Same checks and results as 3.15.56; two code lines in the Salesforce tools now carry the security-scanner notes the QGIS plugin repository asks for (no behaviour change).
