@@ -709,7 +709,11 @@ TOOL1_KIND = [
     ("LAT_LONG_TERTUKAR", "Kolom latitude dan longitude tampaknya tertukar.", "Tukar nilai kedua kolom pada baris tersebut."),
     ("HP_LUAR_FUNNEL_HPDB", "Rumahnya di dalam Funnel (titik KMZ di dalam), tetapi koordinat di HPDB bergeser sehingga "
      "keluar dari batas Funnel.", "Samakan koordinat HPDB dengan titik KMZ rumah yang sama; rumah tidak perlu dikeluarkan."),
-    ("CLUSTER_LUAR_FUNNEL", "Rumah-rumah cluster ini tidak berada di Boundary Funnel mana pun: cluster ini belum punya Funnel (wilayah layanan) di file Funnel tim.", "Ajukan hanya rumah di dalam Funnel cluster ini, atau minta tim Funnel menambahkan Funnel cluster ini lebih dulu."),
+    ("HP_DEKAT_DESAIN_LAMA", "Sebagian rumah cluster ini berada di dekat kabel desain lain yang sudah dibuat lebih dulu (ID "
+     "lain). Rumah di desain itu belum dibandingkan, sehingga rumah yang sama bisa tercatat dua kali.",
+     "Cek desain lama dengan ID yang disebut. Keluarkan rumah yang sudah masuk desain itu dari cluster ini, atau "
+     "lampirkan bukti bahwa rumahnya berbeda."),
+    ("CLUSTER_LUAR_FUNNEL","Rumah-rumah cluster ini tidak berada di Boundary Funnel mana pun: cluster ini belum punya Funnel (wilayah layanan) di file Funnel tim.", "Ajukan hanya rumah di dalam Funnel cluster ini, atau minta tim Funnel menambahkan Funnel cluster ini lebih dulu."),
     ("HP_DI_AREA_NO_SPACE", "Rumah berada lebih dari 1 m di dalam poligon 'NO SPACE' (lahan kosong) yang digambar surveyor sendiri: data menyebut lahan itu tanpa rumah, tetapi homepass ditaruh di dalamnya.", "Cek di citra: bila rumahnya ada, betulkan garis NO SPACE; bila titik HP salah tempat, pindahkan ke atap rumahnya."),
     ("HP_LUAR_FUNNEL", "Rumah di luar batas Funnel.", "Keluarkan HP atau ajukan perubahan batas."),
     ("HP_LUAR_BOUNDARY", "Rumah jelas di luar BOUNDARY KMZ (lebih jauh dari toleransi GPS).",

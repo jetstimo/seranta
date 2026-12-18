@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.61"
+__version__ = "3.15.62"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2631,6 +2631,9 @@ QC_LABELS = [
     (r"^HP_KMZ_TIDAK_ADA_DI_HPDB", 4, "HP di KMZ tidak ada di HPDB", "S4_KMZ_TANPA_HPDB", "konsistensi HPDB-KMZ"),
     (r"^HP_BERGESER", 4, "HP sama (no. rumah) tetapi koordinat bergeser", "S4_HP_BERGESER", "konsistensi HPDB-KMZ"),
     (r"^LAT_LONG_TERTUKAR", 4, "Latitude/longitude tertukar", "S4_LATLONG_TERTUKAR", "validasi koordinat"),
+    (r"^HP_DEKAT_DESAIN_LAMA", 4, "Rumah dekat kabel desain lama (ID lain) yang belum dibandingkan",
+     "S4_HP_DEKAT_DESAIN_LAMA", "Handbook: satu rumah satu desain; Design Lite tanpa titik HP, strand lama wajib dibandingkan "
+     "(TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07, 18 Des 2026)"),
     (r"^CLUSTER_LUAR_FUNNEL", 5, "Cluster tidak berada di Boundary Funnel mana pun", "S5_CLUSTER_LUAR_FUNNEL",
      "Standar Review Strand: HP harus di dalam Funnel (wilayah layanan sah) cluster ini (DULOMO UTARA RW 02, 18 Des 2026)"),
     (r"^HP_LUAR_FUNNEL_HPDB", 5,"Koordinat HPDB keluar Funnel (titik KMZ rumah yang sama di dalam)",
@@ -10160,18 +10163,49 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 if m_:
                                     fdt_of_.setdefault(m_.group(1), g_["code"])
                         urut_ = sorted(lama_.items(), key=lambda kv: (-kv[1]["n_hp"], kv[0]))
+                        semua_ganda_ = all(any(q_[1] == "CLUSTER_GANDA_DESAIN" and "ID %s " % d_ in q_[2] for q_ in qc)
+                                           for d_ in lama_)
                         rep.append("  HP DESAIN LAMA BELUM DIBANDINGKAN: %d desain lama (Design Lite, ID lain) kabelnya <= %.0f m "
                                    "dari >= %d HP cluster ini, tetapi HP-nya tidak ada untuk dibandingkan (Design Lite tidak memuat "
                                    "titik HP desain; bukan folder saudara, tidak ada di arsip HP). Rumah yang sama belum bisa "
-                                   "dinilai - bukan alasan reject%s:" % (
+                                   "dinilai - %s%s:" % (
                                        len(lama_), _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN,
+                                       "sudah alasan reject 'area sudah didesain'" if semua_ganda_ else
+                                       "alasan REJECT sampai strand desain itu dibandingkan",
                                        "" if cl_id else "; ID cluster ini tidak diketahui, pastikan bukan desain cluster ini sendiri"))
+                        dekat_n_, ganda_n_ = 0, 0
                         for did_, v_ in urut_:
                             tg_ = re.search(r"(\d{2}-\d{2}-\d{4})\s*$", v_["design"])
                             nm_ = re.sub(r"^\d{9,12}_?(APD[^_]*_)?", "", v_["design"])
                             nm_ = re.sub(r"_?\d{2}-\d{2}-\d{4}\s*$", "", nm_).strip(" _")
                             lk_ = link_.get(did_)
-                            rep.append("   - ID %s '%s'%s%s: %d HP cluster ini <= %.0f m dari kabelnya (terdekat %.0f m); %s" % (
+                            # 3.15.62: satu temuan REJECT per desain lama (titik = HP terdekat ke kabelnya); desain yang sudah
+                            # menjadi alasan reject 'area sudah didesain' (CLUSTER_GANDA_DESAIN, ID sama) tidak dicatat dua kali
+                            ganda_ = any(q_[1] == "CLUSTER_GANDA_DESAIN" and "ID %s " % did_ in q_[2] for q_ in qc)
+                            try:
+                                if ganda_:
+                                    ganda_n_ += 1
+                                    continue
+                                im_ = v_.get("i_min")
+                                im_ = im_ if im_ is not None and 0 <= im_ < len(hp_xy) else 0
+                                rows_l_ = [hid_row.get(hp_xy[k_][2]) for k_ in (v_.get("idx") or ())
+                                           if 0 <= k_ < len(hp_xy) and hid_row.get(hp_xy[k_][2])]
+                                qc.append((QgsPointXY(hp_xy[im_][0], hp_xy[im_][1]), "HP_DEKAT_DESAIN_LAMA",
+                                           "Desain lama ID %s '%s'%s%s: kabelnya <= %.0f m dari %d HP cluster ini (baris %s HPDB, "
+                                           "terdekat %.0f m), tetapi rumah desain itu belum dibandingkan (Design Lite tidak memuat "
+                                           "titik HP). Rumah bisa tercatat dua kali. Unduh strand ID %s (HPDB + KMZ), taruh di "
+                                           "samping folder cluster ini, lalu jalankan ulang; bila tidak ada rumah dobel, temuan ini "
+                                           "hilang" % (
+                                               did_, nm_[:60], (", desain %s" % tg_.group(1)) if tg_ else "",
+                                               (", FDT %s" % fdt_of_[did_]) if did_ in fdt_of_ else "",
+                                               _lintas.DESAIN_LAMA_M, v_["n_hp"],
+                                               _tambah.rows_compact(rows_l_) if rows_l_ else "-", v_["d_min"], did_),
+                                           None, v_["n_hp"], None))
+                                dekat_n_ += 1
+                            except Exception as e_q:
+                                _log.note(e_q)
+                            finally:
+                                rep.append("   - ID %s '%s'%s%s: %d HP cluster ini <= %.0f m dari kabelnya (terdekat %.0f m); %s" % (
                                 did_, nm_[:60], (", desain %s" % tg_.group(1)) if tg_ else "",
                                 (", FDT %s" % fdt_of_[did_]) if did_ in fdt_of_ else "", v_["n_hp"], _lintas.DESAIN_LAMA_M,
                                 v_["d_min"], ("strand lama: %s (dari %s)" % lk_) if lk_ else
@@ -10182,10 +10216,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         ids_t_ = ", ".join(d_ for d_, _v in urut_[:4]) + (" +%d lagi" % (len(urut_) - 4) if len(urut_) > 4 else "")
                         ok4_l_, t4_l_ = std.get(4, (None, ""))
                         t4_l_ = (t4_l_ or "").replace("HP duplikat [OK]: ", "HP duplikat [--]: sebatas data yang dibandingkan, ", 1)
-                        std[4] = (None if ok4_l_ is True else ok4_l_,
-                                  "%s | Desain lama belum dibandingkan [--]: %d desain (ID %s) kabelnya <= %.0f m dari >= %d HP "
-                                  "cluster ini, HP-nya belum ada; unduh strand-nya lalu jalankan ulang" % (
-                                      t4_l_, len(lama_), ids_t_, _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN))
+                        if dekat_n_:
+                            std[4] = (False,
+                                      "%s | Desain lama belum dibandingkan [CEK]: %d desain (ID %s) kabelnya <= %.0f m dari >= %d "
+                                      "HP cluster ini, HP-nya belum ada = REJECT; unduh strand-nya lalu jalankan ulang" % (
+                                          t4_l_, len(lama_), ids_t_, _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN))
+                        else:
+                            # semua desain lama itu sudah alasan reject 'area sudah didesain' (standar 6): tanda 3.15.61
+                            std[4] = (None if ok4_l_ is True else ok4_l_,
+                                      "%s | Desain lama belum dibandingkan [--]: %d desain (ID %s) kabelnya <= %.0f m dari >= %d "
+                                      "HP cluster ini, HP-nya belum ada; unduh strand-nya lalu jalankan ulang" % (
+                                          t4_l_, len(lama_), ids_t_, _lintas.DESAIN_LAMA_M, _lintas.DESAIN_LAMA_MIN))
             except Exception as e_dl:
                 _log.note(e_dl)
 

@@ -1063,3 +1063,19 @@ kosong. Arsip dan rencana colo kini bisa dipakai bersama lewat satu folder OneDr
 
 Simpul menarik berkas bersama dari folder sumber sebelum analisis dan mengirim berkas komputer ini sesudahnya. Seranta Web
 membaca berkas bersama yang ikut dipilih bersama folder referensi, tetapi catatannya tetap di browser (tidak dikirim balik).
+
+## Tambahan 3.15.62 - desain lama yang belum dibandingkan = REJECT (18 Des 2026)
+
+Keputusan pengguna (kasus TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07): tanda standar 4 [--] 'Desain lama belum dibandingkan'
+(3.15.60) dijadikan alasan reject. Syarat pemicu TIDAK berubah (kabel desain Design Lite ber-ID lain <= 15 m dari >= 3 HP,
+HP desain itu tidak ikut dibandingkan).
+
+| Aturan | Tingkat | Dasar |
+|---|---|---|
+| HP_DEKAT_DESAIN_LAMA: satu temuan per desain lama (titik = HP terdekat ke kabelnya, nilai = jumlah HP <= 15 m, baris HPDB) | ERROR (standar 4 [CEK]), REJECT | satu rumah satu desain; tanpa titik HP desain lama, rumah belum terbukti tidak dobel |
+| Strand desain itu ditaruh di samping folder cluster / folder pembanding, atau desain itu sudah ada di arsip HP | temuan hilang; diganti hasil pasti HP_DUPLIKAT_LINTAS_CLUSTER (bila ada rumah dobel) | perbandingan rumah per rumah menggantikan penanda kabel |
+
+Yang dinilai adalah 'rumah belum terbukti tidak dobel', BUKAN tebakan rumah mana yang dobel. Kajian 3.15.60 tetap berlaku:
+kabel saja hanya tepat 14% untuk menebak HP dobel, dan penanda ini juga muncul di 20 dari 84 pasangan cluster tetangga yang
+normal. Akibatnya reject ini bisa muncul pada cluster yang rumahnya ternyata tidak dobel; reject hilang sendiri setelah strand
+lama dibandingkan. Korpus uji 3.15.61 -> 3.15.62: lihat HASIL_BEDA_3.15.61_3.15.62.json.

@@ -57,7 +57,9 @@ ROUTE_KEYS = {"JALUR_TANPA_TIANG", "JALUR_TERPUTUS", "UJUNG_JALUR_TANPA_TIANG", 
 PRIORITY = [
     "CLUSTER_GANDA_DESAIN",                                                                             # 3.15.8
     "HPDB_KOORDINAT_SALINAN_CLUSTER_LAIN",                                                              # 3.15.26 akar masalah
-    "CLUSTER_LAIN_DIGABUNG", "BOUNDARY_MEMUAT_CLUSTER_LAIN", "HP_DUPLIKAT_LINTAS_CLUSTER", "HP_DI_RFS_DONE", "HP_DI_RFS_EXTENSION", "HP_DI_FUNNEL_LAIN",
+    "CLUSTER_LAIN_DIGABUNG", "BOUNDARY_MEMUAT_CLUSTER_LAIN", "HP_DUPLIKAT_LINTAS_CLUSTER",
+    "HP_DEKAT_DESAIN_LAMA",                                                                             # 3.15.62 reject
+    "HP_DI_RFS_DONE", "HP_DI_RFS_EXTENSION", "HP_DI_FUNNEL_LAIN",
     "HP_DI_BOUNDARY_CLUSTER_LAIN", "WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "UNV_BAKP_NOT_SUPPLIED", "BAKP_HP_KURANG",
     "BAKP_STEMPEL_TTD_TEMPELAN_DIGITAL", "HPDB_NAMA_FILE_TANPA_ID", "HPDB_NAMA_FILE_ID_BEDA",      # 3.15.54
     "WARN_ID_CLUSTER_TIDAK_DIKETAHUI", "UNV_BAKP_DARI_CLUSTER_SAUDARA",
@@ -334,6 +336,17 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
                                                           (" label %s" % lab.group(1)) if lab and key in ("HP_DUPLIKAT_LABEL", "WARN_HP_DUPLIKAT_LABEL") else ""))
             add(key, "; ".join(parts) + (" (+%d lain)" % (n - 2) if n > 2 else ""),
                 "%d HP double di %s" % (n, "KMZ" if kmz_only else "HPDB"))
+        elif key == "HP_DEKAT_DESAIN_LAMA":
+            # 3.15.62 (TEGAL PECABEAN RW 06): desain lama di Design Lite yang rumahnya belum dibandingkan
+            ids_ = []
+            for f in L:
+                m = re.search(r"ID (\d{9,12}) '([^']*)'", f["ket"] or "")
+                if m and m.group(1) not in [i for i, _n in ids_]:
+                    ids_.append((m.group(1), m.group(2)))
+            nn = max([int(f.get("val") or 0) for f in L] or [0])
+            add(key, "%d HP dekat kabel desain lama dgn %s: rumahnya belum dibandingkan, pastikan tidak dobel (bandingkan strand-nya)"
+                % (nn, ", ".join("ID %s (%s)" % (i, nm[:30]) for i, nm in ids_[:3]) or "ID lain"),
+                "%d HP dekat desain lama %s" % (nn, ", ".join(i for i, _n in ids_[:3]) or "ID lain"))
         elif key == "CLUSTER_LUAR_FUNNEL":
             # 3.15.58 (DULOMO UTARA RW 02): Funnel cluster ini tidak ada; HP di luar semua Funnel
             nn = sum(int(f.get("val") or 0) for f in L) or n
@@ -1124,6 +1137,7 @@ SIMPLE = {
     "BAKP_DIEDIT_APLIKASI_GRAFIS": "BAKP terdeteksi diedit dengan aplikasi grafis",
     "FUNNEL_SENDIRI_REJECT": "funnel cluster ini berstatus reject/batal",
     "CLUSTER_LUAR_FUNNEL": "cluster tidak berada di boundary funnel mana pun",
+    "HP_DEKAT_DESAIN_LAMA": "ada homepass di dekat kabel desain lama {c} yang belum dibandingkan (pastikan tidak dobel)",
     "HP_LUAR_FUNNEL": "ada homepass di luar funnel",
     "HP_LUAR_FUNNEL_HPDB": "koordinat HPDB ada yang keluar funnel (titik KMZ di dalam), samakan dengan KMZ",
     "HP_LUAR_BOUNDARY": "ada homepass di luar boundary",

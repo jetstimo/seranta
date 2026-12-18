@@ -1828,6 +1828,8 @@ def arsip_saudara(arsip, own, sibs, near_km=2.0):
 # bisa sama (TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07: 9 dari 10 HP dobel <= 10 m dari kabel desain lama; minimal 3 HP =
 # sama dengan aturan deret duplikat), tetapi tanpa HPDB desain itu duplikat TIDAK bisa dinilai. Hasil = daftar ID untuk
 # dibandingkan (bukan temuan). Kajian 18-12-2026: menebak HP dobel dari kabel tepat 14% (9/63), jadi tidak dipakai.
+# 3.15.62 (keputusan pengguna 18-12-2026): desain lama yang belum dibandingkan = REJECT (HP_DEKAT_DESAIN_LAMA, standar 4)
+# sampai strand desain itu dibandingkan. Yang dinilai: rumah belum terbukti tidak dobel, BUKAN tebakan HP mana yang dobel.
 DESAIN_LAMA_M = 15.0
 DESAIN_LAMA_MIN = 3
 
@@ -1867,8 +1869,8 @@ def desain_lama(hp_xy, cables, skip_ids, lim_m=DESAIN_LAMA_M, min_n=DESAIN_LAMA_
         per.setdefault(m.group(1), [c["design"], []])[1].append(c)
     out = {}
     for did, (dname, cs) in per.items():
-        near, dmin = 0, None
-        for h in hp_xy:
+        near, dmin, idx, i_min = 0, None, [], None
+        for k_h, h in enumerate(hp_xy):
             x, y = h[0], h[1]
             best = None
             for c in cs:
@@ -1886,9 +1888,12 @@ def desain_lama(hp_xy, cables, skip_ids, lim_m=DESAIN_LAMA_M, min_n=DESAIN_LAMA_
                         best = d
             if best is not None and best <= lim_m:
                 near += 1
-                dmin = best if dmin is None or best < dmin else dmin
+                idx.append(k_h)
+                if dmin is None or best < dmin:
+                    dmin, i_min = best, k_h
         if near >= min_n:
-            out[did] = {"design": dname, "n_hp": near, "d_min": dmin}
+            # 3.15.62: idx = indeks HP (urutan hp_xy) <= lim_m dari kabel, i_min = HP terdekat (titik temuan)
+            out[did] = {"design": dname, "n_hp": near, "d_min": dmin, "idx": idx, "i_min": i_min}
     return out
 
 

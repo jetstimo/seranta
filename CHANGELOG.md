@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.62
+
+An older design in Design Lite (another cluster ID) whose cable runs within 15 m of 3 or more homepasses of this cluster, while that design's homepasses have not been compared (not a neighbouring folder, not in the homepass archive), is now a REJECT reason (HP_DEKAT_DESAIN_LAMA, check 4) instead of an UNVERIFIED note: the same homes may be submitted twice. Put that design's strand next to the cluster folder and run again; when no homes are double the finding disappears. Other rules unchanged.
+
 ## 3.15.61
 
 Shared team reference folder (OneDrive / Google Drive): every computer now writes its own ARSIP_HP_CLUSTER_<computer>.json and COLO_RENCANA_<computer>.csv and reads every computer's files in the folder (also older single files and sync conflict copies), so a cluster checked on one laptop is compared on every other laptop and nobody's records are overwritten; per cluster the newest record wins. A new computer finds the synced team folder by itself. When there is nothing to compare with (no neighbouring cluster folders, no homepass archive and no Design Lite), check 4 says UNVERIFIED instead of OK. Detection rules unchanged.
