@@ -19,6 +19,39 @@ from .provider import SerantaProvider
 
 MENU = "&Seranta"
 HERE = os.path.dirname(__file__)
+LEBAR_TEKS = 90      # 3.15.63: batas karakter per baris di jendela kajian QGIS
+
+
+def _ringkas_lebar(dlg):
+    """3.15.63 (arahan pengguna 21 Des 2026, khusus QGIS): teks pilihan dan kotak centang yang panjang membuat
+    jendela Survey QC / Cek HPDB lebih lebar dari layar, sehingga tombol '...' pemilih folder/berkas tersembunyi di
+    kanan. Hanya tampilan yang diubah: kotak pilihan tidak lagi selebar pilihan terpanjangnya (teks lengkap di
+    tooltip dan daftar pilihan), teks kotak centang dan judul isian dibungkus ke beberapa baris. Nilai parameter,
+    urutan pilihan dan aturan pemeriksaan tidak berubah."""
+    import textwrap
+    from qgis.PyQt.QtWidgets import QCheckBox, QComboBox, QLabel
+    try:
+        pol = getattr(getattr(QComboBox, "SizeAdjustPolicy", QComboBox), "AdjustToMinimumContentsLengthWithIcon")
+        for cb in dlg.findChildren(QComboBox):
+            panjang = max([len(cb.itemText(i)) for i in range(cb.count())] or [0])
+            if panjang > 45:
+                cb.setSizeAdjustPolicy(pol)
+                cb.setMinimumContentsLength(40)
+                for i in range(cb.count()):
+                    cb.setItemData(i, cb.itemText(i), 3)          # 3 = Qt.ToolTipRole
+                cb.setToolTip(cb.currentText())
+                cb.currentTextChanged.connect(cb.setToolTip)
+                cb.view().setMinimumWidth(min(panjang * 7, 1100))  # daftar pilihan tetap terbaca utuh
+        for ck in dlg.findChildren(QCheckBox):
+            t = ck.text()
+            if len(t) > LEBAR_TEKS and "\n" not in t:
+                ck.setToolTip(t)
+                ck.setText("\n".join(textwrap.wrap(t, LEBAR_TEKS)))
+        for lb in dlg.findChildren(QLabel):
+            if len(lb.text()) > LEBAR_TEKS and not lb.wordWrap():
+                lb.setWordWrap(True)
+    except Exception as e:
+        _log.note(e)
 TOOLS = [
     ("seranta:buat_input_desain_apd", "Survey QC && Design Input",
      "Pick a survey folder (homepass spreadsheet + KMZ): checks the survey and prepares the auto-design input"),
@@ -210,6 +243,7 @@ class SerantaPlugin:
                 hb.clicked.connect(back)
         except Exception as e:
             _log.note(e)
+        _ringkas_lebar(dlg)
         dlg.show()
         (dlg.exec if hasattr(dlg, "exec") else dlg.exec_)()
         # 3.15.48: wilayah tanpa data bangunan (server OSM gagal) disiapkan dari .osm.pbf lokal di latar belakang

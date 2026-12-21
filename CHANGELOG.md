@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.63
+
+QGIS window layout only: long option and checkbox texts in the Survey QC and HPDB check windows no longer widen the window past the screen, so the "..." folder/file buttons stay visible (full text in the tooltip and the option list). Parameters, results and all rules unchanged.
+
 ## 3.15.62
 
 An older design in Design Lite (another cluster ID) whose cable runs within 15 m of 3 or more homepasses of this cluster, while that design's homepasses have not been compared (not a neighbouring folder, not in the homepass archive), is now a REJECT reason (HP_DEKAT_DESAIN_LAMA, check 4) instead of an UNVERIFIED note: the same homes may be submitted twice. Put that design's strand next to the cluster folder and run again; when no homes are double the finding disappears. Other rules unchanged.
