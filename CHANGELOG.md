@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.64
+
+When the HPDB coordinates are not this cluster's location (almost no HPDB row has a KMZ homepass partner and the HPDB points lie more than 500 m from the KMZ homepass points, e.g. coordinates copied from another cluster), the location checks - own service boundary and its status, homepasses outside the service boundary, existing FDTs for colocation and older Design Lite designs - now use the KMZ homepass points (the survey location) instead of the wrong HPDB location. The HPDB coordinate findings themselves are unchanged. An APD design KMZ (file name '<ID>_APD...kmz', with an HP folder) placed in the reference folder, in its APD/DESAIN subfolder or in the folder holding the cluster folder is now compared for duplicate homepasses, with the same pairing rules as the HP archive; once compared, that older design no longer counts as 'not compared'. Other rules unchanged.
+
 ## 3.15.63
 
 QGIS window layout only: long option and checkbox texts in the Survey QC and HPDB check windows no longer widen the window past the screen, so the "..." folder/file buttons stay visible (full text in the tooltip and the option list). Parameters, results and all rules unchanged.

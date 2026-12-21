@@ -1191,7 +1191,9 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                            "kemungkinan disurvei dua kali, cek citra" % (lab, d, gu[0], rel["celah"], rel["jarak_unit"]))
                 keep = "Bila dari citra memang bangunan yang sama: " + keep[0].lower() + keep[1:] + \
                        " Bila berbeda: beri label unik/catat di remarks tambahan."
-            if arsip_:
+            if s.get("apd"):
+                keep += " Data cluster itu dari KMZ desain APD %s." % s["apd"]
+            elif arsip_:
                 keep += " Data cluster itu dari arsip HP Seranta (dicek %s)." % arsip_
             ket = ("%s (no. rumah %s) juga tercatat di cluster %s%s: %s. %s" % (
                 h["hid"], nm, s["label"], (" baris %d" % q["row"]) if q.get("row") else "", why, keep))
@@ -1592,11 +1594,18 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                                                     ("; " + "; ".join(s["note"])) if s["note"] else ""))
     for nm, why in res["skipped"]:
         R.append("    ~ diabaikan: %s (%s)" % (nm, why))
-    if res.get("arsip_used"):
+    ars_ = [a for a in res.get("arsip_used") or [] if a[1] != "KMZ APD"]
+    apd_ = [a for a in res.get("arsip_used") or [] if a[1] == "KMZ APD"]
+    if ars_:
         R.append("  Arsip HP (cluster yang sudah dicek, %s): %d cluster dibandingkan (HP duplikat saja)" % (
-            "ARSIP_HP_CLUSTER*.json", len(res["arsip_used"])))
-        for nm, tg, nf in res["arsip_used"]:
+            "ARSIP_HP_CLUSTER*.json", len(ars_)))
+        for nm, tg, nf in ars_:
             R.append("    - %-34s dicek %s: %d temuan HP" % (nm[:34], tg, nf))
+    if apd_:
+        # 3.15.64: KMZ desain APD (folder HP) di folder referensi / folder induk cluster
+        R.append("  KMZ desain APD (folder HP desain lama): %d desain dibandingkan (HP duplikat saja)" % len(apd_))
+        for nm, tg, nf in apd_:
+            R.append("    - %-60s: %d temuan HP" % (nm[:60], nf))
     R.append("  HP duplikat lintas cluster    : %d (ERROR)" % n_dup)
     for hid, nm, other, d, rank in dup_pairs[:40]:
         if rank in (0, 1):
@@ -1821,6 +1830,178 @@ def arsip_saudara(arsip, own, sibs, near_km=2.0):
             _ = ex
             continue
     return out
+
+
+# ---------- 3.15.64: KMZ desain APD sebagai pembanding HP (TEGAL PEKAUMAN RW 01 vs RW 008, 21 Des 2026) ----------
+# Desain lama (mis. '2292610176_APD Distribusi KMZ_RW 008 PEKAUMAN_3-06-2024.kmz', unduhan Salesforce/Design team) memuat
+# folder HP dengan titik rumah desain itu. Design Lite hanya memuat kabel, sehingga dulu rumahnya tidak bisa dibandingkan
+# (HP_DEKAT_DESAIN_LAMA = reject). KMZ APD yang ditaruh di folder referensi (atau subfolder 'APD'/'DESAIN') atau di folder
+# induk cluster dibaca sebagai entri pembanding seperti arsip HP: hanya HP duplikat, aturan pasangan sama persis.
+APD_POLA = re.compile(r"^\D{0,20}?(\d{9,12})_APD[^\\/]*\.km[lz]$", re.IGNORECASE)
+APD_SUBFOLDER = re.compile(r"APD|DESAIN|DESIGN", re.IGNORECASE)
+_APD_HP_FOLDER = re.compile(r"^\s*(HP|HOME\s*PASS(ES)?)\s*$", re.IGNORECASE)
+
+
+APD_BUKAN = re.compile(r"FUNNEL|DESIGN\s*LITE|OBSTACLE|HPDB|RFS", re.IGNORECASE)
+APD_MAKS_BYTE = 30 * 1024 * 1024
+
+
+def apd_berkas(dirs, skip_ids=()):
+    """[(id, path)] KMZ/KML desain APD di setiap folder `dirs` (tanpa rekursi) dan subfolder langsungnya yang bernama
+    APD/DESAIN/DESIGN. ID di skip_ids (cluster ini) dilewati; path ganda dibuang.
+    Berkas tanpa ID di nama (mis. 'TOMOHON SELATAN_LINGKUNGAN 1 & 2 TUMATANGTANG_RPS.kmz', TOMOHON LANSOT LKG 06,
+    21 Des 2026) hanya dibaca dari subfolder APD/DESAIN (ditaruh pengguna dengan sengaja) -> id ''."""
+    skip = {str(i) for i in skip_ids or ()}
+    seen, out = set(), []
+    for d in dirs:
+        if not d or not os.path.isdir(d):
+            continue
+        try:
+            sub = [os.path.join(d, n) for n in sorted(os.listdir(d))
+                   if APD_SUBFOLDER.search(n) and os.path.isdir(os.path.join(d, n))]
+        except OSError:
+            sub = []
+        for c in [d] + sub:
+            try:
+                names = sorted(os.listdir(c))
+            except OSError:
+                continue
+            for n in names:
+                m = APD_POLA.match(n)
+                p = os.path.join(c, n)
+                if not os.path.isfile(p):
+                    continue
+                if m:
+                    did = m.group(1)
+                    if did in skip:
+                        continue
+                elif c != d and re.search(r"\.km[lz]$", n, re.I) and not ID_RX.search(n) and not APD_BUKAN.search(n):
+                    did = ""
+                else:
+                    continue
+                try:
+                    if os.path.getsize(p) > APD_MAKS_BYTE:
+                        continue
+                except OSError:
+                    continue
+                k = os.path.normcase(os.path.abspath(p))
+                if k not in seen:
+                    seen.add(k)
+                    out.append((did, p))
+    return out
+
+
+def apd_baca(path):
+    """Titik HP KMZ/KML desain APD: [(x, y, nama)] dari Placemark Point di folder bernama HP / HOMEPASS (di tingkat mana
+    pun). Folder TAKE OUT dilewati."""
+    if path.lower().endswith(".kmz"):
+        with zipfile.ZipFile(path) as z:
+            kml = [n for n in z.namelist() if n.lower().endswith(".kml")]
+            if not kml:
+                return []
+            kml.sort(key=lambda n: (n.lower() != "doc.kml", n))
+            t = z.read(kml[0]).decode("utf-8", "replace")
+    else:
+        with io.open(path, encoding="utf-8", errors="replace") as f:
+            t = f.read()
+    out, stack = [], []
+    for m in re.finditer(r"<Folder\b[^>]*>|</Folder>|<Placemark\b[^>]*>.*?</Placemark>", t, re.S):
+        s = m.group(0)
+        if s.startswith("<Folder"):
+            nm = re.match(r"<Folder\b[^>]*>\s*<name>([^<]*)</name>", t[m.start():m.start() + 600])
+            stack.append(nm.group(1).strip() if nm else "")
+        elif s == "</Folder>":
+            if stack:
+                stack.pop()
+        elif "<Point" in s and any(_APD_HP_FOLDER.match(f) for f in stack) and \
+                not any(re.search(r"TAKE\s*OUT", f, re.I) for f in stack):
+            co = re.search(r"<coordinates>\s*([-\d.eE+]+)\s*,\s*([-\d.eE+]+)", s)
+            if not co:
+                continue
+            nm = re.search(r"<name>([^<]*)</name>", s)
+            x, y = float(co.group(1)), float(co.group(2))
+            if -180 <= x <= 180 and -90 <= y <= 90:
+                out.append((x, y, (nm.group(1).strip() if nm else "")))
+    return out
+
+
+def apd_saudara(files, own, sibs, near_km=2.0):
+    """Entri pembanding (seperti arsip_saudara) dari KMZ desain APD: bukan cluster ini, bukan cluster yang sudah
+    dibandingkan sebagai folder saudara / arsip, <= near_km dari cluster ini. Satu ID beberapa berkas -> berkas terbaru."""
+    own_ids = {str(i) for i in (own.get("ids_hpdb") or ())}
+    ada = set(own_ids)
+    for s in sibs:
+        if s:
+            ada |= ids_cluster(s)
+    pilih = {}
+    for did, p in files:
+        if did and did in ada:
+            continue
+        try:
+            mt = os.path.getmtime(p)
+        except OSError:
+            continue
+        kunci = did or ("#" + os.path.normcase(os.path.abspath(p)))     # tanpa ID: tiap berkas sendiri
+        if kunci not in pilih or mt > pilih[kunci][0]:
+            pilih[kunci] = (mt, p)
+    out = []
+    for kunci in sorted(pilih):
+        p = pilih[kunci][1]
+        did = "" if kunci.startswith("#") else kunci
+        try:
+            pts = apd_baca(p)
+        except (OSError, ValueError, zipfile.BadZipFile) as ex:
+            _ = ex
+            continue
+        if not pts:
+            continue
+        bb = (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+        if _bbox_gap_m(own["bbox"], bb) > near_km * 1000.0:
+            continue
+        nama = os.path.splitext(os.path.basename(p))[0]
+        out.append({"label": nama, "kode": "APD_%s" % (did or nama), "bbox": bb,
+                    "hp": [{"x": x, "y": y, "hn": n, "hid": "", "row": None, "adr": "", "blk": ""} for x, y, n in pts],
+                    "bnd": [], "poles": [], "lines": [], "dir": "", "arsip": "KMZ APD", "apd": os.path.basename(p),
+                    "ids_arsip": [did] if did else []})
+    return out
+
+
+# KMZ desain tanpa ID dianggap desain lama ID X bila (a) >= APD_MILIK_FRAK titik HP-nya <= APD_MILIK_M dari kabel X
+# (kalibrasi 21-12-2026: APD RW 008 asli 91%, survei TUMATANGTANG 84%, KMZ cluster tetangga 8%) DAN (b) setiap HP cluster
+# ini yang dekat kabel X punya HP KMZ <= APD_MILIK_M dari titik kabel terdekatnya (rumah desain X di bagian itu ada di KMZ).
+APD_MILIK_M = 30.0
+APD_MILIK_FRAK = 0.75
+
+
+def apd_milik_desain(kmz_hp, cables, hp_dekat, lim_m=APD_MILIK_M, frak=APD_MILIK_FRAK):
+    """kmz_hp: [(x, y)] HP KMZ desain; cables: kabel Design Lite satu ID [dict(coords)]; hp_dekat: [(x, y)] HP cluster ini
+    yang dekat kabel itu. -> (ya/tidak, bagian HP KMZ <= lim_m dari kabel)"""
+    segs = [(c["coords"][i], c["coords"][i + 1]) for c in cables for i in range(len(c["coords"]) - 1)]
+    if not kmz_hp or not segs:
+        return False, 0.0
+    lat0 = sum(p[1] for p in kmz_hp) / float(len(kmz_hp))
+    kx, ky = 111320.0 * math.cos(math.radians(lat0)), 110540.0
+
+    def proyeksi(x, y):
+        best = None
+        for a, b in segs:
+            ax, ay = (a[0] - x) * kx, (a[1] - y) * ky
+            dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * ky
+            t = max(0.0, min(1.0, -(ax * dx + ay * dy) / ((dx * dx + dy * dy) or 1e-12)))
+            d = math.hypot(ax + t * dx, ay + t * dy)
+            if best is None or d < best[0]:
+                best = (d, a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        return best
+
+    dekat = sum(1 for x, y in kmz_hp if proyeksi(x, y)[0] <= lim_m)
+    bagian = dekat / float(len(kmz_hp))
+    if bagian < frak:
+        return False, bagian
+    for x, y in hp_dekat:
+        _d, px, py = proyeksi(x, y)
+        if min(math.hypot((px - a) * kx, (py - b) * ky) for a, b in kmz_hp) > lim_m:
+            return False, bagian
+    return True, bagian
 
 
 # 3.15.60: desain lama di Design Lite yang HP-nya belum ikut dibandingkan. Design Lite (17-12-2026, 23 wilayah) tidak memuat

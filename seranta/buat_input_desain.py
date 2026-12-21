@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.63"
+__version__ = "3.15.64"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -8203,6 +8203,27 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         ci_cn = _col("CLUSTER_NAME")
         hid_cn = {(r[iid] if iid is not None else "HP"): (r[ci_cn].strip() if ci_cn is not None and ci_cn < len(r) else "")
                   for r, p in data}
+        # 3.15.64 (TEGAL KEJAMBON RW 03, 21 Des 2026): koordinat HPDB bukan lokasi cluster ini (kolom lat/lon disalin dari
+        # cluster lain, 8 km dari titik HP KMZ; 201 baris satu koordinat). Dulu Funnel, status desain, colo FDT dan desain
+        # lama ikut dinilai di lokasi salah itu ('Funnel cluster ini RW 006 PECABEAN [OK]'). Bila hampir semua baris HPDB
+        # tanpa pasangan di KMZ DAN median jarak HPDB ke titik HP KMZ terdekat > 500 m, cek berbasis LOKASI memakai titik
+        # HP KMZ (titik survei). Cek HPDB sendiri (jarak ke tiang, BOUNDARY, duplikat, salinan) tetap dari koordinat HPDB.
+        hp_xy_lok_, lok_kmz_ = hp_xy, None
+        try:
+            kh_ = [g_ for g_, _n in kmz_hp[:kmz_ev0]] if (kmz_hp and not kmz_only) else []
+            if len(data) >= 10 and len(kh_) >= 0.5 * len(data) and len(kmz_pair_) <= 0.1 * len(data):
+                import math as _mt_
+
+                def _m_(ax, ay, bx, by):
+                    return _mt_.hypot((ax - bx) * 111320.0 * _mt_.cos(_mt_.radians(ay)), (ay - by) * 110574.0)
+                st_ = max(1, len(hp_xy) // 300)
+                dd_ = sorted(min(_m_(x_, y_, g_.x(), g_.y()) for g_ in kh_) for x_, y_, _h in hp_xy[::st_])
+                med_ = dd_[len(dd_) // 2]
+                if med_ > 500.0:
+                    lok_kmz_ = med_
+                    hp_xy_lok_ = [(g_.x(), g_.y(), "titik KMZ %s" % (n_ or "-")) for g_, n_ in kmz_hp[:kmz_ev0]]
+        except Exception as e_lok:
+            _log.note(e_lok)
         rem_hints = {}     # kode temuan -> [(frasa panjang, frasa pendek)] untuk remarks otomatis
         funnel_files, funnel_info = [], []
         if funnel_dir and os.path.isdir(funnel_dir):
@@ -8219,6 +8240,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     rep.append("  " + qc_warn)
         rep.append("")
         rep.append("BOUNDARY")
+        if lok_kmz_:
+            rep.append("  ! LOKASI HPDB SALAH: koordinat HPDB rata-rata +-%.0f m dari titik HP KMZ (%d dari %d baris tanpa "
+                       "pasangan): Funnel, status desain, colo dan desain lama dinilai dari %d titik HP KMZ (lokasi survei)"
+                       % (lok_kmz_, len(data) - len(kmz_pair_), len(data), len(hp_xy_lok_)))
         cname = cluster_label(outdir, hpdb)
         # Pita ragu (pass / review / fail): titik HP berasal dari GPS ponsel (rata-rata 4,9 m langit terbuka, 7-13 m
         # urban) dan garis BOUNDARY digambar tangan -> HP yang hanya beberapa meter di luar garis = INFO "di tepi".
@@ -8399,10 +8424,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         std[2] = (None, seg_text([("Funnel/RFS",) + s2["funnel"]]))
         std[5] = (len(out_own) == 0 and not hp_excl if own_bnd else None,
                   seg_text([("HP di luar Funnel", None, "tidak dicek, data Funnel belum diisi"), seg5_kmz]))
+        hp_xy_f_ = hp_xy_lok_     # 3.15.64: lokasi Funnel = titik HP KMZ bila koordinat HPDB salah lokasi
         if funnel_files:
             feedback.setProgressText("4/4 Checking service boundaries")
-            xs = [h[0] for h in hp_xy]
-            ys = [h[1] for h in hp_xy]
+            xs = [h[0] for h in hp_xy_f_]
+            ys = [h[1] for h in hp_xy_f_]
             m = 0.01  # +- 1 km
             fext = (min(xs) - m, min(ys) - m, max(xs) + m, max(ys) + m)
             near, fun_err = [], []
@@ -8417,7 +8443,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     feedback.reportError("Service boundary file not readable, possibly damaged or incompletely downloaded: %s"
                                          % fun_err[-1], fatalError=False)
             hits, kpoly = {}, {}
-            for x, y, hid in hp_xy:
+            for x, y, hid in hp_xy_f_:
                 for f in near:
                     bb = f["bb"]
                     if bb[0] <= x <= bb[2] and bb[1] <= y <= bb[3] and in_poly(x, y, f["poly"]):
@@ -8438,7 +8464,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 except Exception:
                     reg_own_ = None
                 if reg_own_:
-                    by_id_ = [c_ for c_ in cand if _base(c_[1][1]) == _base(str(reg_own_)) and c_[0] >= 0.2 * len(hp_xy)]
+                    by_id_ = [c_ for c_ in cand if _base(c_[1][1]) == _base(str(reg_own_)) and c_[0] >= 0.2 * len(hp_xy_f_)]
                     if by_id_:
                         mine = max(by_id_)[1]
             # Cluster lain DIGABUNG ke HPDB/KMZ ini (review Minahasa 2026: 36 HP Lingkungan 1-Tuutu, ID 2547640212, di
@@ -8451,7 +8477,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     if k_ == mine or g_.startswith(("RFS DONE", "RFS EXT")) or INACTIVE_RX.search(k_[2] or "") \
                             or _base(k_[1]) == _base(mine[1]):
                         continue
-                    if len(pts_) < max(5, 0.10 * len(hp_xy)):
+                    if len(pts_) < max(5, 0.10 * len(hp_xy_f_)):
                         continue
                     hs_ = [h_ for _x, _y, h_ in pts_]
                     rows_ = [hid_row.get(h_) for h_ in hs_ if hid_row.get(h_)]
@@ -8495,8 +8521,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             if mine:
                 n_in = len(hits[mine])
                 rep.append("  Funnel cluster ini           : %s [%s, status %s]" % (mine[1], mine[0], mine[2] or "-"))
-                rep.append("  HP_Plan Funnel vs HP aktual  : %s vs %d" % (mine[3] or "-", len(hp_xy)))
-                rep.append("  HP di dalam funnel sendiri   : %d dari %d" % (n_in, len(hp_xy)))
+                rep.append("  HP_Plan Funnel vs HP aktual  : %s vs %d" % (mine[3] or "-", len(hp_xy_f_)))
+                rep.append("  HP di dalam funnel sendiri   : %d dari %d" % (n_in, len(hp_xy_f_)))
                 mine_status = mine[2] or ""
                 # Standar no. 5: HP di luar boundary Funnel milik cluster ini.
                 # Area sendiri = semua poligon (Boundary Funnel / RFS EXTENSION) dengan nama dasar yang sama.
@@ -8507,7 +8533,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 def _in_own(px_, py_):
                     return any(f["bb"][0] <= px_ <= f["bb"][2] and f["bb"][1] <= py_ <= f["bb"][3]
                                and in_poly(px_, py_, f["poly"]) for f in own_f)
-                for k_h_, (x, y, hid) in enumerate(hp_xy):
+                for k_h_, (x, y, hid) in enumerate(hp_xy_f_):
                     if not any(f["bb"][0] <= x <= f["bb"][2] and f["bb"][1] <= y <= f["bb"][3]
                                and in_poly(x, y, f["poly"]) for f in own_f):
                         if hid in merged_hp:
@@ -8522,7 +8548,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             qc.append((QgsPointXY(x, y), "INFO_HP_TEPI_FUNNEL",
                                        "%s (baris %s) %.1f m %s %s" % (hid, hid_row.get(hid, "-"), d, where_, mine[1]),
                                        None, round(d, 1), fun_tol))
-                        elif kmz_pair_.get(k_h_) and _in_own(kmz_pair_[k_h_][0].x(), kmz_pair_[k_h_][0].y()):
+                        elif not lok_kmz_ and kmz_pair_.get(k_h_) and _in_own(kmz_pair_[k_h_][0].x(), kmz_pair_[k_h_][0].y()):
                             # 3.15.31 (PEKALONGAN JERUKSARI RW 07, 7 Des 2026): 8 'HP di luar funnel' 0,5-3 m, padahal
                             # titik KMZ rumah yang sama di dalam Funnel; yang keluar hanya koordinat HPDB (bergeser 5-6 m
                             # dari KMZ). Satu akar masalah: koordinat HPDB, bukan rumah yang harus dikeluarkan.
@@ -8554,7 +8580,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                                        (round(it_[0].x(), 7), round(it_[0].y(), 7)) in pts_h_)]
                 if INACTIVE_RX.search(mine_status):
                     rep.append("  ! STATUS FUNNEL CLUSTER INI: %s -> konfirmasi sebelum desain" % mine_status)
-                    qc.append((QgsPointXY(hp_xy[0][0], hp_xy[0][1]), "FUNNEL_SENDIRI_REJECT",
+                    qc.append((QgsPointXY(hp_xy_f_[0][0], hp_xy_f_[0][1]), "FUNNEL_SENDIRI_REJECT",
                                "Funnel %s berstatus %s" % (mine[1], mine_status)))
             else:
                 rep.append("  Funnel cluster ini           : tidak ditemukan (tidak ada HP di dalam Boundary Funnel)")
@@ -8563,7 +8589,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 # bisa 'Approve'. Kini satu temuan reject untuk HP yang di luar SEMUA poligon Funnel (lebih dari toleransi
                 # tepi). HP yang masuk Funnel/RFS lain tetap dilaporkan oleh aturannya sendiri (tidak dihitung dua kali).
                 if near:
-                    none_ = [(x, y, hid) for x, y, hid in hp_xy
+                    none_ = [(x, y, hid) for x, y, hid in hp_xy_f_
                              if not any(f["bb"][0] <= x <= f["bb"][2] and f["bb"][1] <= y <= f["bb"][3]
                                         and in_poly(x, y, f["poly"]) for f in near)
                              and min(dist_to_poly_m(x, y, f["poly"]) for f in near) > fun_tol]
@@ -8578,12 +8604,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                    "punya Funnel (wilayah layanan) di file Funnel %s; Funnel terdekat %s +-%.0f m dari pusat "
                                    "HP tersebut. Ajukan hanya rumah di dalam Funnel cluster ini, atau minta tim Funnel "
                                    "menambahkan Funnel cluster ini dulu (garis di peta = tepi sebaran HP tersebut)" % (
-                                       len(none_), len(hp_xy), _tambah.rows_compact(rows_),
+                                       len(none_), len(hp_xy_f_), _tambah.rows_compact(rows_),
                                        ", ".join(os.path.splitext(os.path.basename(p_))[0] for p_ in funnel_files[:2]),
                                        fmin_, dmin_),
                                    hull_ring([QgsPointXY(x_, y_) for x_, y_, _h in none_]), len(none_), None))
                         rep.append("  ! CLUSTER DI LUAR FUNNEL     : %d dari %d HP tidak di Funnel mana pun (Funnel terdekat %s "
-                                   "+-%.0f m)" % (len(none_), len(hp_xy), fmin_, dmin_))
+                                   "+-%.0f m)" % (len(none_), len(hp_xy_f_), fmin_, dmin_))
             if mine:
                 std[5] = (not out_own and not out_fun and not out_fun_h and not merged_hp and not hp_excl,
                           seg_text([("HP di luar Funnel", not out_fun and not out_fun_h and not merged_hp,
@@ -8870,6 +8896,18 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         arsip_sib_ = _lintas.arsip_saudara(arsip_isi_, own_c, sibs_)
                     except Exception as e_ar:
                         _log.note(e_ar)
+                # 3.15.64 (TEGAL PEKAUMAN RW 01, 21 Des 2026): KMZ desain APD (folder HP desain lama) di folder referensi
+                # (atau subfolder APD/DESAIN), di folder induk cluster ini, atau di folder pembanding = pembanding HP
+                apd_sib_ = []
+                try:
+                    own_ids_ = {str(i_) for i_ in (own_c.get("ids_hpdb") or ())} | ({str(cl_id0)} if cl_id0 else set())
+                    apd_sib_ = _lintas.apd_saudara(
+                        _lintas.apd_berkas([funnel_dir, os.path.dirname(os.path.abspath(outdir)),
+                                            opt.get("cross_dir") or ""], own_ids_),
+                        own_c, sibs_ + arsip_sib_)
+                except Exception as e_apd:
+                    _log.note(e_apd)
+                arsip_sib_ = arsip_sib_ + apd_sib_
                 cres = _lintas.compare(own_c, sibs_ + arsip_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
                                        name_m=float(qcp("cross_name_match_m", 15.0)),
                                        label_m=float(qcp("cross_label_match_m", 25.0)),
@@ -8887,7 +8925,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         banding_ids_ |= _lintas.ids_cluster(s_)
                         if s_.get("label") and not s_.get("far"):
                             banding_nama_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", s_["label"]))
-                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_))
+                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_) + len(apd_sib_))
                 if arsip_path_ and colo_log:
                     try:
                         _lintas.arsip_simpan(arsip_path_, own_c, _dt.date.today().strftime("%d-%m-%Y"))
@@ -9650,12 +9688,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     # 3.15.60: hanya cluster arsip yang dibandingkan: standar 4 saja (BOUNDARY/tiang tidak diarsipkan)
                     ok4, t4 = std.get(4, (None, ""))
                     if s4 is not None:
+                        n_apd_ = sum(1 for a_ in arsip_u_ if a_[1] == "KMZ APD")     # 3.15.64
+                        sumber_ = ("arsip HP, %d cluster" % len(arsip_u_)) if not n_apd_ else (
+                            "KMZ desain APD, %d desain" % n_apd_ if n_apd_ == len(arsip_u_) else
+                            "arsip HP %d cluster + KMZ desain APD %d desain" % (len(arsip_u_) - n_apd_, n_apd_))
                         if cn["dup"]:
                             s4.setdefault("dup_items", []).append(
-                                "%d HP sama dengan cluster yang sudah dicek sebelumnya (arsip HP, %d cluster)"
-                                % (cn["dup"], len(arsip_u_)))
-                        else:
+                                "%d HP sama dengan cluster yang sudah dicek sebelumnya (%s)" % (cn["dup"], sumber_))
+                        elif not n_apd_:
                             s4.setdefault("dup_scope", []).append("arsip HP %d cluster yang sudah dicek" % len(arsip_u_))
+                        else:
+                            s4.setdefault("dup_scope", []).append(sumber_)
                         t4 = std4_text(s4)
                     else:
                         t4 = (t4 + "; " if t4 else "") + "arsip HP: %d HP duplikat dengan %d cluster yang sudah dicek" % (
@@ -9804,8 +9847,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         else:
             feedback.setProgressText("5/5 Colocation analysis on the existing network")
             import math
-            xs = [h[0] for h in hp_xy]
-            ys = [h[1] for h in hp_xy]
+            xs = [h[0] for h in hp_xy_lok_]     # 3.15.64: lokasi survei bila koordinat HPDB salah lokasi
+            ys = [h[1] for h in hp_xy_lok_]
             mdeg = colo_max / M_PER_DEG * 1.3 + 0.002
             dext = (min(xs) - mdeg, min(ys) - mdeg, max(xs) + mdeg, max(ys) + mdeg)
             allent = []
@@ -10143,7 +10186,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             # boleh tertulis [OK]. Bukan temuan / alasan reject: daftar ID untuk dibandingkan (strand lama diunduh pengguna).
             try:
                 if banding_ids_ is not None and cab_:
-                    lama_ = _lintas.desain_lama(hp_xy, cab_, banding_ids_ | ({str(cl_id)} if cl_id else set()))
+                    lama_ = _lintas.desain_lama(hp_xy_lok_, cab_, banding_ids_ | ({str(cl_id)} if cl_id else set()))
                     # desain bernama sama dengan cluster pembanding = HP-nya sudah dibandingkan (saudara tanpa ID); bila ID
                     # cluster ini tidak diketahui (mis. KMZ 1 PIC), desain bernama sama = desain cluster ini sendiri
                     nama_l_ = list(banding_nama_)
@@ -10152,6 +10195,29 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     lama_ = {k_: v_ for k_, v_ in lama_.items() if not any(_lintas.nama_sama(
                         re.sub(r"_?\d{2}-\d{2}-\d{4}\s*$", "", re.sub(r"^\d{9,12}_?(APD[^_]*_)?", "", v_["design"])), n_)
                         for n_ in nama_l_)}
+                    # 3.15.64 (TOMOHON LANSOT LKG 06 vs TUMATANGTANG, 21 Des 2026): KMZ desain TANPA ID di subfolder APD/DESAIN yang
+                    # terbukti desain ID itu (lintas_cluster.apd_milik_desain) = rumahnya sudah ikut dibandingkan
+                    try:
+                        dipakai_ = {a_[0] for a_ in (cres.get("arsip_used") or []) if a_[1] == "KMZ APD"}
+                        tanpa_id_ = [s_ for s_ in apd_sib_ if not s_.get("ids_arsip") and s_["label"] in dipakai_]
+                        for did_k_ in (sorted(lama_) if tanpa_id_ else []):
+                            cab_k_ = []
+                            for c_ in cab_:
+                                m_k_ = _lintas.ID_RX.search(c_.get("design") or "")
+                                if m_k_ and m_k_.group(1) == did_k_:
+                                    cab_k_.append(c_)
+                            dekat_k_ = [(hp_xy_lok_[i_][0], hp_xy_lok_[i_][1]) for i_ in lama_[did_k_].get("idx") or []]
+                            for s_ in tanpa_id_:
+                                ok_k_, frak_k_ = _lintas.apd_milik_desain([(q_["x"], q_["y"]) for q_ in s_["hp"]], cab_k_,
+                                                                          dekat_k_)
+                                if ok_k_:
+                                    rep.append("  Desain lama ID %s dibandingkan lewat KMZ desain '%s' (nama tanpa ID: %.0f%% HP KMZ "
+                                               "<= %.0f m dari kabel ID itu dan HP cluster ini yang dekat kabelnya tertutup KMZ)"
+                                               % (did_k_, s_["apd"], 100.0 * frak_k_, _lintas.APD_MILIK_M))
+                                    lama_.pop(did_k_)
+                                    break
+                    except Exception as e_km:
+                        _log.note(e_km)
                     if lama_:
                         from . import salesforce as _sf
                         par_l_ = os.path.dirname(os.path.abspath(outdir).rstrip("\\/"))
@@ -10187,10 +10253,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                     ganda_n_ += 1
                                     continue
                                 im_ = v_.get("i_min")
-                                im_ = im_ if im_ is not None and 0 <= im_ < len(hp_xy) else 0
-                                rows_l_ = [hid_row.get(hp_xy[k_][2]) for k_ in (v_.get("idx") or ())
-                                           if 0 <= k_ < len(hp_xy) and hid_row.get(hp_xy[k_][2])]
-                                qc.append((QgsPointXY(hp_xy[im_][0], hp_xy[im_][1]), "HP_DEKAT_DESAIN_LAMA",
+                                im_ = im_ if im_ is not None and 0 <= im_ < len(hp_xy_lok_) else 0
+                                rows_l_ = [hid_row.get(hp_xy_lok_[k_][2]) for k_ in (v_.get("idx") or ())
+                                           if 0 <= k_ < len(hp_xy_lok_) and hid_row.get(hp_xy_lok_[k_][2])]
+                                qc.append((QgsPointXY(hp_xy_lok_[im_][0], hp_xy_lok_[im_][1]), "HP_DEKAT_DESAIN_LAMA",
                                            "Desain lama ID %s '%s'%s%s: kabelnya <= %.0f m dari %d HP cluster ini (baris %s HPDB, "
                                            "terdekat %.0f m), tetapi rumah desain itu belum dibandingkan (Design Lite tidak memuat "
                                            "titik HP). Rumah bisa tercatat dua kali. Unduh strand ID %s (HPDB + KMZ), taruh di "
