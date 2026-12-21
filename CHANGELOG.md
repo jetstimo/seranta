@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.66
+
+Team design archive without a local copy: a link to the shared Google Drive design folder, written once in ARSIP_DESAIN.txt in the reference folder, is opened directly (no sign-in; the folder must be shared by link). Only the cluster's city is used: the location of each design is taken from its KMZ once, and only designs within 2 km are copied to this computer, then compared with the same rules (homepass duplicates only); later checks copy only new or changed files and use the last copy when offline. A zip downloaded from Drive (city or whole archive) placed in the reference folder or its ARSIP_DESAIN subfolder is read the same way, which is how Seranta Web uses the archive. Other rules unchanged.
+
 ## 3.15.65
 
 Team design archive: the shared design folder (Google Drive folder 'FTTH IOH' with <CITY>\<ID>_<name> folders holding the APD KMZ and the design HPDB, found automatically under Google Drive for desktop, a mirrored or downloaded copy, or a path listed in ARSIP_DESAIN.txt in the reference folder) is now compared for duplicate homepasses. Design folders of the same city within 2 km are read with the same reader and pairing rules as neighbouring clusters (homepass duplicates only) and are kept in a local index, so each design folder is read once and again only when its files change; once compared, that older design no longer counts as 'not compared'. Other rules unchanged.

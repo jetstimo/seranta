@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.65"
+__version__ = "3.15.66"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -8921,15 +8921,31 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     _log.note(e_apd)
                 # 3.15.65: arsip desain tim (folder Drive 'FTTH IOH' / ARSIP_DESAIN.txt): folder desain lama (APD KMZ + HPDB)
                 # di kota yang sama, <= 2 km dari cluster ini, dibaca seperti cluster saudara (hanya HP duplikat)
+                # 3.15.66: + link folder Drive di ARSIP_DESAIN.txt (diunduh sendiri, tanpa login) / zip unduhan Drive
                 arsipd_sib_ = []
                 try:
-                    akar_d_ = _lintas.arsip_desain_akar(funnel_dir if funnel_dir and os.path.isdir(funnel_dir) else "")
+                    ref_ad_ = funnel_dir if funnel_dir and os.path.isdir(funnel_dir) else ""
+                    nama_ad_ = [own_c["label"], kode or "", os.path.basename(hpdb or ""),
+                                os.path.basename(os.path.abspath(outdir))]
+                    akar_d_ = _lintas.arsip_desain_akar(ref_ad_)
+                    label_d_, catat_d_ = {}, []
+                    try:
+                        sal_d_, label_d_, catat_d_ = _lintas.arsip_desain_salin(
+                            ref_ad_, nama_ad_, own_c.get("bbox"), os.path.join(_cache_root(), "arsip_desain_salinan"),
+                            kota_lokal=_lintas.arsip_desain_kota_lokal(akar_d_, nama_ad_), log=feedback.pushInfo)
+                        akar_d_ = akar_d_ + [a_ for a_ in sal_d_ if a_ not in akar_d_]
+                    except Exception as e_sd:
+                        _log.note(e_sd)
                     if akar_d_:
                         arsipd_sib_, info_d_ = _lintas.arsip_desain_saudara(
-                            akar_d_, [own_c["label"], kode or "", os.path.basename(hpdb or ""),
-                                      os.path.basename(os.path.abspath(outdir))], helpers_, own_c, sibs_ + arsip_sib_ + apd_sib_,
-                            os.path.join(_cache_root(), "arsip_desain_indeks.json"), log=feedback.pushInfo)
+                            akar_d_, nama_ad_, helpers_, own_c, sibs_ + arsip_sib_ + apd_sib_,
+                            os.path.join(_cache_root(), "arsip_desain_indeks.json"), log=feedback.pushInfo,
+                            label_akar=label_d_)
+                        info_d_["salin"] = catat_d_
                         own_c["arsip_desain_info"] = info_d_
+                    elif catat_d_:
+                        own_c["arsip_desain_info"] = {"akar": ["link Drive / zip"], "cakup": "-", "n_folder": 0,
+                                                      "n_baca": 0, "n_dekat": 0, "gagal": [], "salin": catat_d_}
                 except Exception as e_ad:
                     _log.note(e_ad)
                 arsip_sib_ = arsip_sib_ + apd_sib_ + arsipd_sib_

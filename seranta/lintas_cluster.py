@@ -1618,6 +1618,8 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                  "(HP duplikat saja)%s" % ("; ".join(ai_["akar"]), ai_["cakup"], ai_["n_folder"], ai_["n_baca"],
                                           ai_["n_dekat"], near_km, len(ard_),
                                           ("; gagal dibaca: " + "; ".join(ai_["gagal"][:3])) if ai_["gagal"] else ""))
+        for c_ in ai_.get("salin") or []:
+            R.append("    * %s" % c_)
         for nm, tg, nf in ard_:
             R.append("    - %-60s: %d temuan HP" % (nm[:60], nf))
     R.append("  HP duplikat lintas cluster    : %d (ERROR)" % n_dup)
@@ -1998,11 +2000,7 @@ def arsip_desain_akar(ref_dir=""):
         return [] if env.strip() in ("", "-") else [p for p in env.split(os.pathsep) if os.path.isdir(p)]
     cands = []
     if ref_dir:
-        try:
-            with io.open(os.path.join(ref_dir, ARSIP_DESAIN_TXT), encoding="utf-8-sig") as f:
-                cands += [ln.strip().strip('"') for ln in f if ln.strip() and not ln.strip().startswith("#")]
-        except OSError as e:
-            _ = e                                       # berkas pengaturan tidak ada: lokasi baku saja
+        cands += [b for b in _arsip_txt(ref_dir) if not ARSIP_DRIVE_RX.search(b) and not b.lower().endswith(".zip")]
         cands += [os.path.join(ref_dir, n) for n in ARSIP_DESAIN_NAMA]
     if os.name == "nt":
         for huruf in "DEFGHIJKLMNOPQRSTUVWXYZ":
@@ -2031,9 +2029,34 @@ def arsip_desain_akar(ref_dir=""):
     return out
 
 
+def _arsip_txt(ref_dir):
+    """Baris isi ARSIP_DESAIN.txt di folder referensi (# = komentar)."""
+    try:
+        with io.open(os.path.join(ref_dir, ARSIP_DESAIN_TXT), encoding="utf-8-sig") as f:
+            return [ln.strip().strip('"') for ln in f if ln.strip() and not ln.strip().startswith("#")]
+    except OSError as e:
+        _ = e                                           # berkas pengaturan tidak ada
+    return []
+
+
 def _kota_kunci(s):
     s = re.sub(r"^\s*(KAB(UPATEN)?\.?|KOTA)\s+", "", str(s or "").upper())
     return re.sub(r"[^A-Z0-9]+", "", s)
+
+
+def _kota_calon(nama):
+    if isinstance(nama, str):
+        nama = [nama]
+    calon = [_kota_kunci(re.sub(r"^HPDB[_ ]*", "", os.path.basename(str(n or "")), flags=re.I)) for n in nama if n]
+    return [c for c in calon if c]
+
+
+def _kota_pilih(nama_kota, calon):
+    """Nama kota (folder) yang menjadi awal nama cluster ini; yang terpanjang saja."""
+    kunci = [(len(_kota_kunci(a)), a) for a in nama_kota
+             if _kota_kunci(a) and any(c.startswith(_kota_kunci(a)) for c in calon)]
+    panjang = max((k for k, _a in kunci), default=0)
+    return [a for k, a in kunci if k == panjang]
 
 
 def arsip_desain_folder(akar_list, nama):
@@ -2110,12 +2133,17 @@ def _indeks_tulis(path, isi):
         _ = e                                           # indeks tidak tertulis: run berikutnya membaca ulang
 
 
-def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_km=2.0, log=None):
+def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_km=2.0, log=None, label_akar=None):
     """Entri pembanding (seperti arsip_saudara) dari folder desain di arsip yang <= near_km dari cluster ini, bukan
-    cluster ini dan bukan cluster yang sudah dibandingkan. -> (daftar entri, dict info untuk laporan)"""
+    cluster ini dan bukan cluster yang sudah dibandingkan. label_akar: {akar: nama tampil} (salinan Drive/zip).
+    -> (daftar entri, dict info untuk laporan)"""
     import datetime as _d
+    label_akar = label_akar or {}
     dirs, cakup = arsip_desain_folder(akar_list, nama)
-    info = {"akar": list(akar_list), "cakup": cakup, "n_folder": len(dirs), "n_baca": 0, "n_dekat": 0, "gagal": []}
+    for a_, l_ in label_akar.items():
+        cakup = cakup.replace((os.path.basename(a_.rstrip("\\/")) or a_) + ": ", l_ + ": ")
+    info = {"akar": [label_akar.get(a, a) for a in akar_list], "cakup": cakup, "n_folder": len(dirs), "n_baca": 0,
+            "n_dekat": 0, "gagal": []}
     if not dirs:
         return [], info
     own_ids = {str(i) for i in (own.get("ids_hpdb") or ())}
@@ -2129,7 +2157,7 @@ def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_
     for d in dirs:
         ids_d = set(ID_RX.findall(os.path.basename(d)))
         if ids_d & ada:
-            continue
+            continue                                     # cluster ini / sudah dibandingkan / desain sama di akar sebelumnya
         k = os.path.normcase(os.path.abspath(d))
         sid = _sidik_folder(d)
         if sid is None:
@@ -2167,10 +2195,11 @@ def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_
         if _bbox_gap_m(own["bbox"], tuple(e["bbox"])) > near_km * 1000.0:
             continue
         pilih[k] = (d, e)
+        ada |= ids_d
     if ubah:
         _indeks_tulis(indeks_path, idx)
     out = []
-    for k, (d, e) in sorted(pilih.items()):
+    for k, (d, e) in sorted(pilih.items(), key=lambda x: (os.path.basename(x[1][0]), x[0])):
         ent = dict(e["entri"])
         ent["kode"] = "ARSIPDESAIN_%s" % (ent.get("kode") or os.path.basename(d))
         got = arsip_saudara({ent["kode"]: ent}, own, [], near_km=near_km)
@@ -2185,6 +2214,458 @@ def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_
         log("Arsip desain: %d folder (%s), %d dibaca, %d dalam %.0f km" % (len(dirs), cakup, info["n_baca"], len(out),
                                                                            near_km))
     return out, info
+
+
+# 3.15.66: arsip desain TANPA folder lokal. Sumbernya (a) link folder Drive bersama (baris https://drive.google.com/...
+# di ARSIP_DESAIN.txt folder referensi; dibuka tanpa login, hanya bila folder dibagikan "siapa saja yang punya link")
+# dan (b) zip hasil "Download" folder di Drive (di folder referensi, subfolder ARSIP_DESAIN / FTTH IOH, atau baris .zip di
+# ARSIP_DESAIN.txt) - cara untuk Seranta Web, karena browser tidak boleh mengambil isi Drive. Hanya kota cluster ini yang
+# dipakai. Lokasi tiap desain dihitung dari KMZ-nya (sekali, disimpan); berkas desain yang <= near_km saja yang disalin ke
+# cache laptop, lalu dibaca arsip_desain_saudara seperti folder lokal (aturan pembanding sama). Isi Drive tidak diubah.
+ARSIP_DRIVE_RX = re.compile(r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=|embeddedfolderview\?id=)([\w-]{10,})")
+ARSIP_ZIP_SUB = ("ARSIP_DESAIN",) + ARSIP_DESAIN_NAMA
+_ARSIP_DATA_EXT = (".kmz", ".kml", ".xlsx", ".xlsm", ".csv")
+_ARSIP_LIST_TTL = 12 * 3600                      # daftar isi folder desain di Drive dibuka ulang tiap 12 jam
+_ARSIP_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Seranta"}
+_BULAN = {"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10,
+          "NOV": 11, "DEC": 12}
+
+
+def _aman(n):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(n)).strip().rstrip(".") or "_"
+
+
+def _pendek(n, maks=60):
+    """Nama aman & pendek untuk salinan (batas panjang path Windows 260); nama terpotong diberi sidik agar tidak bentrok."""
+    import hashlib
+    s = _aman(n)
+    if len(s) <= maks:
+        return s
+    stem, ext = os.path.splitext(s)
+    if len(ext) > 8:
+        stem, ext = s, ""
+    h = hashlib.sha256(s.encode("utf-8")).hexdigest()[:6]
+    return stem[:maks - len(ext) - 7].rstrip(" ._") + "~" + h + ext
+
+
+def _web():
+    import sys
+    return sys.platform == "emscripten"
+
+
+def arsip_desain_sumber(ref_dir=""):
+    """-> (daftar id folder Drive, daftar kelompok zip [[path, ...], ...]) untuk arsip desain."""
+    env = os.environ.get("SERANTA_ARSIP_DESAIN")
+    if env is not None:
+        if env.strip() in ("", "-"):
+            return [], []
+        baris = [b.strip().strip('"') for b in re.split(r"[;\n]", env) if b.strip()]
+    else:
+        baris = _arsip_txt(ref_dir) if ref_dir else []
+    fids = []
+    for b in baris:
+        m = ARSIP_DRIVE_RX.search(b)
+        if m and m.group(1) not in fids:
+            fids.append(m.group(1))
+    zips = [b for b in baris if b.lower().endswith(".zip") and os.path.isfile(b)]
+    if ref_dir and env is None:
+        for d in [ref_dir] + [os.path.join(ref_dir, s) for s in ARSIP_ZIP_SUB]:
+            try:
+                zips += [os.path.join(d, n) for n in sorted(os.listdir(d)) if n.lower().endswith(".zip")]
+            except OSError as e:
+                _ = e
+    grup, seen = {}, set()
+    for z in zips:
+        k = os.path.normcase(os.path.abspath(z))
+        if k in seen:
+            continue
+        seen.add(k)
+        # zip besar dari Drive dipecah: NAMA-20261221T010203Z-001.zip, -002.zip ... (satu folder bisa terbelah)
+        g = re.sub(r"-\d{3}\.zip$", "", os.path.basename(z), flags=re.I).upper()
+        grup.setdefault((os.path.dirname(k), g), []).append(z)
+    return fids, [grup[k] for k in sorted(grup)]
+
+
+def _paralel(fn, items, n=8):
+    items = list(items)
+    if not items:
+        return []
+    if _web() or n <= 1 or len(items) == 1:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(n, len(items))) as ex:
+        return list(ex.map(fn, items))
+
+
+def _drive_ambil(url, timeout=40, n=3):
+    import time
+    import urllib.request
+    err = None
+    for i in range(n):
+        try:
+            req = urllib.request.Request(url, headers=_ARSIP_UA)
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - hanya https Google Drive (dibentuk di sini)
+                return r.read()
+        except Exception as e:           # noqa: BLE001 - dicoba lagi, lalu dilaporkan
+            err = e
+            time.sleep(1.0 + 2.0 * i)
+    raise err
+
+
+def _drive_tgl(s):
+    """Kolom 'LAST MODIFIED' embeddedfolderview ('6/5/24', 'Dec 3', '3:45 PM') -> 'YYYY-MM-DD' atau ''."""
+    import datetime as _d
+    s = (s or "").strip()
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})$", s)
+    if m:
+        mo, d, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        y = y + 2000 if y < 100 else y
+        try:
+            return _d.date(y, mo, d).isoformat()
+        except ValueError:
+            return ""
+    m = re.match(r"^([A-Za-z]{3})\w*\s+(\d{1,2})$", s)
+    if m and m.group(1).upper() in _BULAN:
+        hari = _d.date.today()
+        try:
+            x = _d.date(hari.year, _BULAN[m.group(1).upper()], int(m.group(2)))
+        except ValueError:
+            return ""
+        return (x if x <= hari else x.replace(year=hari.year - 1)).isoformat()
+    if re.search(r"\d:\d\d", s):
+        return _d.date.today().isoformat()
+    return ""
+
+
+def _drive_daftar(fid):
+    """Isi satu folder Drive publik -> (judul, [(jenis 'folder'|'file', id, nama, tgl)])."""
+    import html
+    t = _drive_ambil("https://drive.google.com/embeddedfolderview?id=%s" % fid).decode("utf-8", "replace")
+    m = re.search(r"<title>(.*?)</title>", t, re.S)
+    judul = html.unescape(m.group(1)).strip() if m else ""
+    out = []
+    for blok in t.split('<div class="flip-entry" ')[1:]:
+        a = re.search(r'<a href="([^"]+)"', blok)
+        nm = re.search(r'class="flip-entry-title">([^<]*)<', blok)
+        tg = re.search(r'flip-entry-last-modified"><div>([^<]*)<', blok)
+        if not a or not nm:
+            continue
+        href, nama = html.unescape(a.group(1)), html.unescape(nm.group(1)).strip()
+        f = re.search(r"/folders/([\w-]+)", href)
+        d = re.search(r"/file/d/([\w-]+)", href)
+        if f:
+            out.append(("folder", f.group(1), nama, _drive_tgl(tg.group(1) if tg else "")))
+        elif d:
+            out.append(("file", d.group(1), nama, _drive_tgl(tg.group(1) if tg else "")))
+    if not out and "flip-entries" not in t:
+        raise RuntimeError("folder Drive tidak bisa dibuka tanpa login (cek pengaturan bagikan link)")
+    return judul, out
+
+
+def _drive_berkas(fid):
+    data = _drive_ambil("https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t" % fid,
+                        timeout=120)
+    if data[:15].lower().startswith(b"<!doctype html") or data[:5].lower() == b"<html":
+        raise RuntimeError("Drive mengirim halaman, bukan berkas (batas unduh / akses)")
+    return data
+
+
+def _kmz_bbox_bytes(nama, data):
+    import tempfile
+    fd, p = tempfile.mkstemp(suffix=os.path.splitext(nama)[1].lower() or ".kmz")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        k = read_kmz(p)
+        return _bbox_union(_bbox_pts([(x, y) for x, y, _n in k["hp"]]), *[_bbox_pts(b[0]) for b in k["bnd"]])
+    except Exception as e:               # noqa: BLE001 - KMZ rusak: lokasi tidak diketahui
+        _ = e
+        return None
+    finally:
+        try:
+            os.remove(p)
+        except OSError as e:
+            _ = e
+
+
+def _zip_isi(paths):
+    """Kelompok zip unduhan Drive -> {kota: {desain: {relpath: (path_zip, nama_member, kunci, tgl)}}}.
+    Desain = folder bernama ID yang punya folder induk tanpa ID (kota); zip paket cluster vendor tidak lolos."""
+    out = {}
+    for zp in paths:
+        try:
+            z = zipfile.ZipFile(zp)
+        except (OSError, zipfile.BadZipFile) as e:
+            _ = e
+            continue
+        with z:
+            for zi in z.infolist():
+                if zi.is_dir() or zi.file_size > 300 * 1024 * 1024:
+                    continue
+                parts = [p for p in zi.filename.replace("\\", "/").split("/") if p]
+                i = next((j for j, p in enumerate(parts[:-1]) if ID_RX.search(p)), None)
+                if i is None or i < 1 or not os.path.splitext(parts[-1])[1].lower() in _ARSIP_DATA_EXT:
+                    continue
+                kota, desain = parts[i - 1], parts[i]
+                rel = "/".join(_pendek(p, 40) for p in parts[i + 1:-1]) + ("/" if len(parts) > i + 2 else "") + \
+                    _pendek(parts[-1])
+                y, mo, d = zi.date_time[:3]
+                out.setdefault(kota, {}).setdefault(desain, {})[rel] = (
+                    zp, zi.filename, "%s|%d|%d" % (os.path.basename(zp), zi.CRC, zi.file_size),
+                    "%04d-%02d-%02d" % (y, mo, d))
+    n_desain = sum(1 for k in out.values() for d, f in k.items() if any(r.lower().endswith((".kmz", ".kml")) for r in f))
+    return out if n_desain >= 2 else {}
+
+
+def _json_baca(path):
+    import json
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError) as e:
+        _ = e
+    return {}
+
+
+def _json_tulis(path, isi):
+    import json
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with io.open(tmp, "w", encoding="utf-8") as f:
+            json.dump(isi, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+    except OSError as e:
+        _ = e
+
+
+def _salin_desain(ddir, berkas, ambil, tulis_ke):
+    """Samakan isi folder salinan desain dengan daftar berkas {rel: (kunci, tgl, sumber)}. -> (n berkas baru, byte)."""
+    import datetime as _d
+    import time
+    os.makedirs(ddir, exist_ok=True)
+    catat = tulis_ke.setdefault(ddir, {})
+    perlu = [(rel, v) for rel, v in sorted(berkas.items())
+             if catat.get(rel) != v[0] or not os.path.isfile(os.path.join(ddir, rel))]
+
+    def satu(item):
+        rel, v = item
+        try:
+            return rel, v, ambil(v[2]), ""
+        except Exception as e:           # noqa: BLE001 - dilaporkan, folder lain jalan terus
+            return rel, v, None, str(e)[:80]
+    n, nb, gagal = 0, 0, []
+    for rel, v, data, err in _paralel(satu, perlu):
+        if data is None:
+            gagal.append("%s: %s" % (rel, err))
+            continue
+        p = os.path.join(ddir, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+        if v[1]:
+            try:
+                ts = time.mktime(_d.datetime.strptime(v[1], "%Y-%m-%d").replace(hour=12).timetuple())
+                os.utime(p, (ts, ts))
+            except (ValueError, OSError, OverflowError) as e:
+                _ = e
+        catat[rel] = v[0]
+        n, nb = n + 1, nb + len(data)
+    for d, _ds, fs in os.walk(ddir):                    # berkas yang sudah tidak ada di sumber
+        for f in fs:
+            rel = os.path.relpath(os.path.join(d, f), ddir).replace(os.sep, "/")
+            if rel not in berkas:
+                try:
+                    os.remove(os.path.join(d, f))
+                except OSError as e:
+                    _ = e
+                catat.pop(rel, None)
+    return n, nb, gagal
+
+
+def arsip_desain_kota_lokal(akar_list, nama):
+    """Nama folder kota cluster ini yang sudah ada di folder arsip lokal (Drive for desktop / salinan)."""
+    calon, out = _kota_calon(nama), []
+    for akar in akar_list:
+        try:
+            out += _kota_pilih([n for n in os.listdir(akar) if os.path.isdir(os.path.join(akar, n))], calon)
+        except OSError as e:
+            _ = e
+    return out
+
+
+def arsip_desain_salin(ref_dir, nama, own_bbox, cache_dir, near_km=2.0, kota_lokal=(), log=None):
+    """Salin desain <= near_km dari sumber Drive/zip ke cache_dir. -> (akar salinan [], {akar: label}, catatan [])."""
+    import time
+    fids, zgrup = arsip_desain_sumber(ref_dir)
+    if not (fids or zgrup) or not own_bbox:
+        return [], {}, []
+    calon = _kota_calon(nama)
+    lokal = {_kota_kunci(k) for k in kota_lokal}
+    man_p = os.path.join(cache_dir, "sumber.json")
+    man = _json_baca(man_p)
+    if man.get("versi") != 1:
+        man = {"versi": 1, "keterangan": "Salinan arsip desain Seranta (data internal)", "sumber": {}, "salin": {}}
+    akar, label, catat = [], {}, []
+    sekarang = time.time()
+
+    def dekat(bb):
+        return bool(bb) and _bbox_gap_m(own_bbox, tuple(bb)) <= near_km * 1000.0
+
+    def proses(kunci_s, lbl, kota_map, list_desain, list_berkas, ambil):
+        """kota_map: {nama kota: id}; list_desain(id_kota) -> {nama desain: id}; list_berkas(id_desain) ->
+        {rel: (kunci, tgl, id_ambil)}; ambil(id_ambil) -> bytes."""
+        ms = man["sumber"].setdefault(kunci_s, {"kota": {}})
+        pilih = _kota_pilih(list(kota_map), calon)
+        if not pilih:
+            catat.append("%s: kota cluster ini tidak ada (%d folder kota)" % (lbl, len(kota_map)))
+            return
+        import hashlib
+        root = os.path.join(cache_dir, "s", hashlib.sha256(kunci_s.encode("utf-8")).hexdigest()[:10])
+        for kota in pilih:
+            if _kota_kunci(kota) in lokal:
+                catat.append("%s / %s: dilewati, sudah ada folder arsip di laptop ini" % (lbl, kota))
+                continue
+            mk = ms["kota"].setdefault(kota, {"desain": {}})
+            try:
+                dmap = list_desain(kota_map[kota])
+                mk["dmap"] = dmap
+            except Exception as e:       # noqa: BLE001 - offline / Drive menolak: pakai daftar terakhir
+                dmap = mk.get("dmap") or {}
+                catat.append("%s / %s: daftar desain tidak terbuka (%s); dipakai salinan terakhir (%d desain)"
+                             % (lbl, kota, str(e)[:60], len(dmap)))
+            dmap = {k: v for k, v in dmap.items() if ID_RX.search(k)}
+
+            def buka(nd):
+                md = mk["desain"].get(nd) or {}
+                if md.get("id") == dmap[nd] and md.get("berkas") is not None and sekarang - md.get("t", 0) < _ARSIP_LIST_TTL:
+                    return nd, md, ""
+                try:
+                    b = list_berkas(dmap[nd])
+                    md2 = {"id": dmap[nd], "t": sekarang, "berkas": b, "bkey": md.get("bkey"), "bbox": md.get("bbox")}
+                    return nd, md2, ""
+                except Exception as e:   # noqa: BLE001
+                    return nd, md, str(e)[:60]
+            gagal_l = 0
+            for nd, md, err in _paralel(buka, sorted(dmap)):
+                if err:
+                    gagal_l += 1
+                if md:
+                    mk["desain"][nd] = md
+            # lokasi tiap desain dari KMZ-nya (dihitung ulang hanya bila KMZ berubah)
+            perlu = []
+            for nd in sorted(dmap):
+                md = mk["desain"].get(nd) or {}
+                kmz = {r: v for r, v in (md.get("berkas") or {}).items() if r.lower().endswith((".kmz", ".kml"))}
+                bkey = "|".join("%s=%s" % (r, kmz[r][0]) for r in sorted(kmz))
+                if kmz and md.get("bkey") != bkey:
+                    perlu.append((nd, kmz, bkey))
+
+            def lokasi(item):
+                nd, kmz, bkey = item
+                bbs = []
+                for r, v in sorted(kmz.items()):
+                    try:
+                        bbs.append(_kmz_bbox_bytes(r, ambil(v[2])))
+                    except Exception as e:   # noqa: BLE001
+                        return nd, None, bkey, str(e)[:60]
+                bb = _bbox_union(*[b for b in bbs if b])
+                return nd, (list(bb) if bb else None), bkey, ""
+            n_lok = 0
+            for nd, bb, bkey, err in _paralel(lokasi, perlu):
+                if err:
+                    gagal_l += 1
+                    continue
+                mk["desain"][nd]["bbox"], mk["desain"][nd]["bkey"] = bb, bkey
+                n_lok += 1
+            # lokasi tidak terbaca dari KMZ (mis. hanya KMZ Feeder tanpa titik HP, atau tanpa KMZ): disalin juga, lokasinya
+            # lalu diambil dari HPDB oleh load_cluster - sama dengan folder arsip lokal
+            dk = [nd for nd in sorted(dmap) if (mk["desain"].get(nd) or {}).get("berkas") is not None and
+                  (dekat(mk["desain"][nd].get("bbox")) or not mk["desain"][nd].get("bbox"))]
+            n_b, n_byte, g_b = 0, 0, []
+            for nd in dk:
+                md = mk["desain"][nd]
+                ddir = os.path.join(root, _pendek(kota, 30), _pendek(nd, 60))
+                b = {r: v for r, v in (md.get("berkas") or {}).items()}
+                try:
+                    n1, nb1, g1 = _salin_desain(ddir, b, ambil, man["salin"])
+                except Exception as e:   # noqa: BLE001 - satu desain gagal disalin, yang lain jalan terus
+                    n1, nb1, g1 = 0, 0, ["%s: %s" % (nd, str(e)[:80])]
+                n_b, n_byte, g_b = n_b + n1, n_byte + nb1, g_b + g1
+            if dk:
+                if root not in akar:
+                    akar.append(root)
+                    label[root] = lbl
+            catat.append("%s / %s: %d desain, lokasi %d dihitung baru, %d dalam %.0f km, %d berkas disalin baru (%.1f MB)%s"
+                         % (lbl, kota, len(dmap), n_lok, len(dk), near_km, n_b, n_byte / 1e6,
+                            ("; %d gagal dibuka" % (gagal_l + len(g_b))) if (gagal_l or g_b) else ""))
+
+    for fid in fids:
+        lbl = "Drive"
+        if _web():
+            catat.append("Drive: link folder tidak bisa dibuka dari browser; unggah zip folder kota (Download di Drive) "
+                         "di data referensi")
+            continue
+        try:
+            judul, isi = _drive_daftar(fid)
+            lbl = "Drive '%s'" % (judul or fid[:8])
+            man["sumber"].setdefault("drive_" + fid, {"kota": {}})["root"] = [judul, isi]
+        except Exception as e:           # noqa: BLE001 - offline: daftar terakhir
+            judul, isi = (man["sumber"].get("drive_" + fid) or {}).get("root") or ["", []]
+            lbl = "Drive '%s'" % (judul or fid[:8])
+            catat.append("%s: tidak terjangkau (%s); dipakai salinan terakhir" % (lbl, str(e)[:60]))
+        folder = [(i, n) for j, i, n, _t in isi if j == "folder"]
+        if folder and sum(1 for _i, n in folder if ID_RX.search(n)) * 2 > len(folder):
+            kota_map = {judul or "KOTA": fid}               # link langsung ke folder satu kota
+        else:
+            kota_map = {n: i for i, n in folder}
+
+        def list_desain(kid):
+            return {n: i for j, i, n, _t in _drive_daftar(kid)[1] if j == "folder"}
+
+        def list_berkas(did, kedalaman=0, awal=""):
+            out = {}
+            for j, i, n, tg in _drive_daftar(did)[1]:
+                if j == "folder" and kedalaman < 2:
+                    out.update(list_berkas(i, kedalaman + 1, awal + _pendek(n, 40) + "/"))
+                elif j == "file" and os.path.splitext(n)[1].lower() in _ARSIP_DATA_EXT:
+                    out[awal + _pendek(n)] = (i + "|" + tg, tg, i)
+            return out
+        proses("drive_" + fid, lbl, kota_map, list_desain, list_berkas, _drive_berkas)
+
+    for zg in zgrup:
+        nm = os.path.basename(zg[0]) + (" (+%d bagian)" % (len(zg) - 1) if len(zg) > 1 else "")
+        lbl = "zip '%s'" % nm
+        isi = _zip_isi(zg)
+        if not isi:
+            continue                                         # bukan zip arsip desain (mis. paket cluster)
+        kunci_s = "zip_" + "_".join("%s_%d" % (os.path.basename(z), os.path.getsize(z)) for z in sorted(zg))[:120]
+        rel_map = {}
+        for kota, ds in isi.items():
+            for nd, fs in ds.items():
+                rel_map[(kota, nd)] = {r: (v[2], v[3], (v[0], v[1])) for r, v in fs.items()}
+        zcache = {}
+
+        def ambil_zip(ref):
+            zp, mem = ref
+            z = zcache.get(zp)
+            if z is None:
+                z = zcache[zp] = zipfile.ZipFile(zp)
+            return z.read(mem)
+        proses(kunci_s, lbl, {k: k for k in isi}, lambda k: {nd: (k, nd) for nd in isi[k]},
+               lambda kd: rel_map[tuple(kd)], ambil_zip)
+        for z in zcache.values():
+            z.close()
+
+    man["sumber"] = {k: v for k, v in man["sumber"].items() if k.startswith("drive_") or
+                     any(k == "zip_" + "_".join("%s_%d" % (os.path.basename(z), os.path.getsize(z)) for z in sorted(g))[:120]
+                         for g in zgrup)}
+    _json_tulis(man_p, man)
+    if log:
+        for c in catat:
+            log("Arsip desain " + c)
+    return akar, label, catat
 
 
 # KMZ desain tanpa ID dianggap desain lama ID X bila (a) >= APD_MILIK_FRAK titik HP-nya <= APD_MILIK_M dari kabel X
