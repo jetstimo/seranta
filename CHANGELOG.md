@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.67
+
+Faster first check of a city from the team design archive (Drive link or zip): each design KMZ is downloaded once (it was fetched again when copying nearby designs), spreadsheets that the HPDB picker never uses (for example Splice Plan when the folder has exactly one HPDB file) are not copied, and up to 16 files are downloaded at a time. The designs compared and all results are unchanged.
+
 ## 3.15.66
 
 Team design archive without a local copy: a link to the shared Google Drive design folder, written once in ARSIP_DESAIN.txt in the reference folder, is opened directly (no sign-in; the folder must be shared by link). Only the cluster's city is used: the location of each design is taken from its KMZ once, and only designs within 2 km are copied to this computer, then compared with the same rules (homepass duplicates only); later checks copy only new or changed files and use the last copy when offline. A zip downloaded from Drive (city or whole archive) placed in the reference folder or its ARSIP_DESAIN subfolder is read the same way, which is how Seranta Web uses the archive. Other rules unchanged.

@@ -2225,6 +2225,24 @@ def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_
 ARSIP_DRIVE_RX = re.compile(r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=|embeddedfolderview\?id=)([\w-]{10,})")
 ARSIP_ZIP_SUB = ("ARSIP_DESAIN",) + ARSIP_DESAIN_NAMA
 _ARSIP_DATA_EXT = (".kmz", ".kml", ".xlsx", ".xlsm", ".csv")
+_ARSIP_PARALEL = 16                              # unduhan Drive serentak (tiap berkas kecil; waktu habis di jeda jaringan)
+# sama dengan HPDB_NAME_RX / NOT_HPDB_RX di buat_input_desain.hpdb_candidates: bila TEPAT SATU spreadsheet bernama HPDB,
+# hanya itu yang dipilih find_hpdb -> spreadsheet lain (Splice Plan dll.) tidak perlu disalin
+_HPDB_NAMA_RX = re.compile(r"HP\s*[-_ ]?\s*(DB|BD)\b|HP\s*[-_ ]?\s*(DB|BD)(?=[-_ ]|$)|HOME\s*PASS", re.IGNORECASE)
+_BUKAN_HPDB_RX = re.compile(r"TSSR|\bBOM\b|BAKP|ATTRIBUT|ATRIBUT|FINDIM|DAILY|SPLICE|FDT.?FAT.?CODE|TEMPLATE|TAMPLATE"
+                            r"|REKAP[_ ]?BATCH|REMARKS|QC_?TEMUAN|COLO_RENCANA|EVID[AE]N[CS]E|EVIDENT", re.IGNORECASE)
+
+
+def _berkas_perlu(berkas):
+    """Berkas salinan yang dibaca pembanding: semua KMZ/KML; spreadsheet: bila tepat satu bernama HPDB di folder desain
+    itu (pilihan find_hpdb pasti berkas itu), hanya itu; selain itu semua spreadsheet (pilihan dari isi)."""
+    lembar = [r for r in berkas if "/" not in r and os.path.splitext(r)[1].lower() in (".xlsx", ".xlsm", ".xls", ".csv")
+              and not os.path.basename(r).startswith("~$")]
+    nama = [r for r in lembar if _HPDB_NAMA_RX.search(os.path.splitext(r)[0]) and not _BUKAN_HPDB_RX.search(r)]
+    if len(nama) != 1:
+        return dict(berkas)
+    buang = set(lembar) - set(nama)
+    return {r: v for r, v in berkas.items() if r not in buang}
 _ARSIP_LIST_TTL = 12 * 3600                      # daftar isi folder desain di Drive dibuka ulang tiap 12 jam
 _ARSIP_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Seranta"}
 _BULAN = {"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10,
@@ -2286,7 +2304,7 @@ def arsip_desain_sumber(ref_dir=""):
     return fids, [grup[k] for k in sorted(grup)]
 
 
-def _paralel(fn, items, n=8):
+def _paralel(fn, items, n=_ARSIP_PARALEL):
     items = list(items)
     if not items:
         return []
@@ -2440,7 +2458,7 @@ def _json_tulis(path, isi):
         _ = e
 
 
-def _salin_desain(ddir, berkas, ambil, tulis_ke):
+def _salin_desain(ddir, berkas, ambil, tulis_ke, n_par=_ARSIP_PARALEL):
     """Samakan isi folder salinan desain dengan daftar berkas {rel: (kunci, tgl, sumber)}. -> (n berkas baru, byte)."""
     import datetime as _d
     import time
@@ -2456,7 +2474,7 @@ def _salin_desain(ddir, berkas, ambil, tulis_ke):
         except Exception as e:           # noqa: BLE001 - dilaporkan, folder lain jalan terus
             return rel, v, None, str(e)[:80]
     n, nb, gagal = 0, 0, []
-    for rel, v, data, err in _paralel(satu, perlu):
+    for rel, v, data, err in _paralel(satu, perlu, n_par):
         if data is None:
             gagal.append("%s: %s" % (rel, err))
             continue
@@ -2509,13 +2527,22 @@ def arsip_desain_salin(ref_dir, nama, own_bbox, cache_dir, near_km=2.0, kota_lok
         man = {"versi": 1, "keterangan": "Salinan arsip desain Seranta (data internal)", "sumber": {}, "salin": {}}
     akar, label, catat = [], {}, []
     sekarang = time.time()
+    simpan_kmz = {}                                       # isi KMZ yang sudah diunduh run ini (untuk lokasi)
 
     def dekat(bb):
         return bool(bb) and _bbox_gap_m(own_bbox, tuple(bb)) <= near_km * 1000.0
 
-    def proses(kunci_s, lbl, kota_map, list_desain, list_berkas, ambil):
+    def proses(kunci_s, lbl, kota_map, list_desain, list_berkas, ambil0):
         """kota_map: {nama kota: id}; list_desain(id_kota) -> {nama desain: id}; list_berkas(id_desain) ->
-        {rel: (kunci, tgl, id_ambil)}; ambil(id_ambil) -> bytes."""
+        {rel: (kunci, tgl, id_ambil)}; ambil0(id_ambil) -> bytes."""
+        def ambil(ref, ingat=False):
+            k_ = repr(ref)
+            if k_ in simpan_kmz:
+                return simpan_kmz.pop(k_) if not ingat else simpan_kmz[k_]
+            data = ambil0(ref)
+            if ingat:
+                simpan_kmz[k_] = data
+            return data
         ms = man["sumber"].setdefault(kunci_s, {"kota": {}})
         pilih = _kota_pilih(list(kota_map), calon)
         if not pilih:
@@ -2567,7 +2594,7 @@ def arsip_desain_salin(ref_dir, nama, own_bbox, cache_dir, near_km=2.0, kota_lok
                 bbs = []
                 for r, v in sorted(kmz.items()):
                     try:
-                        bbs.append(_kmz_bbox_bytes(r, ambil(v[2])))
+                        bbs.append(_kmz_bbox_bytes(r, ambil(v[2], ingat=True)))
                     except Exception as e:   # noqa: BLE001
                         return nd, None, bkey, str(e)[:60]
                 bb = _bbox_union(*[b for b in bbs if b])
@@ -2583,20 +2610,28 @@ def arsip_desain_salin(ref_dir, nama, own_bbox, cache_dir, near_km=2.0, kota_lok
             # lalu diambil dari HPDB oleh load_cluster - sama dengan folder arsip lokal
             dk = [nd for nd in sorted(dmap) if (mk["desain"].get(nd) or {}).get("berkas") is not None and
                   (dekat(mk["desain"][nd].get("bbox")) or not mk["desain"][nd].get("bbox"))]
+            tetap = {repr(v[2]) for nd in dk for v in (mk["desain"][nd].get("berkas") or {}).values()}
+            for k_ in [k_ for k_ in simpan_kmz if k_ not in tetap]:
+                simpan_kmz.pop(k_, None)                  # KMZ desain jauh tidak disimpan di memori
             n_b, n_byte, g_b = 0, 0, []
-            for nd in dk:
+            for nd in dk:                                 # folder catatan salinan dibuat dulu (tidak serentak)
+                man["salin"].setdefault(os.path.join(root, _pendek(kota, 30), _pendek(nd, 60)), {})
+
+            def salin1(nd):
                 md = mk["desain"][nd]
                 ddir = os.path.join(root, _pendek(kota, 30), _pendek(nd, 60))
-                b = {r: v for r, v in (md.get("berkas") or {}).items()}
+                b = _berkas_perlu(md.get("berkas") or {})
                 try:
-                    n1, nb1, g1 = _salin_desain(ddir, b, ambil, man["salin"])
+                    return _salin_desain(ddir, b, ambil, man["salin"], 4)
                 except Exception as e:   # noqa: BLE001 - satu desain gagal disalin, yang lain jalan terus
-                    n1, nb1, g1 = 0, 0, ["%s: %s" % (nd, str(e)[:80])]
+                    return 0, 0, ["%s: %s" % (nd, str(e)[:80])]
+            for n1, nb1, g1 in _paralel(salin1, dk, 4):  # 4 desain x 4 berkas serentak
                 n_b, n_byte, g_b = n_b + n1, n_byte + nb1, g_b + g1
             if dk:
                 if root not in akar:
                     akar.append(root)
                     label[root] = lbl
+            simpan_kmz.clear()                            # KMZ desain jauh tidak disimpan
             catat.append("%s / %s: %d desain, lokasi %d dihitung baru, %d dalam %.0f km, %d berkas disalin baru (%.1f MB)%s"
                          % (lbl, kota, len(dmap), n_lok, len(dk), near_km, n_b, n_byte / 1e6,
                             ("; %d gagal dibuka" % (gagal_l + len(g_b))) if (gagal_l or g_b) else ""))
