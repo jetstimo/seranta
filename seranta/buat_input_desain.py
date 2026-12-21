@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.67"
+__version__ = "3.15.68"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -8927,6 +8927,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     ref_ad_ = funnel_dir if funnel_dir and os.path.isdir(funnel_dir) else ""
                     nama_ad_ = [own_c["label"], kode or "", os.path.basename(hpdb or ""),
                                 os.path.basename(os.path.abspath(outdir))]
+                    try:                       # 3.15.68: nama folder/HPDB tanpa kota -> kota dari kolom CITY HPDB
+                        kota_ad_ = _maj_kol("CITY", "KOTA")
+                    except Exception as e_ka:
+                        kota_ad_ = ""
+                        _log.note(e_ka)
+                    if kota_ad_:
+                        nama_ad_.append(kota_ad_)
                     akar_d_ = _lintas.arsip_desain_akar(ref_ad_)
                     label_d_, catat_d_ = {}, []
                     try:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.68
+
+Team design archive: the cluster's city is also taken from the HPDB CITY column (already checked against FINDIM), so clusters whose folder and HPDB names carry no city are matched too. A city folder spelled slightly differently (for example 'LHOKSUMAWE' for Kota Lhokseumawe) is recognised when no exact name matches. Detection rules are unchanged.
+
 ## 3.15.67
 
 Faster first check of a city from the team design archive (Drive link or zip): each design KMZ is downloaded once (it was fetched again when copying nearby designs), spreadsheets that the HPDB picker never uses (for example Splice Plan when the folder has exactly one HPDB file) are not copied, and up to 16 files are downloaded at a time. The designs compared and all results are unchanged.

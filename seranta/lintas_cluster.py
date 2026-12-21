@@ -2052,11 +2052,28 @@ def _kota_calon(nama):
 
 
 def _kota_pilih(nama_kota, calon):
-    """Nama kota (folder) yang menjadi awal nama cluster ini; yang terpanjang saja."""
+    """Nama kota (folder) yang menjadi awal nama cluster ini; yang terpanjang saja. 3.15.68: bila tidak ada, folder
+    yang ejaannya hampir sama dengan salah satu calon utuh (mis. folder 'LHOKSUMAWE' untuk kota HPDB 'KOTA LHOKSEUMAWE':
+    beda 1 huruf); syarat ketat (huruf awal sama, panjang beda <= 2, kemiripan >= 0.88) agar tidak salah kota."""
     kunci = [(len(_kota_kunci(a)), a) for a in nama_kota
              if _kota_kunci(a) and any(c.startswith(_kota_kunci(a)) for c in calon)]
     panjang = max((k for k, _a in kunci), default=0)
-    return [a for k, a in kunci if k == panjang]
+    hasil = [a for k, a in kunci if k == panjang]
+    if hasil:
+        return hasil
+    import difflib
+    skor = []
+    for a in nama_kota:
+        ka = _kota_kunci(a)
+        if len(ka) < 5:
+            continue
+        for c in calon:
+            if c[:2] == ka[:2] and abs(len(c) - len(ka)) <= 2:
+                r = difflib.SequenceMatcher(None, ka, c).ratio()
+                if r >= 0.88:
+                    skor.append((r, a))
+    terbaik = max((r for r, _a in skor), default=0)
+    return sorted({a for r, a in skor if r == terbaik})
 
 
 def arsip_desain_folder(akar_list, nama):
@@ -2074,10 +2091,8 @@ def arsip_desain_folder(akar_list, nama):
             anak = [os.path.join(akar, n) for n in sorted(os.listdir(akar)) if os.path.isdir(os.path.join(akar, n))]
         except OSError:
             continue
-        kunci = [(len(_kota_kunci(os.path.basename(a))), a) for a in anak
-                 if _kota_kunci(os.path.basename(a)) and any(c.startswith(_kota_kunci(os.path.basename(a))) for c in calon)]
-        panjang = max((k for k, _a in kunci), default=0)
-        cocok = [a for k, a in kunci if k == panjang]
+        pil_ = set(_kota_pilih([os.path.basename(a) for a in anak], calon))
+        cocok = [a for a in anak if os.path.basename(a) in pil_]
         pakai = cocok or anak
         cakup.append("%s: %s" % (os.path.basename(akar.rstrip("\\/")) or akar,
                                  ", ".join(os.path.basename(a) for a in cocok) if cocok
