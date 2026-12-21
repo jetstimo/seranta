@@ -1191,7 +1191,11 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                            "kemungkinan disurvei dua kali, cek citra" % (lab, d, gu[0], rel["celah"], rel["jarak_unit"]))
                 keep = "Bila dari citra memang bangunan yang sama: " + keep[0].lower() + keep[1:] + \
                        " Bila berbeda: beri label unik/catat di remarks tambahan."
-            if s.get("apd"):
+            if s.get("desain_dir"):
+                keep += " Data cluster itu dari arsip desain tim (%s, %s)." % (
+                    os.path.basename(os.path.dirname(s["desain_dir"].rstrip("\\/"))) + "\\" +
+                    os.path.basename(s["desain_dir"].rstrip("\\/")), s.get("desain_tgl") or "?")
+            elif s.get("apd"):
                 keep += " Data cluster itu dari KMZ desain APD %s." % s["apd"]
             elif arsip_:
                 keep += " Data cluster itu dari arsip HP Seranta (dicek %s)." % arsip_
@@ -1594,7 +1598,8 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
                                                     ("; " + "; ".join(s["note"])) if s["note"] else ""))
     for nm, why in res["skipped"]:
         R.append("    ~ diabaikan: %s (%s)" % (nm, why))
-    ars_ = [a for a in res.get("arsip_used") or [] if a[1] != "KMZ APD"]
+    ars_ = [a for a in res.get("arsip_used") or [] if a[1] not in ("KMZ APD", ARSIP_DESAIN_TANDA)]
+    ard_ = [a for a in res.get("arsip_used") or [] if a[1] == ARSIP_DESAIN_TANDA]
     apd_ = [a for a in res.get("arsip_used") or [] if a[1] == "KMZ APD"]
     if ars_:
         R.append("  Arsip HP (cluster yang sudah dicek, %s): %d cluster dibandingkan (HP duplikat saja)" % (
@@ -1605,6 +1610,15 @@ def compare(own, sibs, dup_exact=0.5, dup_near=5.0, name_m=15.0, bnd_tol=10.0, n
         # 3.15.64: KMZ desain APD (folder HP) di folder referensi / folder induk cluster
         R.append("  KMZ desain APD (folder HP desain lama): %d desain dibandingkan (HP duplikat saja)" % len(apd_))
         for nm, tg, nf in apd_:
+            R.append("    - %-60s: %d temuan HP" % (nm[:60], nf))
+    ai_ = own.get("arsip_desain_info")
+    if ai_:
+        # 3.15.65: arsip desain tim (folder Drive 'FTTH IOH')
+        R.append("  Arsip desain tim (%s): %s; %d folder desain, %d dibaca baru, %d dalam radius %.0f km -> %d dibandingkan "
+                 "(HP duplikat saja)%s" % ("; ".join(ai_["akar"]), ai_["cakup"], ai_["n_folder"], ai_["n_baca"],
+                                          ai_["n_dekat"], near_km, len(ard_),
+                                          ("; gagal dibaca: " + "; ".join(ai_["gagal"][:3])) if ai_["gagal"] else ""))
+        for nm, tg, nf in ard_:
             R.append("    - %-60s: %d temuan HP" % (nm[:60], nf))
     R.append("  HP duplikat lintas cluster    : %d (ERROR)" % n_dup)
     for hid, nm, other, d, rank in dup_pairs[:40]:
@@ -1964,6 +1978,213 @@ def apd_saudara(files, own, sibs, near_km=2.0):
                     "bnd": [], "poles": [], "lines": [], "dir": "", "arsip": "KMZ APD", "apd": os.path.basename(p),
                     "ids_arsip": [did] if did else []})
     return out
+
+
+# ---------- 3.15.65: ARSIP DESAIN tim (folder Google Drive 'FTTH IOH': <KOTA>\<ID>_<nama>\ APD KMZ + HPDB) ----------
+# Folder desain di arsip dibaca dengan pembaca yang SAMA dengan cluster saudara (load_cluster: HPDB + KMZ), lalu dipakai
+# seperti arsip HP (hanya HP duplikat; BOUNDARY/tiang desain lama tidak dinilai). Indeks per laptop (cache, bukan folder
+# bersama): tiap folder desain dibaca sekali, dibaca ulang bila berkasnya berubah.
+ARSIP_DESAIN_NAMA = ("FTTH IOH",)
+ARSIP_DESAIN_TXT = "ARSIP_DESAIN.txt"
+ARSIP_DESAIN_TANDA = "ARSIP DESAIN"
+_ARSIP_DESAIN_VERSI = 1
+
+
+def arsip_desain_akar(ref_dir=""):
+    """Folder akar arsip desain yang ada di laptop ini (urutan: SERANTA_ARSIP_DESAIN, ARSIP_DESAIN.txt di folder
+    referensi, lalu lokasi baku Google Drive for desktop / mirror / unduhan). SERANTA_ARSIP_DESAIN='-' = mati."""
+    env = os.environ.get("SERANTA_ARSIP_DESAIN")
+    if env is not None:
+        return [] if env.strip() in ("", "-") else [p for p in env.split(os.pathsep) if os.path.isdir(p)]
+    cands = []
+    if ref_dir:
+        try:
+            with io.open(os.path.join(ref_dir, ARSIP_DESAIN_TXT), encoding="utf-8-sig") as f:
+                cands += [ln.strip().strip('"') for ln in f if ln.strip() and not ln.strip().startswith("#")]
+        except OSError as e:
+            _ = e                                       # berkas pengaturan tidak ada: lokasi baku saja
+        cands += [os.path.join(ref_dir, n) for n in ARSIP_DESAIN_NAMA]
+    if os.name == "nt":
+        for huruf in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            r = huruf + ":\\"
+            for md in ("My Drive", "Drive Saya", "Drive Saya (Google)"):
+                cands += [os.path.join(r, md, n) for n in ARSIP_DESAIN_NAMA]
+            sd = os.path.join(r, "Shared drives")
+            if os.path.isdir(sd):
+                try:
+                    cands += [os.path.join(sd, d, n) for d in sorted(os.listdir(sd)) for n in ARSIP_DESAIN_NAMA]
+                except OSError as e:
+                    _ = e
+    home = os.path.expanduser("~")
+    for sub in ("My Drive", "Google Drive", os.path.join("Google Drive", "My Drive"), "Downloads", "Documents", "Desktop"):
+        cands += [os.path.join(home, sub, n) for n in ARSIP_DESAIN_NAMA]
+    out, seen = [], set()
+    for c in cands:
+        try:
+            ok = bool(c) and os.path.isdir(c)
+        except (OSError, ValueError):
+            ok = False
+        k = os.path.normcase(os.path.abspath(c)) if ok else ""
+        if ok and k not in seen:
+            seen.add(k)
+            out.append(c)
+    return out
+
+
+def _kota_kunci(s):
+    s = re.sub(r"^\s*(KAB(UPATEN)?\.?|KOTA)\s+", "", str(s or "").upper())
+    return re.sub(r"[^A-Z0-9]+", "", s)
+
+
+def arsip_desain_folder(akar_list, nama):
+    """Folder desain (nama memuat ID cluster) di arsip, sampai 3 tingkat di bawah akar. Bila nama kota folder di akar
+    menjadi AWAL salah satu nama cluster ini (label, kode, nama HPDB, nama folder; mis. 'TEGAL_2292637379_...',
+    'HPDB_TEGAL_...'), hanya kota itu yang dipakai (yang terpanjang). -> (daftar folder, keterangan cakupan)"""
+    if isinstance(nama, str):
+        nama = [nama]
+    calon = [_kota_kunci(re.sub(r"^HPDB[_ ]*", "", os.path.basename(str(n or "")), flags=re.I)) for n in nama if n]
+    calon = [c for c in calon if c]
+    kota = calon[0] if calon else ""
+    dirs, cakup = [], []
+    for akar in akar_list:
+        try:
+            anak = [os.path.join(akar, n) for n in sorted(os.listdir(akar)) if os.path.isdir(os.path.join(akar, n))]
+        except OSError:
+            continue
+        kunci = [(len(_kota_kunci(os.path.basename(a))), a) for a in anak
+                 if _kota_kunci(os.path.basename(a)) and any(c.startswith(_kota_kunci(os.path.basename(a))) for c in calon)]
+        panjang = max((k for k, _a in kunci), default=0)
+        cocok = [a for k, a in kunci if k == panjang]
+        pakai = cocok or anak
+        cakup.append("%s: %s" % (os.path.basename(akar.rstrip("\\/")) or akar,
+                                 ", ".join(os.path.basename(a) for a in cocok) if cocok
+                                 else "semua %d folder (kota '%s' tidak ada)" % (len(anak), kota or "?")))
+
+        def jalan(d, tingkat):
+            if ID_RX.search(os.path.basename(d)):
+                dirs.append(d)
+                return
+            if tingkat >= 3:
+                return
+            try:
+                sub = [os.path.join(d, n) for n in sorted(os.listdir(d)) if os.path.isdir(os.path.join(d, n))]
+            except OSError:
+                return
+            for s in sub:
+                jalan(s, tingkat + 1)
+        for a in pakai:
+            jalan(a, 1)
+    return dirs, "; ".join(cakup)
+
+
+def _sidik_folder(d):
+    try:
+        return sorted([n, os.path.getsize(os.path.join(d, n)), int(os.path.getmtime(os.path.join(d, n)))]
+                      for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)))
+    except OSError:
+        return None
+
+
+def _indeks_baca(path):
+    import json
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and d.get("versi") == _ARSIP_DESAIN_VERSI and isinstance(d.get("folder"), dict):
+            return d["folder"]
+    except (OSError, ValueError) as e:
+        _ = e                                           # indeks belum ada / rusak: dibangun ulang
+    return {}
+
+
+def _indeks_tulis(path, isi):
+    import json
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with io.open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"versi": _ARSIP_DESAIN_VERSI, "keterangan": "Indeks arsip desain Seranta (data internal)",
+                       "folder": isi}, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, path)
+    except OSError as e:
+        _ = e                                           # indeks tidak tertulis: run berikutnya membaca ulang
+
+
+def arsip_desain_saudara(akar_list, nama, helpers, own, sibs, indeks_path, near_km=2.0, log=None):
+    """Entri pembanding (seperti arsip_saudara) dari folder desain di arsip yang <= near_km dari cluster ini, bukan
+    cluster ini dan bukan cluster yang sudah dibandingkan. -> (daftar entri, dict info untuk laporan)"""
+    import datetime as _d
+    dirs, cakup = arsip_desain_folder(akar_list, nama)
+    info = {"akar": list(akar_list), "cakup": cakup, "n_folder": len(dirs), "n_baca": 0, "n_dekat": 0, "gagal": []}
+    if not dirs:
+        return [], info
+    own_ids = {str(i) for i in (own.get("ids_hpdb") or ())}
+    ada = set(own_ids)
+    for s in sibs:
+        if s:
+            ada |= ids_cluster(s)
+    idx = _indeks_baca(indeks_path)
+    ubah = False
+    pilih = {}
+    for d in dirs:
+        ids_d = set(ID_RX.findall(os.path.basename(d)))
+        if ids_d & ada:
+            continue
+        k = os.path.normcase(os.path.abspath(d))
+        sid = _sidik_folder(d)
+        if sid is None:
+            continue
+        e = idx.get(k)
+        if not e or e.get("sidik") != sid:
+            e = None
+        if e is not None and not e.get("bbox"):
+            continue                                     # tidak terbaca sebelumnya (berkas sama): tidak dibuka lagi
+        if e is not None and _bbox_gap_m(own["bbox"], tuple(e["bbox"])) > near_km * 1000.0:
+            continue                                     # jauh (dari indeks): tidak dibuka
+        if e is None or not e.get("entri"):
+            try:
+                s = load_cluster(d, helpers, near_bbox=own["bbox"], near_km=near_km)
+            except Exception as ex:      # noqa: BLE001 - satu folder rusak tidak menghentikan yang lain
+                info["gagal"].append("%s: %s" % (os.path.basename(d), str(ex)[:80]))
+                continue
+            info["n_baca"] += 1
+            if not s or not s.get("bbox"):
+                idx[k] = {"sidik": sid, "bbox": None, "entri": None}
+                ubah = True
+                continue
+            if s.get("far"):
+                idx[k] = {"sidik": sid, "bbox": list(s["bbox"]), "entri": None}
+                ubah = True
+                continue
+            o2 = dict(s)
+            o2["ids_hpdb"] = ids_cluster(s)
+            mt = max((x[2] for x in sid), default=0)
+            e = {"sidik": sid, "bbox": list(s["bbox"]),
+                 "entri": _arsip_entri(o2, _d.date.fromtimestamp(mt).strftime("%d-%m-%Y") if mt else "?"),
+                 "sumber": s.get("hp_src") or ""}
+            idx[k] = e
+            ubah = True
+        if _bbox_gap_m(own["bbox"], tuple(e["bbox"])) > near_km * 1000.0:
+            continue
+        pilih[k] = (d, e)
+    if ubah:
+        _indeks_tulis(indeks_path, idx)
+    out = []
+    for k, (d, e) in sorted(pilih.items()):
+        ent = dict(e["entri"])
+        ent["kode"] = "ARSIPDESAIN_%s" % (ent.get("kode") or os.path.basename(d))
+        got = arsip_saudara({ent["kode"]: ent}, own, [], near_km=near_km)
+        for g in got:
+            g["arsip"] = ARSIP_DESAIN_TANDA
+            g["desain_dir"] = d
+            g["desain_tgl"] = ent.get("tanggal") or "?"
+            g["desain_src"] = e.get("sumber") or ""
+            out.append(g)
+    info["n_dekat"] = len(out)
+    if log:
+        log("Arsip desain: %d folder (%s), %d dibaca, %d dalam %.0f km" % (len(dirs), cakup, info["n_baca"], len(out),
+                                                                           near_km))
+    return out, info
 
 
 # KMZ desain tanpa ID dianggap desain lama ID X bila (a) >= APD_MILIK_FRAK titik HP-nya <= APD_MILIK_M dari kabel X

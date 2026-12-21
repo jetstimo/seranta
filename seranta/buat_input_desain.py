@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.64"
+__version__ = "3.15.65"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -1704,6 +1704,18 @@ def _jload(path, gz=False):
     op = gzip.open if gz else open
     with op(path, "rt", encoding="utf-8") as fh:
         return json.load(fh, object_hook=_jdec)
+
+
+def _sumber_arsip(arsip_u):
+    """3.15.65: ' + arsip HP n cluster' (teks lama bila hanya arsip HP) dengan rincian KMZ APD / arsip desain tim."""
+    if not arsip_u:
+        return ""
+    n_apd = sum(1 for a in arsip_u if a[1] == "KMZ APD")
+    n_ard = sum(1 for a in arsip_u if a[1] == _lintas.ARSIP_DESAIN_TANDA)
+    n_ars = len(arsip_u) - n_apd - n_ard
+    return "".join(x for x in (" + arsip HP %d cluster" % n_ars if n_ars else "",
+                               " + KMZ desain APD %d desain" % n_apd if n_apd else "",
+                               " + arsip desain tim %d desain" % n_ard if n_ard else "") if x)
 
 
 def cached_read(kind, path, extent, parser, feedback=None):
@@ -8907,7 +8919,20 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         own_c, sibs_ + arsip_sib_)
                 except Exception as e_apd:
                     _log.note(e_apd)
-                arsip_sib_ = arsip_sib_ + apd_sib_
+                # 3.15.65: arsip desain tim (folder Drive 'FTTH IOH' / ARSIP_DESAIN.txt): folder desain lama (APD KMZ + HPDB)
+                # di kota yang sama, <= 2 km dari cluster ini, dibaca seperti cluster saudara (hanya HP duplikat)
+                arsipd_sib_ = []
+                try:
+                    akar_d_ = _lintas.arsip_desain_akar(funnel_dir if funnel_dir and os.path.isdir(funnel_dir) else "")
+                    if akar_d_:
+                        arsipd_sib_, info_d_ = _lintas.arsip_desain_saudara(
+                            akar_d_, [own_c["label"], kode or "", os.path.basename(hpdb or ""),
+                                      os.path.basename(os.path.abspath(outdir))], helpers_, own_c, sibs_ + arsip_sib_ + apd_sib_,
+                            os.path.join(_cache_root(), "arsip_desain_indeks.json"), log=feedback.pushInfo)
+                        own_c["arsip_desain_info"] = info_d_
+                except Exception as e_ad:
+                    _log.note(e_ad)
+                arsip_sib_ = arsip_sib_ + apd_sib_ + arsipd_sib_
                 cres = _lintas.compare(own_c, sibs_ + arsip_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
                                        name_m=float(qcp("cross_name_match_m", 15.0)),
                                        label_m=float(qcp("cross_label_match_m", 25.0)),
@@ -8925,7 +8950,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         banding_ids_ |= _lintas.ids_cluster(s_)
                         if s_.get("label") and not s_.get("far"):
                             banding_nama_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", s_["label"]))
-                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_) + len(apd_sib_))
+                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_) + len(apd_sib_) + len(arsipd_sib_))
                 if arsip_path_ and colo_log:
                     try:
                         _lintas.arsip_simpan(arsip_path_, own_c, _dt.date.today().strftime("%d-%m-%Y"))
@@ -9689,9 +9714,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     ok4, t4 = std.get(4, (None, ""))
                     if s4 is not None:
                         n_apd_ = sum(1 for a_ in arsip_u_ if a_[1] == "KMZ APD")     # 3.15.64
-                        sumber_ = ("arsip HP, %d cluster" % len(arsip_u_)) if not n_apd_ else (
-                            "KMZ desain APD, %d desain" % n_apd_ if n_apd_ == len(arsip_u_) else
-                            "arsip HP %d cluster + KMZ desain APD %d desain" % (len(arsip_u_) - n_apd_, n_apd_))
+                        n_ard_ = sum(1 for a_ in arsip_u_ if a_[1] == _lintas.ARSIP_DESAIN_TANDA)    # 3.15.65
+                        n_ars_ = len(arsip_u_) - n_apd_ - n_ard_
+                        sumber_ = ("arsip HP, %d cluster" % len(arsip_u_)) if not (n_apd_ or n_ard_) else " + ".join(
+                            x_ for x_ in ("arsip HP %d cluster" % n_ars_ if n_ars_ else "",
+                                          "KMZ desain APD %d desain" % n_apd_ if n_apd_ else "",
+                                          "arsip desain tim %d desain" % n_ard_ if n_ard_ else "") if x_)
+                        n_apd_ = n_apd_ + n_ard_
                         if cn["dup"]:
                             s4.setdefault("dup_items", []).append(
                                 "%d HP sama dengan cluster yang sudah dicek sebelumnya (%s)" % (cn["dup"], sumber_))
@@ -9710,11 +9739,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         if cn["dup"]:
                             s4.setdefault("dup_items", []).append(
                                 "%d HP sama dengan cluster saudara (lintas cluster, dibandingkan dengan %d cluster%s)"
-                                % (cn["dup"], len(cres["used"]),
-                                   (" + arsip HP %d cluster" % len(arsip_u_)) if arsip_u_ else ""))
+                                % (cn["dup"], len(cres["used"]), _sumber_arsip(arsip_u_)))
                         else:
                             s4.setdefault("dup_scope", []).append("lintas %d cluster saudara%s" % (
-                                len(cres["used"]), (" + arsip HP %d cluster" % len(arsip_u_)) if arsip_u_ else ""))
+                                len(cres["used"]), _sumber_arsip(arsip_u_)))
                         if cn["id"]:
                             s4["idc"] = "%d ID cluster dipakai juga oleh cluster lain" % cn["id"]
                         t4 = std4_text(s4)

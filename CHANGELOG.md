@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.65
+
+Team design archive: the shared design folder (Google Drive folder 'FTTH IOH' with <CITY>\<ID>_<name> folders holding the APD KMZ and the design HPDB, found automatically under Google Drive for desktop, a mirrored or downloaded copy, or a path listed in ARSIP_DESAIN.txt in the reference folder) is now compared for duplicate homepasses. Design folders of the same city within 2 km are read with the same reader and pairing rules as neighbouring clusters (homepass duplicates only) and are kept in a local index, so each design folder is read once and again only when its files change; once compared, that older design no longer counts as 'not compared'. Other rules unchanged.
+
 ## 3.15.64
 
 When the HPDB coordinates are not this cluster's location (almost no HPDB row has a KMZ homepass partner and the HPDB points lie more than 500 m from the KMZ homepass points, e.g. coordinates copied from another cluster), the location checks - own service boundary and its status, homepasses outside the service boundary, existing FDTs for colocation and older Design Lite designs - now use the KMZ homepass points (the survey location) instead of the wrong HPDB location. The HPDB coordinate findings themselves are unchanged. An APD design KMZ (file name '<ID>_APD...kmz', with an HP folder) placed in the reference folder, in its APD/DESAIN subfolder or in the folder holding the cluster folder is now compared for duplicate homepasses, with the same pairing rules as the HP archive; once compared, that older design no longer counts as 'not compared'. Other rules unchanged.
