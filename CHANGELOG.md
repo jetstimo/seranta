@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.69
+
+Team design archive on Google Drive is always read in its latest state: nearby design folders are listed again at every check and files whose content was replaced in place are detected and read again. Design folders without a numeric cluster ID, designs inside grouping or year folders and files in subfolders are now found; a newer UPDATE/REV subfolder is used, an 'Old Ver' subfolder never replaces the current files. Seranta Web can read the same Drive folder directly from its link. Detection rules are unchanged.
+
 ## 3.15.68
 
 Team design archive: the cluster's city is also taken from the HPDB CITY column (already checked against FINDIM), so clusters whose folder and HPDB names carry no city are matched too. A city folder spelled slightly differently (for example 'LHOKSUMAWE' for Kota Lhokseumawe) is recognised when no exact name matches. Detection rules are unchanged.
