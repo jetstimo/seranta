@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.70"
+__version__ = "3.15.71"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -10654,7 +10654,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 if ii_:
                                     lewat_big_.add(min(ii_, key=lambda i_: (poles[i_].x() - x_["lon"]) ** 2 +
                                                        (poles[i_].y() - x_["lat"]) ** 2))
-                    dijalan_, seberang_ = [], []
+                    dijalan_, seberang_, sek_na_ = [], [], 0
                     if bool(qcp("tiang_di_jalan_besar", True)):
                         dijalan_ = _osm.tiang_di_jalan([(i_, (poles[i_].x(), poles[i_].y())) for i_ in range(len(poles))
                                                         if kinds[i_] != "existing"], roads_, kx_o, ky_o, lewat_big_)
@@ -10668,6 +10668,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                             hid_ = r_[iid] if iid is not None and r_[iid] else "HP %d" % (k_ + 1)
                             hp_l_.append(("%s (baris %d HPDB)" % (hid_, meta[k_][0]), (p_.x(), p_.y())))
                         seberang_ = _osm.drop_menyeberang(hp_l_, tl_, roads_, kx_o, ky_o, hp_max)
+                        if bool(qcp("drop_menyeberang_jalan_sekunder", True)):
+                            # 3.15.71: jalan sekunder (OSM secondary) yang nyatanya lebar, sisi tiang dibuktikan dari denah
+                            lo_ = locals()
+                            bg_, kxa_, kya_ = lo_.get("_bld_get_"), lo_.get("_kx_a"), lo_.get("_ky_a")
+
+                            def _cincin_():
+                                bo_ = bg_() if bg_ else None
+                                return [[(x_ / kxa_, y_ / kya_) for x_, y_ in rg_] for rg_, _bb in bo_.rings] if bo_ else None
+                            sek_, sek_na_ = _osm.drop_menyeberang_sekunder(
+                                hp_l_, tl_, roads_, kx_o, ky_o, hp_max, _cincin_, {s_["hp"] for s_ in seberang_})
+                            seberang_ = seberang_ + sek_
 
                     def _wd(x_):
                         d_ = []
@@ -10835,7 +10846,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         alt_ = (" Tiang terdekat di sisi rumah ini: %s %.0f m (> %.0f m) - perlu tiang di sisi ini."
                                 % (s_["sisi"][0], s_["sisi"][1], hp_max)) if s_.get("sisi") else \
                             " Tidak ada tiang di sisi rumah ini - perlu tiang/jalur di sisi ini."
-                        jn_ = {"besar": "JALAN BESAR", "tol": "JALAN TOL", "rel": "REL KERETA"}[s_["kind"]]
+                        jn_ = {"besar": "JALAN BESAR", "tol": "JALAN TOL", "rel": "REL KERETA", "sedang": "JALAN BESAR"}[s_["kind"]]
+                        if s_.get("lebar"):
+                            alt_ += (" Jalan sekunder, jarak antar bangunan di kiri-kanan jalan +-%.0f m (denah bangunan)."
+                                     % s_["lebar"])
                         qc.append((QgsPointXY(s_["lon"], s_["lat"]), "HP_DROP_MENYEBERANG_JALAN_BESAR",
                                    "%s: semua tiang dalam jangkauan drop %.0f m ada di SEBERANG %s %s (terdekat %s, %s, "
                                    "%.0f m); tikor %.6f, %.6f; data %s. Kabel drop tidak boleh menyeberangi %s: "
@@ -11084,6 +11098,9 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                         rep.append("  - [%s] tiang baru %s di badan/bahu jalan besar %s: %.1f m dari as (batas %.1f m), "
                                    "tikor %.6f, %.6f" % ("CEK", names[t_["pole"]] or "-", t_["name"], t_["d"], t_["batas"],
                                                         t_["lat"], t_["lon"]))
+                    if sek_na_:
+                        rep.append("  - [i]     %d HP menurut garis peta di seberang jalan sekunder, tetapi tidak terbukti dari denah "
+                                   "bangunan (jalan < 10 m, satu sisi tanpa bangunan, atau denah tidak ada): bukan temuan" % sek_na_)
                     if seberang_:
                         rep.append("  - [ERROR] %d HP drop menyeberang jalan besar/tol/rel (tiang di sisinya sendiri tidak "
                                    "ada dalam %.0f m):" % (len(seberang_), hp_max))

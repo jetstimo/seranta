@@ -1079,3 +1079,11 @@ Yang dinilai adalah 'rumah belum terbukti tidak dobel', BUKAN tebakan rumah mana
 kabel saja hanya tepat 14% untuk menebak HP dobel, dan penanda ini juga muncul di 20 dari 84 pasangan cluster tetangga yang
 normal. Akibatnya reject ini bisa muncul pada cluster yang rumahnya ternyata tidak dobel; reject hilang sendiri setelah strand
 lama dibandingkan. Korpus uji 3.15.61 -> 3.15.62: lihat HASIL_BEDA_3.15.61_3.15.62.json.
+
+## 3.15.71 - Drop menyeberang jalan sekunder (kasus MEKARMUKTI RW 010, 22 Des 2026)
+
+HP_DROP_MENYEBERANG_JALAN_BESAR juga berlaku untuk jalan OSM secondary yang jarak antar bangunan di kiri-kanannya >= 10 m.
+Garis as OSM bisa meleset beberapa meter, maka as dikoreksi ke tengah koridor bangunan (denah bangunan, +-20 m dari tiang),
+tiang harus > 1 m dari as terkoreksi, dan jarak tegak lurus tiang-rumah >= 10 m (perkerasan 7 m + bahu 2 m + galat 1 m).
+Tanpa denah bangunan = catatan di laporan, bukan reject. Jalan tertiary/desa tidak dinilai. Ini keputusan pengguna, bukan
+kutipan peraturan. Saklar profil: drop_menyeberang_jalan_sekunder.

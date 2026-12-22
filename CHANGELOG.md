@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.71
+
+A home whose every pole within the drop limit is across a wide secondary road (OSM secondary, at least 10 m between the buildings on both sides) is now a reject reason too, like main roads since 3.15.51 (HP_DROP_MENYEBERANG_JALAN_BESAR). The mapped road axis can be off by several metres, so the side of each pole is checked against building footprints; without footprints it is only a note. Village (tertiary) roads are not judged. Other rules unchanged.
+
 ## 3.15.70
 
 Team design archive on Google Drive: when two design folders in one place have exactly the same name, both are now read (before, one of them was skipped). Detection rules are unchanged.

@@ -1221,6 +1221,175 @@ def drop_menyeberang(hps, poles, roads, kx, ky, lim):
     return out
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# 3.15.71 (kasus BANDUNG BARAT MEKARMUKTI RW 010, 22 Des 2026; keputusan pengguna: reject): drop menyeberang JALAN
+# SEKUNDER (OSM secondary = jalan kolektor/provinsi) yang nyatanya lebar. Garis as OSM jalan 2 lajur bisa meleset 3-5 m
+# (kasus ini: tiang di tepi timur jalan hanya 0,2-3 m dari garis), jadi sisi tiang TIDAK boleh ditentukan dari garis itu saja:
+#   1. as jalan dikoreksi ke tengah koridor antar bangunan di kiri-kanan jalan (pita kosong bangunan, denah bangunan);
+#   2. jalan harus benar-benar lebar: jarak antar bangunan >= KORIDOR_MIN_M;
+#   3. jarak tegak lurus tiang-rumah >= perkerasan 7 m + bahu 2 m + galat 1 m = 10 m;
+#   4. tiang harus > SISI_PASTI_M dari as terkoreksi (di tengah = sisi tidak pasti, tidak dituduh).
+# Bukti tidak lengkap = bukan temuan. Jalan tertiary/desa tidak dinilai.
+HW_SEKUNDER = ("secondary", "secondary_link")
+KORIDOR_SISI_M = 20.0      # panjang jalan yang dinilai di kiri-kanan tiang
+KORIDOR_JAUH_M = 25.0      # lebar yang diperiksa dari garis as ke tiap sisi
+KORIDOR_LANGKAH_M = 0.5
+KORIDOR_MELESET_M = 3.0    # garis as boleh masuk ke bangunan paling jauh sekian
+KORIDOR_MIN_M = 10.0
+SEKUNDER_TIANG_M = 12.0
+SISI_PASTI_M = 1.0
+
+
+def _kaki(p, pm):
+    """Titik terdekat di garis pm -> (jarak, titik kaki, arah satuan ruas)."""
+    best = None
+    for c, d in zip(pm, pm[1:]):
+        dx, dy = d[0] - c[0], d[1] - c[1]
+        n = math.hypot(dx, dy)
+        if n < 1e-6:
+            continue
+        t = max(0.0, min(1.0, ((p[0] - c[0]) * dx + (p[1] - c[1]) * dy) / (n * n)))
+        q = (c[0] + t * dx, c[1] + t * dy)
+        e = math.hypot(p[0] - q[0], p[1] - q[1])
+        if best is None or e < best[0]:
+            best = (e, q, (dx / n, dy / n))
+    return best
+
+
+def koridor(F, u, rings):
+    """Koridor jalan di titik F (arah u) = pita kosong bangunan yang memuat / paling dekat garis as. Tiap 2 m sepanjang
+    +-KORIDOR_SISI_M dipotong tegak lurus; geseran yang <= 10 % potongannya kena bangunan = kosong. Tidak bergantung pada
+    letak garis as (garis yang meleset ke atas rumah tetap menemukan pita jalan yang sama).
+    -> (geser as ke tengah pita sepanjang normal kiri, lebar pita) atau None bila pita tidak dibatasi bangunan di 2 sisi."""
+    nv = (-u[1], u[0])
+    m = int(round(KORIDOR_JAUH_M / KORIDOR_LANGKAH_M))
+    n = int(KORIDOR_SISI_M // 2)
+    isi = [0] * (2 * m + 1)
+    lok = []
+    for ring in rings:
+        r = [((x - F[0]) * u[0] + (y - F[1]) * u[1], (x - F[0]) * nv[0] + (y - F[1]) * nv[1]) for x, y in ring]
+        if r[0] != r[-1]:
+            r.append(r[0])
+        if min(p[0] for p in r) <= KORIDOR_SISI_M and max(p[0] for p in r) >= -KORIDOR_SISI_M and \
+                min(p[1] for p in r) <= KORIDOR_JAUH_M and max(p[1] for p in r) >= -KORIDOR_JAUH_M:
+            lok.append(r)
+    for k in range(-n, n + 1):
+        s = 2.0 * k + 0.01
+        kena = set()
+        for r in lok:
+            v = sorted(a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0]) for a, b in zip(r, r[1:])
+                       if (a[0] <= s) != (b[0] <= s))
+            for lo, hi in zip(v[::2], v[1::2]):
+                kena.update(range(max(-m, int(math.ceil(lo / KORIDOR_LANGKAH_M))),
+                                  min(m, int(math.floor(hi / KORIDOR_LANGKAH_M))) + 1))
+        for q in kena:
+            isi[q + m] += 1
+    lim = 0.10 * (2 * n + 1)
+    pita, a = [], None
+    for q in range(2 * m + 2):
+        kosong = q <= 2 * m and isi[q] <= lim
+        if kosong and a is None:
+            a = q
+        elif not kosong and a is not None:
+            if a > 0 and q <= 2 * m:                       # dibatasi bangunan di kedua sisi
+                lo, hi = (a - 1 - m) * KORIDOR_LANGKAH_M, (q - m) * KORIDOR_LANGKAH_M
+                pita.append((max(0.0, lo, -hi), lo, hi))
+            else:
+                pita.append((max(0.0, (a - m) * KORIDOR_LANGKAH_M, -(q - 1 - m) * KORIDOR_LANGKAH_M), None, None))
+            a = None
+    pita = [t for t in pita if t[1] is None or t[2] - t[1] >= 2 * LAJUR_M]
+    if not pita:
+        return None
+    d, lo, hi = min(pita, key=lambda t: t[0])
+    if lo is None or d > KORIDOR_MELESET_M:
+        return None
+    return (lo + hi) / 2.0, hi - lo
+
+
+def drop_menyeberang_sekunder(hps, poles, roads, kx, ky, lim, bangunan, sudah=()):
+    """Seperti drop_menyeberang untuk jalan sekunder. bangunan: fungsi -> daftar cincin [(lon, lat)] atau None (dipanggil
+    hanya bila ada calon). -> (temuan, jumlah HP yang menurut garis as mentah di seberang tetapi tidak terbukti dari denah)."""
+    rs = [t for t in _rs(roads, ("sedang",), kx, ky) if t[0].get("hw") in HW_SEKUNDER]
+    if not rs:
+        return [], 0
+    besar = _rs(roads, DROP_KINDS, kx, ky)
+    pm_ = [(nm, (p[0] * kx, p[1] * ky), asal) for nm, p, asal in poles]
+    calon = []
+    for hid, q in hps:
+        if hid in sudah:
+            continue
+        Q = (q[0] * kx, q[1] * ky)
+        kj = [(k[0], r, pm, k) for r, pm, bb in rs
+              if bb[0] - lim <= Q[0] <= bb[2] + lim and bb[1] - lim <= Q[1] <= bb[3] + lim
+              for k in (_kaki(Q, pm),) if k and k[0] <= lim]
+        if not kj:
+            continue
+        cand = sorted((math.hypot(P[0] - Q[0], P[1] - Q[1]), nm, asal, P) for nm, P, asal in pm_)
+        dalam = [c for c in cand if c[0] <= lim]
+        if dalam:
+            calon.append((hid, q, Q, cand, dalam))
+    if not calon:
+        return [], 0
+    rings = memo = None
+
+    def lewat(Q, P):
+        """Jalan sekunder yang PASTI dilintasi tarikan Q-P, atau None."""
+        for r, pm, bb in rs:
+            k = _kaki(P, pm)
+            if not k or (k[0] > lim):
+                continue
+            nv = (-k[2][1], k[2][0])
+            g, lebar = memo.get((P, id(pm)), (0, 0))
+            if not lebar:
+                dekat = [rg for rg in rings if min(abs(x[0] - k[1][0]) + abs(x[1] - k[1][1]) for x in rg) < 90.0]
+                g, lebar = koridor(k[1], k[2], dekat) or (0.0, -1.0)
+                memo[(P, id(pm))] = (g, lebar)
+            if lebar < KORIDOR_MIN_M or (r.get("width") and float(r["width"]) < 2 * LAJUR_M):
+                continue
+            Q2 = (Q[0] - nv[0] * g, Q[1] - nv[1] * g)
+            P2 = (P[0] - nv[0] * g, P[1] - nv[1] * g)
+            kq, kp = _kaki(Q2, pm), _kaki(P2, pm)
+            if kp[0] <= SISI_PASTI_M or kq[0] <= setengah_badan(r):
+                continue
+            if kp[0] > SEKUNDER_TIANG_M and k[0] <= SEKUNDER_TIANG_M:
+                continue
+            if kq[0] + kp[0] < 2 * LAJUR_M + BAHU_M + GALAT_AS_M:
+                continue
+            if any(_x_strict(Q2, P2, c, d) for c, d in zip(pm, pm[1:])):
+                return r, lebar
+        return None
+
+    # tanpa denah: hanya hitung HP yang menurut garis as mentah semua tiangnya di seberang (dicatat, tidak dituduh)
+    mentah = [c for c in calon if all(_menyeberang(c[2], x[3], rs) or _menyeberang(c[2], x[3], besar) for x in c[4])]
+    rings = bangunan()
+    if not rings:
+        return [], len(mentah)
+    rings = [[(x * kx, y * ky) for x, y in rg] for rg in rings]
+    memo = {}
+    out = []
+    for hid, q, Q, cand, dalam in calon:
+        kena = []
+        for c in dalam:
+            w = lewat(Q, c[3])
+            if w is None:
+                b = _menyeberang(Q, c[3], besar)
+                w = (b, 0.0) if b is not None else None
+            if w is None:
+                kena = None
+                break
+            kena.append(w)
+        if not kena or not any(w[0]["kind"] == "sedang" for w in kena):
+            continue
+        r, lebar = next(w for w in kena if w[0]["kind"] == "sedang")
+        sisi = next(((c[1], c[0]) for c in cand if c[0] > lim and lewat(Q, c[3]) is None
+                     and _menyeberang(Q, c[3], besar) is None and _menyeberang(Q, c[3], rs) is None), None)
+        d0, nm0, asal0, _P = dalam[0]
+        out.append({"hp": hid, "lon": q[0], "lat": q[1], "tiang": nm0, "asal": asal0, "d": d0, "name": r["name"] or "-",
+                    "kind": "sedang", "sisi": sisi, "lebar": lebar})
+    kena_ = {o["hp"] for o in out}
+    return out, sum(1 for c in mentah if c[0] not in kena_)
+
+
 MENYUSURI_MIN_M = 30.0      # panjang jalur sejajar di pita badan/bahu jalan besar yang menandakan jalur MENYUSURI jalan raya
 
 
