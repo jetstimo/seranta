@@ -2473,6 +2473,25 @@ def _drive_tgl(s):
     return ""
 
 
+def _pisah_kembar(isi):
+    """3.15.70: Drive membolehkan dua folder bernama SAMA PERSIS di satu tempat; nama dipakai sebagai kunci, jadi dulu salah
+    satunya terlewat. Folder ber-id terkecil memakai nama aslinya, yang lain diberi akhiran id. Urutan daftar tetap."""
+    pertama, dilihat = {}, set()
+    for j, i, n, _t in isi:
+        if j == "folder":
+            pertama[n] = min(i, pertama.get(n, i))
+    out = []
+    for j, i, n, t in isi:
+        if j == "folder":
+            if i in dilihat:
+                continue
+            dilihat.add(i)
+            if pertama[n] != i:
+                n = "%s ~%s" % (n, i[:6])
+        out.append((j, i, n, t))
+    return out
+
+
 def _drive_daftar(fid):
     """Isi satu folder Drive publik -> (judul, [(jenis 'folder'|'file', id, nama, tgl)])."""
     import html
@@ -2495,7 +2514,7 @@ def _drive_daftar(fid):
             out.append(("file", d.group(1), nama, _drive_tgl(tg.group(1) if tg else "")))
     if not out and "flip-entries" not in t:
         raise RuntimeError("folder Drive tidak bisa dibuka tanpa login (cek pengaturan bagikan link)")
-    return judul, out
+    return judul, _pisah_kembar(out)
 
 
 def _drive_berkas(fid):

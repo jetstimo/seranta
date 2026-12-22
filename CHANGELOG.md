@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.70
+
+Team design archive on Google Drive: when two design folders in one place have exactly the same name, both are now read (before, one of them was skipped). Detection rules are unchanged.
+
 ## 3.15.69
 
 Team design archive on Google Drive is always read in its latest state: nearby design folders are listed again at every check and files whose content was replaced in place are detected and read again. Design folders without a numeric cluster ID, designs inside grouping or year folders and files in subfolders are now found; a newer UPDATE/REV subfolder is used, an 'Old Ver' subfolder never replaces the current files. Seranta Web can read the same Drive folder directly from its link. Detection rules are unchanged.
