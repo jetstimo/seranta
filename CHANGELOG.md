@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.72
+
+Old designs found near a cluster can now be compared automatically: when the team has set up its endorsement lookup in the reference folder, Seranta finds the as-built KMZ of each old design by its ID, reads the homes in it and checks them for duplicates. Whatever cannot be proven stays a finding, with the reason. Nothing changes for teams without that setting. New daily Funnel and Design Lite files are also prepared faster; the data read is identical.
+
 ## 3.15.71
 
 A home whose every pole within the drop limit is across a wide secondary road (OSM secondary, at least 10 m between the buildings on both sides) is now a reject reason too, like main roads since 3.15.51 (HP_DROP_MENYEBERANG_JALAN_BESAR). The mapped road axis can be off by several metres, so the side of each pole is checked against building footprints; without footprints it is only a note. Village (tertiary) roads are not judged. Other rules unchanged.

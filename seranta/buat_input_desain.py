@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.71"
+__version__ = "3.15.72"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -185,8 +185,17 @@ TAKE_OUT_RX = re.compile(r"\btake[\s_-]*out\b|\btakeout\b", re.IGNORECASE)
 ROUTE_RX = re.compile(r"\b(routes?|cables?|kabel|roads?|jalur|lines?)\b", re.IGNORECASE)
 
 
+_TAG = {}
+
+
 def _strip(tag):
-    return tag.rsplit("}", 1)[-1]
+    """Nama tag tanpa namespace. 3.15.72: diingat per nama (jutaan panggilan per Funnel/Design Lite, puluhan nama)."""
+    t = _TAG.get(tag)
+    if t is None:
+        t = tag.rsplit("}", 1)[-1]
+        if len(_TAG) < 5000:
+            _TAG[tag] = t
+    return t
 
 
 def kml_root(path):
@@ -427,7 +436,9 @@ def _ring_xy(el):
     try:
         # 3.15.49: jalur cepat (comprehension, tanpa try per titik) - hasil identik dengan loop di bawah untuk data yang
         # rapi; token rusak -> loop lama yang melewati token itu
-        ring = [(float(v[0]), float(v[1])) for v in (tok.split(",") for tok in txt.split())]
+        # 3.15.72: float & pasangan lewat map/zip (tingkat C), nilai sama persis
+        tok_ = [tok.split(",") for tok in txt.split()]
+        ring = list(zip(map(float, [v[0] for v in tok_]), map(float, [v[1] for v in tok_])))
     except (ValueError, IndexError):
         ring = None
     if ring is not None:
@@ -1379,6 +1390,45 @@ def _int(v):
         return None
 
 
+def _dl_placemark(path):
+    """3.15.72: (folder induk, elemen Placemark) satu per satu dari Design Lite; dipakai kedua pembaca di bawah."""
+    with _kml_stream(path) as src:
+        stack = []
+        for ev, el in ET.iterparse(src, events=("start", "end")):  # nosec B314
+            t = _strip(el.tag)
+            if t != "Folder" and t != "Placemark" and t != "name":
+                continue
+            if ev == "start":
+                if t == "Folder":
+                    stack.append(None)
+            elif t == "name":
+                if stack and stack[-1] is None:
+                    stack[-1] = (el.text or "").strip()
+            elif t == "Folder":
+                stack.pop()
+                el.clear()
+            else:
+                yield [f for f in stack if f], el
+                el.clear()
+
+
+def _dl_kabel(fold, el, extent, out):
+    if not any(DL_SKIP_RX.search(f) for f in fold):
+        design = next((f for f in fold if DESIGN_RX.search(f)), "")
+        for g in el.iter():
+            if _strip(g.tag) != "LineString":
+                continue
+            pts = []
+            for tok in " ".join(x.text or "" for x in g.iter() if _strip(x.tag) == "coordinates").split():
+                v = tok.split(",")
+                if len(v) >= 2:
+                    pts.append((float(v[0]), float(v[1])))
+            if len(pts) >= 2:
+                bb = _bbox(pts)
+                if bb[2] >= extent[0] and bb[0] <= extent[2] and bb[3] >= extent[1] and bb[1] <= extent[3]:
+                    out.append({"kind": "cable", "design": design, "coords": pts, "bb": bb})
+
+
 @_tahan_awalan
 def read_dl_cables(paths, extent, feedback=None):
     """3.15.8: garis kabel Design Lite per desain (folder DROP/REJECT dilewati). Dipakai untuk mengenali area yang sudah
@@ -1386,34 +1436,8 @@ def read_dl_cables(paths, extent, feedback=None):
     berisi FDT + kabel 24D). -> [dict(kind='cable', design, coords, bb)]"""
     out = []
     for path in paths:
-        with _kml_stream(path) as src:
-            stack = []
-            for ev, el in ET.iterparse(src, events=("start", "end")):  # nosec B314
-                t = _strip(el.tag)
-                if ev == "start" and t == "Folder":
-                    stack.append(None)
-                elif ev == "end" and t == "name" and stack and stack[-1] is None:
-                    stack[-1] = (el.text or "").strip()
-                elif ev == "end" and t == "Folder":
-                    stack.pop()
-                    el.clear()
-                elif ev == "end" and t == "Placemark":
-                    fold = [f for f in stack if f]
-                    if not any(DL_SKIP_RX.search(f) for f in fold):
-                        design = next((f for f in fold if DESIGN_RX.search(f)), "")
-                        for g in el.iter():
-                            if _strip(g.tag) != "LineString":
-                                continue
-                            pts = []
-                            for tok in " ".join(x.text or "" for x in g.iter() if _strip(x.tag) == "coordinates").split():
-                                v = tok.split(",")
-                                if len(v) >= 2:
-                                    pts.append((float(v[0]), float(v[1])))
-                            if len(pts) >= 2:
-                                bb = _bbox(pts)
-                                if bb[2] >= extent[0] and bb[0] <= extent[2] and bb[3] >= extent[1] and bb[1] <= extent[3]:
-                                    out.append({"kind": "cable", "design": design, "coords": pts, "bb": bb})
-                    el.clear()
+        for fold, el in _dl_placemark(path):
+            _dl_kabel(fold, el, extent, out)
     return out
 
 
@@ -1453,6 +1477,56 @@ def route_overlap(segs, cables, tol_m=5.0, step_m=2.0):
     return total, hit
 
 
+def _dl_titik(fold, el, extent, out):
+    pt = None
+    if not any(DL_SKIP_RX.search(f) for f in fold):
+        for g in el.iter():
+            if _strip(g.tag) == "Point":
+                txt = " ".join(x.text or "" for x in g.iter() if _strip(x.tag) == "coordinates")
+                v = txt.split()[0].split(",") if txt.split() else []
+                if len(v) >= 2:
+                    pt = (float(v[0]), float(v[1]))
+                break
+    if pt and extent[0] <= pt[0] <= extent[2] and extent[1] <= pt[1] <= extent[3]:
+        d = {}
+        for x in el.iter():
+            xt = _strip(x.tag)
+            if xt == "SimpleData":
+                d[x.get("name")] = (x.text or "").strip()
+            elif xt == "Data":
+                d[x.get("name")] = "".join(v.text or "" for v in x if _strip(v.tag) == "value").strip()
+        nm = ""
+        for c in el:
+            if _strip(c.tag) == "name":
+                nm = (c.text or "").strip()
+        code = _dl_code(d, nm)
+        spl = SPL_RX.match(d.get("SPLITTERS", "") or "")
+        leaf = " ".join(fold[-2:]).upper()
+        is_fdt = not re.search(r"-D\d", code) and (
+            re.search(r"-H\d+$", code) or (spl and re.search(r"\bFDT\b", leaf)))
+        mfat = re.match(r"^(.+?-H\d+)-D\d+-\d+$", code) if not is_fdt else None
+        if mfat:
+            out.append({"kind": "fat", "code": code, "fdt": mfat.group(1), "x": pt[0], "y": pt[1],
+                        "prem": _int(d.get("PREMISES"))})
+        elif not is_fdt and DL_HP_RX.search(" ".join(fold[-1:])):
+            out.append({"kind": "hp", "x": pt[0], "y": pt[1], "name": nm})
+        elif not is_fdt and DL_POLE_RX.search(" ".join(fold[-1:])):
+            out.append({"kind": "pole", "x": pt[0], "y": pt[1], "name": nm, "folder": fold[-1]})
+        if is_fdt:
+            colo = ""
+            for k, v in d.items():
+                if re.sub(r"[^A-Z]", "", (k or "").upper()).startswith("COLO") and v not in ("", "-"):
+                    colo = v
+            design = next((f for f in fold if DESIGN_RX.search(f)),
+                          fold[-3] if len(fold) >= 3 else (fold[-1] if fold else ""))
+            out.append({"kind": "fdt", "code": code, "x": pt[0], "y": pt[1],
+                        "spl": int(spl.group(1)) if spl else None,
+                        "ratio": int(spl.group(2)) if spl else None,
+                        "prem": _int(d.get("PREMISES")), "colo": colo,
+                        "design": design, "city": fold[2] if len(fold) > 2 else "",
+                        "grp": fold[1] if len(fold) > 1 else ""})
+
+
 @_tahan_awalan
 def read_design_lite(paths, extent, feedback=None):
     """Titik FDT existing di Design Lite yang berada di dalam `extent`.
@@ -1462,68 +1536,22 @@ def read_design_lite(paths, extent, feedback=None):
     for path in paths:
         if feedback:
             feedback.pushInfo("Reading existing network: %s" % os.path.basename(path))
-        with _kml_stream(path) as src:
-            stack = []
-            for ev, el in ET.iterparse(src, events=("start", "end")):  # nosec B314
-                t = _strip(el.tag)
-                if ev == "start" and t == "Folder":
-                    stack.append(None)
-                elif ev == "end" and t == "name" and stack and stack[-1] is None:
-                    stack[-1] = (el.text or "").strip()
-                elif ev == "end" and t == "Folder":
-                    stack.pop()
-                    el.clear()
-                elif ev == "end" and t == "Placemark":
-                    fold = [f for f in stack if f]
-                    pt = None
-                    if not any(DL_SKIP_RX.search(f) for f in fold):
-                        for g in el.iter():
-                            if _strip(g.tag) == "Point":
-                                txt = " ".join(x.text or "" for x in g.iter() if _strip(x.tag) == "coordinates")
-                                v = txt.split()[0].split(",") if txt.split() else []
-                                if len(v) >= 2:
-                                    pt = (float(v[0]), float(v[1]))
-                                break
-                    if pt and extent[0] <= pt[0] <= extent[2] and extent[1] <= pt[1] <= extent[3]:
-                        d = {}
-                        for x in el.iter():
-                            xt = _strip(x.tag)
-                            if xt == "SimpleData":
-                                d[x.get("name")] = (x.text or "").strip()
-                            elif xt == "Data":
-                                d[x.get("name")] = "".join(v.text or "" for v in x if _strip(v.tag) == "value").strip()
-                        nm = ""
-                        for c in el:
-                            if _strip(c.tag) == "name":
-                                nm = (c.text or "").strip()
-                        code = _dl_code(d, nm)
-                        spl = SPL_RX.match(d.get("SPLITTERS", "") or "")
-                        leaf = " ".join(fold[-2:]).upper()
-                        is_fdt = not re.search(r"-D\d", code) and (
-                            re.search(r"-H\d+$", code) or (spl and re.search(r"\bFDT\b", leaf)))
-                        mfat = re.match(r"^(.+?-H\d+)-D\d+-\d+$", code) if not is_fdt else None
-                        if mfat:
-                            out.append({"kind": "fat", "code": code, "fdt": mfat.group(1), "x": pt[0], "y": pt[1],
-                                        "prem": _int(d.get("PREMISES"))})
-                        elif not is_fdt and DL_HP_RX.search(" ".join(fold[-1:])):
-                            out.append({"kind": "hp", "x": pt[0], "y": pt[1], "name": nm})
-                        elif not is_fdt and DL_POLE_RX.search(" ".join(fold[-1:])):
-                            out.append({"kind": "pole", "x": pt[0], "y": pt[1], "name": nm, "folder": fold[-1]})
-                        if is_fdt:
-                            colo = ""
-                            for k, v in d.items():
-                                if re.sub(r"[^A-Z]", "", (k or "").upper()).startswith("COLO") and v not in ("", "-"):
-                                    colo = v
-                            design = next((f for f in fold if DESIGN_RX.search(f)),
-                                          fold[-3] if len(fold) >= 3 else (fold[-1] if fold else ""))
-                            out.append({"kind": "fdt", "code": code, "x": pt[0], "y": pt[1],
-                                        "spl": int(spl.group(1)) if spl else None,
-                                        "ratio": int(spl.group(2)) if spl else None,
-                                        "prem": _int(d.get("PREMISES")), "colo": colo,
-                                        "design": design, "city": fold[2] if len(fold) > 2 else "",
-                                        "grp": fold[1] if len(fold) > 1 else ""})
-                    el.clear()
+        for fold, el in _dl_placemark(path):
+            _dl_titik(fold, el, extent, out)
     return out
+
+
+@_tahan_awalan
+def _baca_dl_dua(paths, extent, feedback=None):
+    """3.15.72: isi read_design_lite dan read_dl_cables dari SATU kali baca (dulu berkas harian dibaca dua kali)."""
+    titik, kabel = [], []
+    if feedback:
+        feedback.pushInfo("Reading existing network: %s" % ", ".join(os.path.basename(p) for p in paths))
+    for path in paths:
+        for fold, el in _dl_placemark(path):
+            _dl_titik(fold, el, extent, titik)
+            _dl_kabel(fold, el, extent, kabel)
+    return titik, kabel
 
 
 # ---------- Profil proyek: angka diambil dari config desain otomatis (.sdproj) tim ----------
@@ -1587,7 +1615,7 @@ def design_cluster_name(design):
 # ---------- Cache data referensi harian (Funnel / Design Lite / Feeder) ----------
 # File harian dibaca penuh SEKALI per tanggal-versi, lalu disimpan per tile 0,2 derajat (~22 km).
 # Run berikutnya (cluster lain, batch, rekan setim di laptop sama) hanya membuka tile di sekitar cluster.
-_CACHE_VER = 7     # 3.15.42: deret titik ringkas ({"__p__": [...]}) + gzip level 1
+_CACHE_VER = 8     # 3.15.72: deret titik biner ({"__b__": base64 float64}); v7 = {"__p__": [...]} + gzip level 1
 _TILE = 0.2
 _WORLD = (-180.0, -90.0, 180.0, 90.0)
 
@@ -1640,6 +1668,8 @@ def _rec_bb(r):
 
 _ANGKA = (float, int)
 from itertools import chain as _chain  # noqa: E402
+from array import array as _larik  # noqa: E402
+import base64 as _b64  # noqa: E402
 
 
 def _jenc(o):
@@ -1658,6 +1688,8 @@ def _jenc(o):
         if o and set(map(type, o)) == {tuple} and set(map(len, o)) == {2}:
             flat = list(_chain.from_iterable(o))
             if set(map(type, flat)) == {float}:
+                if len(flat) >= 16:          # 3.15.72: float64 apa adanya, tanpa ubah ke teks dan kembali
+                    return {"__b__": _b64.b64encode(_larik("d", flat).tobytes()).decode("ascii")}
                 return {"__p__": flat}
         return [_jenc(v) for v in o]
     if t is float or t is int or t is str or o is None:
@@ -1674,6 +1706,13 @@ def _jenc(o):
 
 
 def _jdec(d):
+    if len(d) != 1:
+        return d
+    if "__b__" in d:
+        v = _larik("d")
+        v.frombytes(_b64.b64decode(d["__b__"]))
+        it = iter(v)
+        return list(zip(it, it))
     if "__p__" in d and len(d) == 1:
         it = iter(d["__p__"])
         return list(zip(it, it))
@@ -1687,7 +1726,8 @@ def _jdec(d):
 def _jdump(obj, path, gz=False):
     import gzip
     import json
-    s = json.dumps(_jenc(obj), separators=(",", ":"))   # dumps = encoder C (dump selalu Python murni, lambat)
+    # dumps = encoder C (dump selalu Python murni, lambat); str = sudah JSON (3.15.72)
+    s = obj if isinstance(obj, str) else json.dumps(_jenc(obj), separators=(",", ":"))
     if gz:
         # 3.15.42: kompresi level 1 (dulu bawaan 9: 66 detik untuk cache Funnel EXISTING, kini +-4 detik; berkas +-10%
         # lebih besar). Isi setelah dibuka sama persis, jadi pembacaan cache dan hasil QC tidak berubah.
@@ -1718,7 +1758,51 @@ def _sumber_arsip(arsip_u):
                                " + arsip desain tim %d desain" % n_ard if n_ard else "") if x)
 
 
+class _tanpa_gc(object):
+    """3.15.72: jeda pengumpul sampah siklik saat jutaan titik dibuat / dibaca (tanpa siklus; memori tetap dilepas lewat
+    hitungan rujukan). Hanya kecepatan, isi data tidak berubah."""
+    def __enter__(self):
+        import gc
+        self._aktif = gc.isenabled()
+        gc.disable()
+
+    def __exit__(self, *a):
+        import gc
+        if self._aktif:
+            gc.enable()
+        return False
+
+
+def _cache_bangun(d, path, recs):
+    """Tulis satu cache tile (folder sementara lalu ganti nama)."""
+    import json
+    import shutil
+    tiles = {}
+    for i, r in enumerate(recs):
+        r["_id"] = i
+        teks = json.dumps(_jenc(r), separators=(",", ":"))
+        for t in _tile_keys(_rec_bb(r)):
+            tiles.setdefault(t, []).append(teks)
+    tmp = d + ".tmp%d" % os.getpid()
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    try:
+        for t, lst in tiles.items():
+            _jdump("[%s]" % ",".join(lst), os.path.join(tmp, t + ".json.gz"), gz=True)
+        _jdump({"tiles": sorted(tiles), "n": len(recs), "src": path}, os.path.join(tmp, "index.json"))
+        shutil.rmtree(d, ignore_errors=True)
+        os.replace(tmp, d)
+    finally:
+        # 3.15.8: folder sementara tidak boleh tertinggal bila penulisan gagal (dulu tersisa funnel_*.tmp<pid>)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def cached_read(kind, path, extent, parser, feedback=None):
+    with _tanpa_gc():
+        return _cached_read(kind, path, extent, parser, feedback)
+
+
+def _cached_read(kind, path, extent, parser, feedback=None):
     """Baca `path` lewat cache tile. `parser(paths, extent, feedback)` -> list dict (punya bb atau x/y)."""
     import shutil
     try:
@@ -1729,24 +1813,19 @@ def cached_read(kind, path, extent, parser, feedback=None):
             if feedback:
                 feedback.pushInfo("Building %s cache (once per file version; later runs are much faster): %s"
                                   % (kind, os.path.basename(path)))
-            recs = parser([path], _WORLD, feedback)
-            tiles = {}
-            for i, r in enumerate(recs):
-                r["_id"] = i
-                for t in _tile_keys(_rec_bb(r)):
-                    tiles.setdefault(t, []).append(r)
-            tmp = d + ".tmp%d" % os.getpid()
-            shutil.rmtree(tmp, ignore_errors=True)
-            os.makedirs(tmp)
-            try:
-                for t, lst in tiles.items():
-                    _jdump(lst, os.path.join(tmp, t + ".json.gz"), gz=True)
-                _jdump({"tiles": sorted(tiles), "n": len(recs), "src": path}, os.path.join(tmp, "index.json"))
-                shutil.rmtree(d, ignore_errors=True)
-                os.replace(tmp, d)
-            finally:
-                # 3.15.8: folder sementara tidak boleh tertinggal bila penulisan gagal (dulu tersisa funnel_*.tmp<pid>)
-                shutil.rmtree(tmp, ignore_errors=True)
+            if kind in ("designlite", "dlcable"):
+                # 3.15.72: Design Lite dibaca sekali; cache pasangannya ikut dibuat bila belum ada
+                titik_, kabel_ = _baca_dl_dua([path], _WORLD, feedback)
+                recs, lain_, kind2_ = (titik_, kabel_, "dlcable") if kind == "designlite" else (kabel_, titik_, "designlite")
+                try:
+                    d2_ = _cache_dir_for(kind2_, path)
+                    if not os.path.exists(os.path.join(d2_, "index.json")):
+                        _cache_bangun(d2_, path, lain_)
+                except Exception as e_d2:
+                    _log.note(e_d2)              # dibuat nanti saat dibutuhkan
+            else:
+                recs = parser([path], _WORLD, feedback)
+            _cache_bangun(d, path, recs)
             # bersihkan cache lama untuk file sejenis (> 10 hari) dan folder sementara yatim (QGIS ditutup saat cache
             # sedang dibangun) yang berumur > 1 jam
             import time
@@ -8820,6 +8899,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         rep.append("")
         banding_ids_ = None     # 3.15.60: ID cluster yang HP-nya ikut dibandingkan (None = cek lintas cluster tidak jalan)
         banding_nama_ = []      # 3.15.60: nama cluster pembanding (saudara tanpa ID, mis. KMZ 1 PIC yang dipecah per area)
+        endo_info_ = {}         # 3.15.72: {ID desain lama: hasil pencarian Link Endorsment}
         banding_n_ = None       # 3.15.61: (cluster saudara dibandingkan, entri arsip HP) - None = cek lintas cluster tidak jalan
         if opt.get("cross", True):
             feedback.setProgressText("Cross-cluster check")
@@ -8837,6 +8917,30 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 sib_dirs = _lintas.sibling_dirs(
                     outdir, (lambda d_: bool(hpdb_candidates(d_)) or bool(kmz_candidates(d_))) if kmz_only
                     else (lambda d_: bool(hpdb_candidates(d_))), extra=[opt.get("cross_dir") or ""])
+                # 3.15.72: pencarian Link Endorsment desain lama dimulai di sini (jaringan, latar belakang)
+                endo_siap_, endo_awal_ = False, None
+                try:
+                    from . import endorsement as _endo
+                    ref_en_ = funnel_dir if funnel_dir and os.path.isdir(funnel_dir) else ""
+                    if _endo.setelan(ref_en_)[0]:
+                        dl_en_ = [t_[0] for t_ in latest_per_kind(ref_files(ref_en_, "designlite"))]
+
+                        def _kabel_en(did_, bb_):
+                            c_ = []
+                            for fp_ in dl_en_:
+                                c_.extend(cached_read("dlcable", fp_, (bb_[0] - 0.002, bb_[1] - 0.002, bb_[2] + 0.002,
+                                                                       bb_[3] + 0.002), read_dl_cables, feedback))
+                            if not did_:
+                                return c_
+                            return [k_ for k_ in c_ if did_ in _lintas.ID_RX.findall(k_.get("design") or "")]
+                        bb_en_ = (min(h_[0] for h_ in hp_xy_lok_), min(h_[1] for h_ in hp_xy_lok_),
+                                  max(h_[0] for h_ in hp_xy_lok_), max(h_[1] for h_ in hp_xy_lok_))
+                        cab_en_ = _kabel_en("", bb_en_)
+                        endo_siap_ = True
+                        endo_awal_ = _endo.tanya_awal(ref_en_, _lintas.desain_lama(
+                            hp_xy_lok_, cab_en_, {str(cl_id0)} if cl_id0 else set()))
+                except Exception as e_ea:
+                    _log.note(e_ea)
                 cache_ = getattr(self, "_sib_cache", None)
                 if cache_ is None:
                     cache_ = self._sib_cache = {}
@@ -8956,7 +9060,23 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 except Exception as e_ad:
                     _log.note(e_ad)
                 arsip_sib_ = arsip_sib_ + apd_sib_ + arsipd_sib_
-                cres = _lintas.compare(own_c, sibs_ + arsip_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
+                # 3.15.72: desain lama di Design Lite yang HP-nya belum ada -> KMZ as-built dari Link Endorsment tim (hanya
+                # bila URL_ENDORSEMENT + KUNCI_ENDORSEMENT ada di ARSIP_DESAIN.txt), dibandingkan dengan aturan yang sama
+                endo_sib_ = []
+                try:
+                    if endo_siap_:
+                        sudah_ = {str(i_) for i_ in ids_h_} | ({str(cl_id0)} if cl_id0 else set())
+                        for s_ in sibs_ + arsip_sib_:
+                            if s_:
+                                sudah_ |= _lintas.ids_cluster(s_)
+                        lama_en_ = _lintas.desain_lama(hp_xy_lok_, cab_en_, sudah_)
+                        endo_sib_, endo_info_ = _endo.saudara(lama_en_, hp_xy_lok_, _kabel_en, ref_en_,
+                                                              os.path.join(_cache_root(), "endorsement"),
+                                                              log=feedback.pushInfo, awal=endo_awal_)
+                except Exception as e_en:
+                    endo_sib_ = []
+                    _log.note(e_en)
+                cres = _lintas.compare(own_c, sibs_ + arsip_sib_ + endo_sib_, dup_near=dup_near, bnd_tol=bnd_tol, tol_1pic=tol_1pic_,
                                        name_m=float(qcp("cross_name_match_m", 15.0)),
                                        label_m=float(qcp("cross_label_match_m", 25.0)),
                                        label_warn_m=float(qcp("label_review_m", 50.0)),
@@ -8968,12 +9088,20 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                        gen_m=float(qcp("generic_label_match_m", 5.0)),
                                        hp_per_spl=hp_per_spl, fdt_cap=opt["prof"]["fdt_cap"], ratio=opt["prof"]["ratio"])
                 banding_ids_ = {str(i_) for i_ in ids_h_} | {str(cl_id0)} if cl_id0 else {str(i_) for i_ in ids_h_}
-                for s_ in sibs_ + arsip_sib_:
+                # 3.15.72: as-built endorsement yang tidak jadi dibandingkan (mis. dianggap cluster yang sama) tidak dihitung
+                pakai_en_ = {a_[0] for a_ in (cres.get("arsip_used") or [])}
+                for e_ in endo_sib_:
+                    if e_["label"] not in pakai_en_:
+                        endo_info_[e_["ids_arsip"][0]].update(ok=False, teks="rumah as-built sama dengan cluster ini: pastikan "
+                                                              "ini bukan desain ulang dari ID itu")
+                endo_sib_ = [e_ for e_ in endo_sib_ if e_["label"] in pakai_en_]
+                for s_ in sibs_ + arsip_sib_ + endo_sib_:
                     if s_:
                         banding_ids_ |= _lintas.ids_cluster(s_)
                         if s_.get("label") and not s_.get("far"):
                             banding_nama_.append(re.sub(r"(?<!\d)\d{9,12}(?!\d)", " ", s_["label"]))
-                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_) + len(apd_sib_) + len(arsipd_sib_))
+                banding_n_ = (len(cres.get("used") or []), len(arsip_isi_) + len(apd_sib_) + len(arsipd_sib_) +
+                              len(endo_sib_))
                 if arsip_path_ and colo_log:
                     try:
                         _lintas.arsip_simpan(arsip_path_, own_c, _dt.date.today().strftime("%d-%m-%Y"))
@@ -10236,6 +10364,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             # Design Lite tidak memuat titik HP desain, jadi HP duplikat dengan desain itu belum bisa dinilai: standar 4 tidak
             # boleh tertulis [OK]. Bukan temuan / alasan reject: daftar ID untuk dibandingkan (strand lama diunduh pengguna).
             try:
+                if endo_info_:
+                    rep.append("  DESAIN LAMA LEWAT LINK ENDORSMENT: %d dari %d ID dibandingkan" % (
+                        sum(1 for v_ in endo_info_.values() if v_["ok"]), len(endo_info_)))
+                    for k_, v_ in sorted(endo_info_.items()):
+                        rep.append("   - ID %s: %s%s%s" % (k_, "" if v_["ok"] else "BELUM dibandingkan, ", v_["teks"],
+                                                           ("; " + v_["link"]) if v_["link"] else ""))
                 if banding_ids_ is not None and cab_:
                     lama_ = _lintas.desain_lama(hp_xy_lok_, cab_, banding_ids_ | ({str(cl_id)} if cl_id else set()))
                     # desain bernama sama dengan cluster pembanding = HP-nya sudah dibandingkan (saudara tanpa ID); bila ID
@@ -10310,13 +10444,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 qc.append((QgsPointXY(hp_xy_lok_[im_][0], hp_xy_lok_[im_][1]), "HP_DEKAT_DESAIN_LAMA",
                                            "Desain lama ID %s '%s'%s%s: kabelnya <= %.0f m dari %d HP cluster ini (baris %s HPDB, "
                                            "terdekat %.0f m), tetapi rumah desain itu belum dibandingkan (Design Lite tidak memuat "
-                                           "titik HP). Rumah bisa tercatat dua kali. Unduh strand ID %s (HPDB + KMZ), taruh di "
+                                           "titik HP%s). Rumah bisa tercatat dua kali. Unduh strand ID %s (HPDB + KMZ), taruh di "
                                            "samping folder cluster ini, lalu jalankan ulang; bila tidak ada rumah dobel, temuan ini "
                                            "hilang" % (
                                                did_, nm_[:60], (", desain %s" % tg_.group(1)) if tg_ else "",
                                                (", FDT %s" % fdt_of_[did_]) if did_ in fdt_of_ else "",
                                                _lintas.DESAIN_LAMA_M, v_["n_hp"],
-                                               _tambah.rows_compact(rows_l_) if rows_l_ else "-", v_["d_min"], did_),
+                                               _tambah.rows_compact(rows_l_) if rows_l_ else "-", v_["d_min"],
+                                               ("; " + endo_info_[did_]["teks"]) if did_ in endo_info_ else "", did_),
                                            None, v_["n_hp"], None))
                                 dekat_n_ += 1
                             except Exception as e_q:

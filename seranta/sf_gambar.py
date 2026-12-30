@@ -21,7 +21,7 @@ import json
 import os
 import re
 import statistics
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 

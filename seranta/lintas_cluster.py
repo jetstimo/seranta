@@ -1907,9 +1907,10 @@ def apd_berkas(dirs, skip_ids=()):
     return out
 
 
-def apd_baca(path):
+def apd_baca(path, pola=None):
     """Titik HP KMZ/KML desain APD: [(x, y, nama)] dari Placemark Point di folder bernama HP / HOMEPASS (di tingkat mana
-    pun). Folder TAKE OUT dilewati."""
+    pun). Folder TAKE OUT dilewati. pola = nama folder HP lain (KMZ as-built endorsement)."""
+    pola = pola or _APD_HP_FOLDER
     if path.lower().endswith(".kmz"):
         with zipfile.ZipFile(path) as z:
             kml = [n for n in z.namelist() if n.lower().endswith(".kml")]
@@ -1929,7 +1930,7 @@ def apd_baca(path):
         elif s == "</Folder>":
             if stack:
                 stack.pop()
-        elif "<Point" in s and any(_APD_HP_FOLDER.match(f) for f in stack) and \
+        elif "<Point" in s and any(pola.match(f) for f in stack) and \
                 not any(re.search(r"TAKE\s*OUT", f, re.I) for f in stack):
             co = re.search(r"<coordinates>\s*([-\d.eE+]+)\s*,\s*([-\d.eE+]+)", s)
             if not co:
