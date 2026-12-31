@@ -1098,3 +1098,10 @@ Uji: 2.989 bangunan denah di 8 cluster dinilai seolah tidak ada di denah: 17 tam
 bangunannya di citra, 1 atap gelap (dasar batas sebaran 22, baru satu contoh). 36 titik reject dilihat satu per satu: semuanya
 kebun/semak. Batas: rumah yang dibangun setelah tanggal citra atau tertutup pohon bisa tertuduh (sanggah dengan foto lapangan).
 Angka-angka ini hasil uji dan keputusan pengguna, bukan kutipan peraturan. Saklar profil: hp_bukan_bangunan.
+
+## 3.15.74 - Funnel dicocokkan lewat ID cluster; berkas kota tanpa tanggal (31 Des 2026)
+
+Funnel cluster ini dipilih dari ID cluster (Cluster_ID / ID_Cluster / Site_ID), lalu nama FINDIM, lalu letak HP. Dua area bernama
+sama dengan ID berbeda = dua cluster (mis. dua DUSUN I); area tanpa ID dinilai seperti sebelumnya. HP_Plan dan Plan_OLT dibaca
+apa pun besar-kecil huruf nama kolomnya. Berkas "Boundary <KOTA>" tanpa kata Funnel, dengan atau tanpa tanggal, dikenali dari isinya
+(minimal 5 area ber-ID cluster dan HP plan, tanpa titik/garis), jadi batas satu cluster dari vendor tidak dianggap Funnel.

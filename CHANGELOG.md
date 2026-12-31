@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.74
+
+Neighbouring clusters that share the same name are now told apart by their cluster ID, so homes inside the other cluster are reported. The planned home count is read whatever the letter case of its column, and a city file named 'Boundary <city>' is recognised by its contents, with or without a date. Other rules are unchanged.
+
 ## 3.15.73
 
 New check: home points that are not on a building. A point is listed only when two independent sources agree: the building footprints show nothing near it, and satellite imagery shows vegetation or a road surface there. Houses missing from the footprint map, clouds and bare ground are not flagged. It is a reject reason only when no building is within 10 m, that whole circle is vegetation and the image is at most 3 years old (its date is shown); weaker cases are notes. Other rules are unchanged.

@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.73"
+__version__ = "3.15.74"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -279,7 +279,7 @@ def _tahan_awalan(fn):
 
 # Data referensi: pola nama file per jenis (dicari juga di subfolder, KMZ atau KML)
 REF_KINDS = {
-    "funnel": (r"FUNNEL", (".kmz", ".kml")),
+    "funnel": (r"FUNNEL", (".kmz", ".kml")),       # 3.15.74: + "Boundary <KOTA>" menurut isinya (_isi_funnel_kota)
     "designlite": (r"DESIGN[\s_-]*LITE", (".kmz", ".kml")),
     "attributes": (r"attribut|atribut|FINDIM", (".xlsx", ".xlsm")),
     "feeder": (r"feeder", (".kmz", ".kml")),
@@ -295,6 +295,29 @@ REF_LABELS = [("funnel", "Funnel"), ("designlite", "Design Lite"), ("attributes"
 def ref_summary(ref_dir):
     """Ringkasan data referensi untuk laporan: list (label, [nama file])."""
     return [(lab, [os.path.basename(x) for x in ref_files(ref_dir, k)]) for k, lab in REF_LABELS]
+
+
+def _isi_funnel_kota(path):
+    """3.15.74: berkas "Boundary <KOTA>" (dengan atau tanpa tanggal, tanpa kata 'Funnel') = Funnel tim bila ISINYA daftar
+    area cluster: minimal 5 area ber-atribut ID cluster + HP plan, tanpa titik/garis. Batas satu cluster dari vendor bukan."""
+    if not re.match(r"BOUNDARY(?![A-Z])", os.path.basename(path), re.IGNORECASE):
+        return False
+    try:
+        if path.lower().endswith(".kmz"):
+            with zipfile.ZipFile(path) as z:
+                kml = [n for n in z.namelist() if n.lower().endswith(".kml")]
+                if not kml:
+                    return False
+                with z.open("doc.kml" if "doc.kml" in kml else kml[0]) as fh:
+                    t = fh.read(4 << 20)
+        else:
+            with open(path, "rb") as fh:
+                t = fh.read(4 << 20)
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+        return False
+    return (t.count(b"<Placemark") >= 5 and b"<Polygon" in t and b"<Point" not in t and b"<LineString" not in t
+            and bool(re.search(rb'name="(Cluster_?ID|ID_?Cluster|Site_?ID)"', t, re.IGNORECASE))
+            and bool(re.search(rb'name="HP_?Plan"', t, re.IGNORECASE)))
 
 
 def ref_files(ref_dir, kind, depth=2):
@@ -320,7 +343,8 @@ def ref_files(ref_dir, kind, depth=2):
         dirs[:] = [] if d >= depth else sorted(x for x in dirs if not x.startswith(".")
                                                 and not x.upper().startswith(("INPUT", "HASIL_PASCA")))
         for f in sorted(files):
-            if not f.startswith("~$") and f.lower().endswith(exts) and re.search(pat, f, re.IGNORECASE):
+            if not f.startswith("~$") and f.lower().endswith(exts) and (re.search(pat, f, re.IGNORECASE) or (
+                    kind == "funnel" and _isi_funnel_kota(os.path.join(root, f)))):
                 out.append(os.path.join(root, f))
     if not out and kind in ("designlite", "funnel", "attributes"):
         out = _ref_by_content(ref_dir, kind, exts, depth)
@@ -1197,6 +1221,36 @@ def polys_overlap(P, Q):
 FUNNEL_GRP_RX = re.compile(r"^\s*(RFS\s*(DONE|EXT)|BOUNDARY\s*FUNNEL)", re.IGNORECASE)
 
 
+def _atribut(d, *nama):
+    """Nilai atribut tanpa membedakan huruf besar/kecil, spasi dan garis bawah ('HP_Plan' = 'HP_PLAN'), urut prioritas."""
+    n_ = {}
+    for k_, v_ in d.items():
+        n_.setdefault(re.sub(r"[^a-z0-9]", "", (k_ or "").lower()), v_)
+    return next((n_[x_] for x_ in nama if n_.get(x_)), "")
+
+
+def _funnel_id(d):
+    """3.15.74: ID cluster (10-11 angka) dari atribut Funnel: Cluster_ID / ID_Cluster / Site_ID; "'2357037921" -> 2357037921."""
+    for x_ in ("clusterid", "idcluster", "siteid"):
+        m_ = re.match(r"\D*(\d{10,11})\D*$", _atribut(d, x_))
+        if m_:
+            return m_.group(1)
+    return ""
+
+
+def _kunci_funnel(f):
+    return (f["grp"], f["name"], f["status"], f["plan"], f.get("id") or "")
+
+
+def _nama_persis(name):
+    return re.sub(r"[^A-Z0-9]", "", (name or "").upper())
+
+
+def _beda_cluster(nama1, id1, nama2, id2):
+    """3.15.74: nama Funnel sama tetapi ID cluster keduanya diketahui dan berbeda = dua cluster (DUSUN I vs DUSUN I)."""
+    return bool(id1 and id2 and id1 != id2 and _nama_persis(nama1) == _nama_persis(nama2))
+
+
 @_tahan_awalan
 def read_funnel(paths, extent, feedback=None):
     """Baca poligon Funnel yang bbox-nya bersinggungan dengan `extent` (xmin, ymin, xmax, ymax).
@@ -1246,7 +1300,8 @@ def read_funnel(paths, extent, feedback=None):
                                 nm = (c.text or "").strip()
                         for poly, bb in polys:
                             out.append({"name": nm, "grp": grp, "status": status,
-                                        "plan": d.get("HP_Plan", ""), "olt": d.get("Plan_OLT", ""),
+                                        "plan": _atribut(d, "hpplan"), "olt": _atribut(d, "planolt"),
+                                        "id": _funnel_id(d),
                                         "poly": poly, "bb": bb})
                     el.clear()
     return out
@@ -1356,6 +1411,7 @@ def latest_per_kind(paths):
         stem = re.sub(r"\s*\(\d+\)\s*$", "", stem)          # salinan unduhan: "nama (1)"
         stem = _MDATE_RX.sub(" ", _DATE_RX.sub(" ", stem))
         key = re.sub(r"\s+", " ", re.sub(r"[\d\-_.]+", " ", stem)).strip().upper()
+        key = re.sub(r"^BOUNDARY FUNNEL (?=\S)", "BOUNDARY ", key)      # 3.15.74: "Boundary Funnel X" = "Boundary X", satu seri
         groups.setdefault(key, []).append(pth)
     out = []
     for key, items in sorted(groups.items()):
@@ -1615,7 +1671,7 @@ def design_cluster_name(design):
 # ---------- Cache data referensi harian (Funnel / Design Lite / Feeder) ----------
 # File harian dibaca penuh SEKALI per tanggal-versi, lalu disimpan per tile 0,2 derajat (~22 km).
 # Run berikutnya (cluster lain, batch, rekan setim di laptop sama) hanya membuka tile di sekitar cluster.
-_CACHE_VER = 8     # 3.15.72: deret titik biner ({"__b__": base64 float64}); v7 = {"__p__": [...]} + gzip level 1
+_CACHE_VER = 9     # 3.15.74: Funnel + ID cluster, HP_PLAN; v8 = 3.15.72: deret titik biner ({"__b__": base64 float64}); v7 = {"__p__": [...]} + gzip level 1
 _TILE = 0.2
 _WORLD = (-180.0, -90.0, 180.0, 90.0)
 
@@ -4572,7 +4628,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         olt = ""
         if mine:
             olt = next((f_.get("olt") for f_ in (near or []) if f_.get("olt")
-                        and (f_["grp"], f_["name"], f_["status"], f_["plan"]) == mine), "") or ""
+                        and _kunci_funnel(f_) == mine), "") or ""
         ac["lms"], ac["lms_src"] = olt, ("Funnel %s (Plan_OLT)" % mine[1]) if olt else ""
         task, cara = _sf.pilih_task(per, semua, cl_id, ac)
         rep.append("")
@@ -8547,6 +8603,14 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                            "dicek: %d), tiang %d (boleh, bukan alasan reject)" % (
                                len(kosong_), len(hp_kosong_), NOSPACE_TOL_M, len(dalam_ns_), len(tepi_ns_), n_pole_kosong_))
         near, mine, out_fun, edge_fun, mine_status = [], None, [], [], ""
+        fkembar_ = {}       # 3.15.74: nama Funnel di sekitar yang dipakai > 1 ID cluster -> {ID}
+
+        def _nmf(nm_, id_):
+            """Nama Funnel; ditambah ID bila nama itu dipakai lebih dari satu cluster di sekitar."""
+            return "%s (ID %s)" % (nm_, id_) if id_ and _nama_persis(nm_) in fkembar_ else nm_
+
+        def _kunci_nama(nm_, id_):
+            return _base(nm_) + ("#" + id_ if nm_ and id_ and _nama_persis(nm_) in fkembar_ else "")
         luar_funnel_ = []   # 3.15.58: HP di luar SEMUA poligon Funnel (Funnel cluster ini tidak ada)
         out_fun_h = []      # 3.15.31: koordinat HPDB di luar Funnel, titik KMZ rumah yang sama di dalam
         # standar 2 dan 5 ditulis per bagian (seg_text): Funnel/RFS terpisah dari BOUNDARY KMZ dan dari cek lintas cluster
@@ -8583,11 +8647,16 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 for f in near:
                     bb = f["bb"]
                     if bb[0] <= x <= bb[2] and bb[1] <= y <= bb[3] and in_poly(x, y, f["poly"]):
-                        k_ = (f["grp"], f["name"], f["status"], f["plan"])
+                        k_ = _kunci_funnel(f)
                         hits.setdefault(k_, []).append((x, y, hid))
                         kpoly.setdefault(k_, []).append(f["poly"])
             # funnel milik cluster ini = Boundary Funnel / RFS EXTENSION yang memuat HP terbanyak
             cand = [(len(v), k) for k, v in hits.items() if not k[0].upper().startswith("RFS DONE")]
+            for f in near:
+                if f.get("id") and not f["grp"].upper().startswith("RFS DONE"):
+                    fkembar_.setdefault(_nama_persis(f["name"]), set()).add(f["id"])
+            for k_ in [k_ for k_, v_ in fkembar_.items() if len(v_) < 2]:
+                del fkembar_[k_]
             if cand:
                 mine = max(cand)[1]
                 # 3.15.14 (WAILAN Ling. 04, 1 Des 2026): Funnel yang terdaftar di FINDIM dengan ID cluster ini menang atas
@@ -8599,7 +8668,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                      if id_own_ and str(i_) == id_own_), None)
                 except Exception:
                     reg_own_ = None
-                if reg_own_:
+                # 3.15.74: ID cluster di Funnel sendiri yang pertama; nama hanya bila ID tidak ada di berkas Funnel
+                by_cid_ = [c_ for c_ in cand if id_own_ and c_[1][4] == id_own_ and c_[0] >= 0.2 * len(hp_xy_f_)]
+                if by_cid_:
+                    mine = max(by_cid_)[1]
+                elif reg_own_:
                     by_id_ = [c_ for c_ in cand if _base(c_[1][1]) == _base(str(reg_own_)) and c_[0] >= 0.2 * len(hp_xy_f_)]
                     if by_id_:
                         mine = max(by_id_)[1]
@@ -8611,7 +8684,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 for k_, pts_ in sorted(hits.items(), key=lambda kv: (-len(kv[1]), str(kv[0]))):
                     g_ = k_[0].upper()
                     if k_ == mine or g_.startswith(("RFS DONE", "RFS EXT")) or INACTIVE_RX.search(k_[2] or "") \
-                            or _base(k_[1]) == _base(mine[1]):
+                            or (_base(k_[1]) == _base(mine[1]) and not _beda_cluster(k_[1], k_[4], mine[1], mine[4])):
                         continue
                     if len(pts_) < max(5, 0.10 * len(hp_xy_f_)):
                         continue
@@ -8620,8 +8693,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     cn_ = Counter(hid_cn.get(h_, "") for h_ in hs_ if hid_cn.get(h_, "") not in ("", "-"))
                     reg_ = sorted(str(i_) for i_, v_ in ((att or {}).get("olt") or {}).items()
                                   if _base(str(v_[0])) == _base(k_[1]))
+                    if _nama_persis(k_[1]) in fkembar_ and k_[4]:
+                        reg_ = [i_ for i_ in reg_ if i_ == k_[4]]       # nama kembar: hanya ID Funnel itu sendiri
                     sub_ = sorted(i_ for i_, e_ in kmz_sub.items() if e_["hp"] >= 0.5 * len(pts_))
-                    ids_ = sorted(set(reg_) | set(sub_))
+                    ids_ = sorted(set(reg_) | set(sub_) | ({k_[4]} if _nama_persis(k_[1]) in fkembar_ and k_[4] else set()))
                     merged_hp.update(hs_)
                     merged_desc.append("%d HP cluster %s" % (len(pts_), "/".join(ids_) or k_[1]))
                     cx_ = sum(x_ for x_, _y, _h in pts_) / len(pts_)
@@ -8656,14 +8731,22 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 rep.append("    kota/lokasi cluster ini, atau koordinat HP salah. Tambahkan file Funnel kota ini ke folder referensi.")
             if mine:
                 n_in = len(hits[mine])
-                rep.append("  Funnel cluster ini           : %s [%s, status %s]" % (mine[1], mine[0], mine[2] or "-"))
+                rep.append("  Funnel cluster ini           : %s [%s, status %s]" % (_nmf(mine[1], mine[4]), mine[0], mine[2] or "-"))
+                if _nama_persis(mine[1]) in fkembar_ and mine[4]:
+                    rep.append("  Nama Funnel kembar           : '%s' dipakai %d cluster berbeda di sekitar (ID %s); dibedakan "
+                               "lewat ID cluster" % (mine[1], len(fkembar_[_nama_persis(mine[1])]),
+                                                     ", ".join(sorted(fkembar_[_nama_persis(mine[1])]))))
+                    if cl_id0 and str(cl_id0) != mine[4] and str(cl_id0) in fkembar_[_nama_persis(mine[1])]:
+                        rep.append("  ! ID cluster %s, tetapi HP-nya berada di Funnel ID %s yang bernama sama: cek ID atau "
+                                   "lokasi HP" % (cl_id0, mine[4]))
                 rep.append("  HP_Plan Funnel vs HP aktual  : %s vs %d" % (mine[3] or "-", len(hp_xy_f_)))
                 rep.append("  HP di dalam funnel sendiri   : %d dari %d" % (n_in, len(hp_xy_f_)))
                 mine_status = mine[2] or ""
                 # Standar no. 5: HP di luar boundary Funnel milik cluster ini.
                 # Area sendiri = semua poligon (Boundary Funnel / RFS EXTENSION) dengan nama dasar yang sama.
                 mb = _base(mine[1])
-                own_f = [f for f in near if _base(f["name"]) == mb and not f["grp"].upper().startswith("RFS DONE")]
+                own_f = [f for f in near if _base(f["name"]) == mb and not f["grp"].upper().startswith("RFS DONE")
+                         and not _beda_cluster(f["name"], f.get("id"), mine[1], mine[4])]
                 n_merged_out = 0
 
                 def _in_own(px_, py_):
@@ -8770,9 +8853,10 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             n_done = n_ext = n_act = n_rej = 0
             irs_ = []           # 3.15.17: HP di irisan Funnel sendiri & Funnel aktif lain (warning)
             for k, pts in sorted(hits.items(), key=lambda kv: -len(kv[1])):
-                grp, nm, status, plan = k
+                grp, nm, status, plan, fid_ = k
                 if k == mine:
                     continue
+                nm = _nmf(nm, fid_)
                 g = grp.upper()
                 if g.startswith("RFS DONE"):
                     kind, n_done = "HP_DI_RFS_DONE", n_done + len(pts)
@@ -8784,7 +8868,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     rep.append("    %-26s %3d HP : %s [%s] (diabaikan)" % ("abaikan: funnel reject", len(pts), nm, status))
                     continue
                 elif g.startswith("RFS EXT"):
-                    if _base(nm) == mine_base:
+                    if _base(k[1]) == mine_base:
                         continue
                     kind, n_ext = "HP_DI_RFS_EXTENSION", n_ext + len(pts)
                     ket = "rumah sudah tercatat di %s" % nm
@@ -8850,12 +8934,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     hit_f_ = None
                     for q_ in pts_q_:
                         for f_ in near:
-                            if id(f_) in own_ids_ or (mine and f_.get("name") == mine[1]):
+                            if id(f_) in own_ids_ or (mine and f_.get("name") == mine[1] and not _beda_cluster(
+                                    f_["name"], f_.get("id"), mine[1], mine[4])):
                                 continue
                             if in_poly(q_.x(), q_.y(), f_["poly"]):
                                 dd_ = dist_to_poly_m(q_.x(), q_.y(), f_["poly"])
                                 if hit_f_ is None or dd_ > hit_f_[0]:
-                                    hit_f_ = (dd_, f_.get("name") or "-", f_.get("status") or "-")
+                                    hit_f_ = (dd_, _nmf(f_.get("name"), f_.get("id")) or "-", f_.get("status") or "-")
                     if hit_f_ and hit_f_[0] > 2.0:
                         n_tf_ += 1
                         qc[i_q] = (it_[0], it_[1], it_[2] + "; MASUK Funnel %s [%s] %.1f m (wilayah cluster/desa lain): "
@@ -8891,14 +8976,15 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 for gpoly in own_bnd:
                     gb = _bbox(gpoly[0])
                     for f in near:
-                        if f["grp"].upper().startswith("RFS EXT") or (mine and f["name"] == mine[1]) \
+                        if f["grp"].upper().startswith("RFS EXT") or (mine and f["name"] == mine[1] and not _beda_cluster(
+                                f["name"], f.get("id"), mine[1], mine[4])) \
                                 or (not f["grp"].upper().startswith("RFS DONE") and INACTIVE_RX.search(f["status"] or "")):
                             continue
                         bb = f["bb"]
                         if bb[2] < gb[0] or bb[0] > gb[2] or bb[3] < gb[1] or bb[1] > gb[3]:
                             continue
                         if polys_overlap(gpoly, f["poly"]):
-                            ov.add((f["grp"], f["name"], f["status"]))
+                            ov.add((f["grp"], _nmf(f["name"], f.get("id")), f["status"]))
                 for grp, nm, status in sorted(ov):
                     note = " (wajar: cluster induk dari extension)" if _base(nm) == mine_base else ""
                     rep.append("  BOUNDARY beririsan dengan    : %s %s [%s]%s" % (grp, nm, status or "-", note))
@@ -9024,11 +9110,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 for k_, (r_, p_) in enumerate(data)]}
                 # 3.11.0: funnel tiap cluster saudara dari data referensi (poligon funnel di sekitar, sama dengan cara memilih
                 # funnel cluster ini: funnel aktif/RFS EXT yang memuat HP terbanyak). Kosong bila data referensi tidak ada.
-                own_c["funnel"] = mine[1] if mine else ""
-                own_c["funnel_key"] = _base(mine[1]) if mine else ""
+                own_c["funnel"] = _nmf(mine[1], mine[4]) if mine else ""
+                own_c["funnel_key"] = _kunci_nama(mine[1], mine[4]) if mine else ""
                 # 3.15.8: poligon funnel ikut dikirim agar kesalahan lintas cluster (tiang/boundary yang keluar dari funnel
                 # sendiri) dibebankan ke cluster penyebabnya, bukan ke kedua cluster (uji Tomohon Matani Satu 23 Nov 2026)
-                own_c["funnel_poly"] = next((f_["poly"] for f_ in near if f_["name"] == own_c["funnel"]), None) \
+                own_c["funnel_poly"] = next((f_["poly"] for f_ in near if f_["name"] == mine[1] and not _beda_cluster(
+                    f_["name"], f_.get("id"), mine[1], mine[4])), None) \
                     if own_c["funnel"] else None
                 for s_ in sibs_:
                     if not s_ or s_.get("far"):
@@ -9041,10 +9128,12 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                 continue
                             bb_ = f_["bb"]
                             if bb_[0] <= q_["x"] <= bb_[2] and bb_[1] <= q_["y"] <= bb_[3] and in_poly(q_["x"], q_["y"], f_["poly"]):
-                                cnt_f[f_["name"]] = cnt_f.get(f_["name"], 0) + 1
-                    fn_ = max(cnt_f, key=lambda k_: (cnt_f[k_], k_)) if cnt_f else ""
-                    s_["funnel"], s_["funnel_key"] = fn_, _base(fn_) if fn_ else ""
-                    s_["funnel_poly"] = next((f_["poly"] for f_ in near if f_["name"] == fn_), None) if fn_ else None
+                                kf_ = (f_["name"], (f_.get("id") or "") if _nama_persis(f_["name"]) in fkembar_ else "")
+                                cnt_f[kf_] = cnt_f.get(kf_, 0) + 1
+                    fn_, fi_ = max(cnt_f, key=lambda k_: (cnt_f[k_], k_)) if cnt_f else ("", "")
+                    s_["funnel"], s_["funnel_key"] = _nmf(fn_, fi_), _kunci_nama(fn_, fi_) if fn_ else ""
+                    s_["funnel_poly"] = next((f_["poly"] for f_ in near if f_["name"] == fn_ and (not fi_ or f_.get("id") == fi_)),
+                                             None) if fn_ else None
                 tol_1pic_ = bool(qcp("cross_1pic_overlap_ok", True))
                 # 3.15.60: cluster yang sudah dicek sebelumnya (arsip HP di folder referensi) dan tidak ada sebagai folder
                 # saudara ikut dibandingkan untuk HP duplikat (review TEGAL PECABEAN RW 06 vs GROBOG WETAN RW 07)
@@ -10021,7 +10110,8 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     continue                    # data tetangga ada di batch: keputusan 1 PIC yang berlaku
                 best_ = None
                 for f_ in near:
-                    if f_["name"] == mine[1] or f_["grp"].upper().startswith("RFS") or INACTIVE_RX.search(f_["status"] or "") \
+                    if (f_["name"] == mine[1] and not _beda_cluster(f_["name"], f_.get("id"), mine[1], mine[4])) \
+                            or f_["grp"].upper().startswith("RFS") or INACTIVE_RX.search(f_["status"] or "") \
                             or _area_(f_["name"]) != a_mine_:
                         continue
                     d_ = dist_to_poly_m(ex_, ey_, f_["poly"])
@@ -11986,11 +12076,11 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 # 3.10.0: bahan rekap grup & strand (wilayah induk): sidik dokumen, funnel, colo, HP TSSR, label HPDB
                 "bakp_sha": bakp_sha(outdir) if not kmz_only else "", "tssr_sha": tssr_sha(outdir) if not kmz_only else "",
                 "tssr_hp": tssr_hp_, "tssr_shared": list(tssr_shared),
-                "funnel": (locals().get("mine") or (None, "", ""))[1] or "",
+                "funnel": (_nmf(mine[1], mine[4]) or "") if locals().get("mine") else "",
                 "colo_info": ({"code": rec["code"], "d_entry": round(rec["d_entry"]), "spare": rec["spare"],
                                "hp_total": rec["hp_total"]} if rec else None),
                 "label_mix": label_mix_n,
-                "hp_cover_sib": hp_cover_sib[0], "node_sib": node_span_sib[0], "span_sib": node_span_sib[1], "funnel_key": _base(mine[1]) if locals().get("mine") else "",
+                "hp_cover_sib": hp_cover_sib[0], "node_sib": node_span_sib[0], "span_sib": node_span_sib[1], "funnel_key": _kunci_nama(mine[1], mine[4]) if locals().get("mine") else "",
                 "commercial": (lambda c_: Counter(r_[c_].strip() for r_, _p in data if c_ < len(r_) and r_[c_].strip()
                                                   not in ("", "-")).most_common(1)[0][0]
                                if c_ is not None and data else "")(_col("CLUSTER_COMMERCIAL_NAME")) if not kmz_only else "",
