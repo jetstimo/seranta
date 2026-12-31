@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.75
+
+New drop direction check: homes whose nearest pole serves another block while the pole of their own block is beyond the 50 m limit are listed as a question for the field team, with a ready-to-send message. The answers go into a KONFIRMASI_DROP text file in the cluster folder, and a home confirmed to be served from a pole beyond the limit is rejected. The check for home points that are not on a building is more careful. Hazy satellite images are no longer judged, a reject needs an image taken within the last 18 months, a note one within 24 months, and points left unjudged are counted in the report. A Funnel file is recognised by its contents whatever its name. Other rules are unchanged.
+
 ## 3.15.74
 
 Neighbouring clusters that share the same name are now told apart by their cluster ID, so homes inside the other cluster are reported. The planned home count is read whatever the letter case of its column, and a city file named 'Boundary <city>' is recognised by its contents, with or without a date. Other rules are unchanged.

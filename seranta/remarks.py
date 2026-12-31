@@ -37,6 +37,7 @@ BLOCKING_WARN = {"WARN_BOUNDARY_BERIRISAN_CLUSTER_LAIN", "WARN_ID_CLUSTER_GANDA"
 # 3.15.14: WARNING PENTING - bukan alasan reject (status tidak berubah), tetapi selalu disebut di remarks; pada cluster
 # Reject ditulis sebagai 'Catatan penting: ...' setelah alasan reject
 IMPORTANT_WARN = {"WARN_GANG_PERLU_TIANG",
+                  "WARN_HP_ARAH_DROP",           # 3.15.75: tanyakan tiang penarik drop
                   "WARN_HP_BUKAN_BANGUNAN",      # 3.15.73: titik HP di kebun / badan jalan
                   "WARN_TIANG_DI_JALAN_BESAR",   # 3.15.52: tiang di badan/bahu jalan besar (arahan tim: bukan reject)
                   "WARN_HP_DUPLIKAT_LABEL",      # 3.15.53: label sama, koordinat berbeda (arahan tim: bukan reject)
@@ -69,6 +70,7 @@ PRIORITY = [
     "HP_LUAR_FUNNEL", "HP_LUAR_FUNNEL_HPDB", "HP_LUAR_BOUNDARY", "HP_DI_AREA_TANPA_IZIN", "TIANG_DI_AREA_TANPA_IZIN", "HP_JAUH_DARI_TIANG",
     "HP_JAUH_LEWAT_JALUR",                                                                              # 3.15.47 reject
     "HP_DROP_LEWAT_JALAN_DEPAN",
+    "HP_DROP_KONFIRMASI_JAUH", "WARN_HP_ARAH_DROP", "WARN_KONFIRMASI_DROP_TIDAK_COCOK",                   # 3.15.75
     "HP_BUKAN_BANGUNAN",                                                                                # 3.15.73 reject
     "WARN_HP_BUKAN_BANGUNAN",                                                                           # 3.15.73 warning penting
     "GANG_TANPA_TIANG",                                                                                 # 3.15.58 reject
@@ -617,6 +619,15 @@ def phrases(findings, rowmap=None, findim_stale=False, route=True):
             nh = sum(int((re.match(r"^\s*(\d+) HP", f["ket"]) or [0, "0"])[1]) for f in L)
             add(key, "%d HP di gang tanpa tiang, drop >30 m di atas rumah (baris %s), usulan tiang %s" % (
                 nh, rows_compact(rows, 4), "; ".join(sg[:2])), "%d HP di gang tanpa tiang (usulan tiang di laporan)" % nh)
+        elif key == "HP_DROP_KONFIRMASI_JAUH":
+            add(key, "HP baris %s: drop dari tiang yang dikonfirmasi lapangan %s m (>%s m)" % (
+                rows_compact(rows, 6), num(max(f["val"] or 0 for f in L)), num(L[0].get("lim") or 50, 0)),
+                "%d HP drop >%s m (konfirmasi lapangan)" % (n, num(L[0].get("lim") or 50, 0)))
+        elif key == "WARN_HP_ARAH_DROP":
+            add(key, "konfirmasi tiang penarik drop HP baris %s (tiang bloknya >%s m)" % (
+                rows_compact(rows, 6), num(L[0].get("lim") or 50, 0)), "%d HP perlu konfirmasi tiang drop" % n, blocking=False)
+        elif key == "WARN_KONFIRMASI_DROP_TIDAK_COCOK":
+            add(key, "isi KONFIRMASI_DROP tidak cocok dengan HPDB/KMZ", "KONFIRMASI_DROP tidak cocok", blocking=False)
         elif key == "HP_BUKAN_BANGUNAN":
             add(key, "%d titik HP di kebun/lahan hijau, bukan di bangunan (baris %s): geser ke rumah yang benar atau hapus" % (
                 n, rows_compact(rows, 6)), "%d titik HP di kebun/lahan, bukan di bangunan" % n)
@@ -1222,6 +1233,9 @@ SIMPLE = {
     "WARN_HP_DROP_LEWAT_JALAN_DEPAN": "ada homepass yang drop-nya lewat jalan sedikit di atas {lim} m",
     "WARN_UJUNG_JALUR_DI_FUNNEL_SAUDARA": "ujung jalur di batas funnel cluster tetangga: pastikan tiang sambungnya ada di KMZ cluster itu",
     "WARN_HP_IRISAN_FUNNEL_LAIN": "ada homepass di irisan funnel cluster ini dengan funnel cluster lain: pastikan tidak diajukan dua kali",
+    "HP_DROP_KONFIRMASI_JAUH": "ada homepass yang drop-nya lebih dari {lim} m menurut konfirmasi lapangan",
+    "WARN_HP_ARAH_DROP": "ada homepass yang perlu dikonfirmasi drop-nya ditarik dari tiang mana",
+    "WARN_KONFIRMASI_DROP_TIDAK_COCOK": "ada jawaban konfirmasi drop yang tidak cocok dengan data",
     "HP_BUKAN_BANGUNAN": "ada homepass di lahan/kebun (bukan bangunan)",
     "WARN_HP_BUKAN_BANGUNAN": "ada titik homepass yang bukan di rumah/bangunan (kebun atau badan jalan)",
     "GANG_TANPA_TIANG": "ada gang/blok berisi banyak homepass tanpa tiang, kabel drop melintas di atas rumah (usulan titik tiang di laporan)",
@@ -1341,6 +1355,7 @@ def build_simple(findings, rowmap=None, findim_stale=False, max_len=MAX_LEN, rou
     imp = [t for _k, t in imp_k]
     # versi pendek bila kalimat lengkap tidak muat 255 karakter (3.15.52: per kode peringatan penting)
     pendek_ = {"WARN_HP_BUKAN_BANGUNAN": "ada titik HP bukan di bangunan (lihat laporan)",
+               "WARN_HP_ARAH_DROP": "konfirmasi tiang penarik drop (lihat laporan)",
                "WARN_GANG_PERLU_TIANG": "perlu tambah tiang di gang (lihat laporan)",
                "WARN_TIANG_DI_JALAN_BESAR": "ada tiang di badan/bahu jalan besar (lihat laporan)",
                "WARN_HP_DUPLIKAT_LABEL": "ada HP label sama, titik bergeser (lihat laporan)",

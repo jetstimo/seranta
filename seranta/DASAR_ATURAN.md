@@ -1105,3 +1105,24 @@ Funnel cluster ini dipilih dari ID cluster (Cluster_ID / ID_Cluster / Site_ID), 
 sama dengan ID berbeda = dua cluster (mis. dua DUSUN I); area tanpa ID dinilai seperti sebelumnya. HP_Plan dan Plan_OLT dibaca
 apa pun besar-kecil huruf nama kolomnya. Berkas "Boundary <KOTA>" tanpa kata Funnel, dengan atau tanpa tanggal, dikenali dari isinya
 (minimal 5 area ber-ID cluster dan HP plan, tanpa titik/garis), jadi batas satu cluster dari vendor tidak dianggap Funnel.
+
+## 3.15.75 - Titik HP bukan bangunan lebih hati-hati; Funnel dikenali dari isi (31 Des 2026)
+
+Tinjauan 183 cluster (33.081 HP) memakai aturan 3.15.73: 58 reject, 76 catatan. Titik yang dicek ke citra Google yang lebih baru:
+salah tuduh berasal dari citra lama (rumah berdiri setelah citra 21 dan 31 bulan) dan citra berkabut (TANJUNG TELANG DUSUN 5:
+13 reject, atap tersamar kehijauan). Perubahan: reject hanya bila citra <= 18 bulan (dulu 3 tahun); catatan hanya bila citra
+<= 24 bulan (dulu tanpa batas); citra berkabut (persentil 5 kanal tergelap dalam 40 m > 40; kabut tipis 47-65, kabut tebal 77-101)
+tidak dinilai. Yang tidak dinilai dihitung di laporan, bukan temuan. Syarat lain tetap.
+Uji salah tuduh: 8.235 bangunan denah di 183 cluster dinilai seolah tidak ada di denah: aturan lama 59 reject, aturan baru 16
+(15 tempat berbeda),
+dan di citra ke-15 titik itu memang tidak terlihat bangunan (denahnya keliru). Batas: karena umur citra dihitung dari
+tanggal pemeriksaan, cluster yang sama bisa turun dari reject ke catatan bila citranya menua. Angka hasil uji, bukan kutipan.
+
+Funnel dikenali dari isi apa pun nama berkasnya (mis. "Lhokseumawe.kmz"): minimal 5 ID cluster berbeda dan kolom jumlah HP, area
+saja tanpa titik/garis. KMZ survei, batas satu cluster dari vendor, Design Lite, feeder dan obstacle tidak ikut terbaca.
+
+## 3.15.75 - Arah drop (CIANJUR GUNTENG, 31 Des 2026)
+
+- WARN_HP_ARAH_DROP (pertanyaan, bukan reject): tiang terdekat melayani blok lain, tiang blok sendiri > batas dan <= 75 m, nomor rumah terputus dari deret bloknya. Uji: 822 rumah berblok di 11 cluster, hanya A07 dan A08 yang tertandai. Rumah tanpa huruf blok tidak bisa dinilai cara ini.
+- KONFIRMASI_DROP*.txt di folder cluster ('A08 = NP6-58' atau 'baris 35 = NP6-58'): jarak lurus ke tiang itu > batas = HP_DROP_KONFIRMASI_JAUH (reject); baris yang tidak cocok = WARN_KONFIRMASI_DROP_TIDAK_COCOK.
+- Nama jalan HPDB diuji sebagai pengganti blok dan DITOLAK: 133 rumah di 12 cluster tertandai, kebanyakan keliru.

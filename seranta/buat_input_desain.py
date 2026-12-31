@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.74"
+__version__ = "3.15.75"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -279,7 +279,7 @@ def _tahan_awalan(fn):
 
 # Data referensi: pola nama file per jenis (dicari juga di subfolder, KMZ atau KML)
 REF_KINDS = {
-    "funnel": (r"FUNNEL", (".kmz", ".kml")),       # 3.15.74: + "Boundary <KOTA>" menurut isinya (_isi_funnel_kota)
+    "funnel": (r"FUNNEL", (".kmz", ".kml")),       # + berkas bernama lain menurut isinya (_isi_funnel_kota)
     "designlite": (r"DESIGN[\s_-]*LITE", (".kmz", ".kml")),
     "attributes": (r"attribut|atribut|FINDIM", (".xlsx", ".xlsm")),
     "feeder": (r"feeder", (".kmz", ".kml")),
@@ -288,6 +288,7 @@ REF_KINDS = {
 }
 
 
+_REF_LAIN_RX = re.compile("|".join(REF_KINDS[k_][0] for k_ in ("designlite", "feeder", "obstacle")), re.IGNORECASE)
 REF_LABELS = [("funnel", "Funnel"), ("designlite", "Design Lite"), ("attributes", "FINDIM"),
               ("feeder", "Feeder"), ("obstacle", "Obstacle"), ("sdproj", "desain otomatis .sdproj")]
 
@@ -297,11 +298,26 @@ def ref_summary(ref_dir):
     return [(lab, [os.path.basename(x) for x in ref_files(ref_dir, k)]) for k, lab in REF_LABELS]
 
 
+_ID_FUNNEL_RX = re.compile(rb'name="(?:Cluster_?ID|ID_?Cluster|Site_?ID)"[^>]*>\s*(?:<value>)?\D{0,3}(\d{10,11})(?!\d)', re.IGNORECASE)
+
+
+_FUNNEL_ISI = {}     # (path, ukuran, waktu) -> bool: folder referensi dibaca berkali-kali dalam satu proses
+
+
 def _isi_funnel_kota(path):
-    """3.15.74: berkas "Boundary <KOTA>" (dengan atau tanpa tanggal, tanpa kata 'Funnel') = Funnel tim bila ISINYA daftar
-    area cluster: minimal 5 area ber-atribut ID cluster + HP plan, tanpa titik/garis. Batas satu cluster dari vendor bukan."""
-    if not re.match(r"BOUNDARY(?![A-Z])", os.path.basename(path), re.IGNORECASE):
+    """3.15.74 / 3.15.75: berkas bernama apa pun (mis. "Lhokseumawe.kmz") = Funnel tim bila ISINYA daftar area cluster:
+    minimal 5 ID cluster berbeda (10-11 angka) + jumlah HP, area saja tanpa titik/garis. Batas satu cluster dari vendor bukan."""
+    try:
+        st = os.stat(path)
+    except OSError:
         return False
+    k = (path, st.st_size, st.st_mtime)
+    if k not in _FUNNEL_ISI:
+        _FUNNEL_ISI[k] = _baca_isi_funnel(path)
+    return _FUNNEL_ISI[k]
+
+
+def _baca_isi_funnel(path):
     try:
         if path.lower().endswith(".kmz"):
             with zipfile.ZipFile(path) as z:
@@ -316,8 +332,8 @@ def _isi_funnel_kota(path):
     except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
         return False
     return (t.count(b"<Placemark") >= 5 and b"<Polygon" in t and b"<Point" not in t and b"<LineString" not in t
-            and bool(re.search(rb'name="(Cluster_?ID|ID_?Cluster|Site_?ID)"', t, re.IGNORECASE))
-            and bool(re.search(rb'name="HP_?Plan"', t, re.IGNORECASE)))
+            and len(set(_ID_FUNNEL_RX.findall(t))) >= 5
+            and bool(re.search(rb'name="(HP_?Plan|HP_?at_?Stag\w*|Total_?HP)"', t, re.IGNORECASE)))
 
 
 def ref_files(ref_dir, kind, depth=2):
@@ -344,7 +360,7 @@ def ref_files(ref_dir, kind, depth=2):
                                                 and not x.upper().startswith(("INPUT", "HASIL_PASCA")))
         for f in sorted(files):
             if not f.startswith("~$") and f.lower().endswith(exts) and (re.search(pat, f, re.IGNORECASE) or (
-                    kind == "funnel" and _isi_funnel_kota(os.path.join(root, f)))):
+                    kind == "funnel" and not _REF_LAIN_RX.search(f) and _isi_funnel_kota(os.path.join(root, f)))):
                 out.append(os.path.join(root, f))
     if not out and kind in ("designlite", "funnel", "attributes"):
         out = _ref_by_content(ref_dir, kind, exts, depth)
@@ -1240,6 +1256,18 @@ def _funnel_id(d):
 
 def _kunci_funnel(f):
     return (f["grp"], f["name"], f["status"], f["plan"], f.get("id") or "")
+
+
+def _funnel_unik(near, files):
+    """3.15.75: area ber-ID yang sama persis (grup, nama, status, HP plan, ID) di dua berkas Funnel (mis. salinan bernama lain)
+    diambil dari berkas terbaru saja; dulu HP di dalamnya terhitung dua kali."""
+    urut = {os.path.splitext(os.path.basename(p_))[0]: (file_date(p_), os.path.getmtime(p_), p_) for p_ in files}
+    terbaru = {}
+    for f in near:
+        k_ = _kunci_funnel(f)
+        if f.get("id") and (k_ not in terbaru or urut[f["src"]] > urut[terbaru[k_]]):
+            terbaru[k_] = f["src"]
+    return [f for f in near if not f.get("id") or terbaru[_kunci_funnel(f)] == f["src"]]
 
 
 def _nama_persis(name):
@@ -2788,10 +2816,16 @@ QC_LABELS = [
     (r"^HP_LUAR_FUNNEL", 5, "HP di luar boundary Funnel", "S5_HP_LUAR_FUNNEL",
      "toleransi GPS ponsel 4,9 m terbuka / 7-13 m urban (GPS.gov; PLOS ONE 2019)"),
     # 3.15.73 (review TANJUNG RAMAN RW 03, 31 Des 2026): dua bukti (denah bangunan + citra satelit), titik_bangunan.py
-    # alasan REJECT (keputusan pengguna 31 Des 2026) bila bukti kuat: > 10 m dari bangunan, lingkaran 10 m tanaman, citra <= 3 th
+    # alasan REJECT (keputusan pengguna 31 Des 2026) bila bukti kuat: > 10 m dari bangunan, lingkaran 10 m tanaman, citra <= 18 bln (3.15.75)
+    (r"^HP_DROP_KONFIRMASI_JAUH", 1, "Drop dari tiang yang dikonfirmasi lapangan > batas", "S1_DROP_KONFIRMASI",
+     "batas drop 50 m; tiang penarik = jawaban lapangan di KONFIRMASI_DROP (CIANJUR GUNTENG, 31 Des 2026)"),
+    (r"^WARN_HP_ARAH_DROP", 1, "PENTING: tanyakan tiang penarik drop (tiang blok sendiri > batas)", "W1_ARAH_DROP",
+     "tiang terdekat melayani blok lain dan nomor rumah terputus dari deretnya; bukan alasan reject"),
+    (r"^WARN_KONFIRMASI_DROP_TIDAK_COCOK", 1, "Isi KONFIRMASI_DROP tidak cocok dengan HPDB/KMZ", "W1_KONFIRMASI_DROP",
+     "jawaban lapangan yang tidak terbaca tidak boleh lolos diam-diam"),
     (r"^HP_BUKAN_BANGUNAN", 4, "Titik HP di kebun/lahan hijau, bukan di rumah/bangunan", "S4_HP_BUKAN_BANGUNAN",
      "koordinat HP = rumah yang dilayani; tidak ada bangunan dalam 10 m (toleransi GPS) menurut denah bangunan Overture "
-     "dan citra satelit Esri yang berumur paling lama 3 tahun"),
+     "dan citra satelit Esri yang berumur paling lama 18 bulan"),
     (r"^WARN_HP_BUKAN_BANGUNAN", 4, "PENTING: titik HP bukan di bangunan (kebun/lahan hijau atau badan jalan)",
      "W4_HP_BUKAN_BANGUNAN", "koordinat HP = rumah yang dilayani; denah bangunan Overture dan citra satelit Esri sepakat "
      "tidak ada bangunan di titik itu"),
@@ -7391,11 +7425,63 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                 else:
                     n_h_ = sum(1 for x_ in tb_ if x_[1] == "hijau")
                     rep.append("  %sTitik HP bukan bangunan: %d dari %d HP (%d di kebun/lahan hijau, %d di badan jalan); %d alasan reject "
-                               "(> 10 m dari bangunan, sekelilingnya tanaman, citra <= 3 tahun), sisanya catatan; %s"
+                               "(> 10 m dari bangunan, sekelilingnya tanaman, citra <= 18 bulan), sisanya catatan; %s"
                                % ("! " if tb_ else "", len(tb_), len(data), n_h_, len(tb_) - n_h_, sum(1 for x_ in tb_ if x_[4]), ket_t_))
             except Exception as e_tb:
                 _log.note(e_tb)
                 rep.append("  ! Cek titik HP bukan bangunan dilewati (galat: %s)" % str(e_tb)[:120])
+
+        # ===== 3.15.75: ARAH DROP - pertanyaan 'ditarik dari tiang mana?' dan jawaban lapangan (arah_drop.py) =====
+        # Berdiri sendiri, tidak mengubah temuan lain.
+        if data and poles and bool(qcp("arah_drop", True)):
+            qc_n_ad_ = len(qc)
+            try:
+                try:
+                    from . import arah_drop as _ard
+                except ImportError:
+                    import arah_drop as _ard
+                i_no_ = _col("HOMEPASS_HOUSE_NUMBER", "HOMEPASS_ADDRESS_NUMBER", "HOMEPASS_ADDRES_NUMBER")
+                i_bl_ = _col("HOMEPASS_ADDRESS_BLOCK")
+
+                def _sel_(r_, i_):
+                    return str(r_[i_] or "").strip() if i_ is not None and i_ < len(r_) else ""
+                hp_d_ = [(p_.x(), p_.y(), _sel_(r_, i_no_), _sel_(r_, i_bl_)) for r_, p_ in data]
+                pl_d_ = [(q_.x(), q_.y()) for q_ in poles]
+                brs_d_ = [meta[k_][0] for k_ in range(len(data))]
+                jw_d_, sl_d_ = _ard.baca_konfirmasi(_ard.berkas(outdir), hp_d_, brs_d_, pl_d_, [
+                    (names[j_], orig_names[j_] if j_ < len(orig_names) else "") for j_ in range(len(poles))])
+                for k_, j_, x_ in jw_d_:
+                    if x_ > hp_max:
+                        qc.append((data[k_][1], "HP_DROP_KONFIRMASI_JAUH",
+                                   "%s rumah %s: menurut konfirmasi lapangan drop ditarik dari %s, jarak lurus %.1f m (> %.0f m). "
+                                   "Tambah tiang di gang/jalan rumah itu atau tarik dari tiang yang <= %.0f m; tikor %.6f, %.6f"
+                                   % (_hpname(k_), hp_d_[k_][2] or "-", names[j_], x_, hp_max, hp_max, hp_d_[k_][1], hp_d_[k_][0]),
+                                   [data[k_][1], poles[j_]], round(x_, 1), hp_max))
+                if sl_d_:
+                    qc.append((data[0][1], "WARN_KONFIRMASI_DROP_TIDAK_COCOK",
+                               "%d jawaban KONFIRMASI_DROP tidak bisa dipakai: %s" % (len(sl_d_), "; ".join(sl_d_[:5])),
+                               None, None, None))
+                sdh_ = {q_[0] for q_ in jw_d_}
+                kd_d_ = [q_ for q_ in _ard.kandidat(hp_d_, pl_d_, hp_max) if q_[0] not in sdh_]
+                for k_, j_, x_, t_, y_ in kd_d_:
+                    qc.append((data[k_][1], "WARN_HP_ARAH_DROP",
+                               "PENTING: %s rumah %s: tiang terdekat %s (%.1f m) melayani blok lain, sedangkan tiang blok rumah "
+                               "ini, %s, berjarak %.1f m (> %.0f m). Tanyakan ke lapangan drop ditarik dari tiang mana; "
+                               "tikor %.6f, %.6f" % (_hpname(k_), hp_d_[k_][2], names[j_], x_, names[t_], y_, hp_max,
+                                                     hp_d_[k_][1], hp_d_[k_][0]), None, round(y_, 1), hp_max))
+                if kd_d_:
+                    with open(outp("KONFIRMASI_DROP.txt"), "w", encoding="utf-8-sig", newline="") as fh_d_:
+                        fh_d_.write(_ard.pertanyaan(cluster_label(outdir, hpdb), [
+                            (brs_d_[k_], hp_d_[k_][2], hp_d_[k_][1], hp_d_[k_][0], names[j_], x_, names[t_], y_)
+                            for k_, j_, x_, t_, y_ in kd_d_], hp_max))
+                rep.append("  %sArah drop: %d rumah perlu konfirmasi tiang penarik%s; jawaban lapangan terbaca %d (%d > %.0f m)%s" % (
+                    "! " if kd_d_ or sl_d_ else "", len(kd_d_), " (pesan siap kirim: *_KONFIRMASI_DROP.txt)" if kd_d_ else "",
+                    len(jw_d_), sum(1 for q_ in jw_d_ if q_[2] > hp_max), hp_max,
+                    ", %d jawaban tidak cocok" % len(sl_d_) if sl_d_ else ""))
+            except Exception as e_ard:
+                del qc[qc_n_ad_:]
+                _log.note(e_ard)
+                rep.append("  ! Cek arah drop dilewati (galat: %s)" % str(e_ard)[:120])
 
         # ===== 3a. Efisiensi tiang & ujung jalur (Handbook QC: "minimalisir tiang", "kabel loop <= 100 m / 2 span") =====
         import math
@@ -8642,6 +8728,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                     fun_err.append("%s (%s)" % (os.path.basename(fp), str(e)[:120]))
                     feedback.reportError("Service boundary file not readable, possibly damaged or incompletely downloaded: %s"
                                          % fun_err[-1], fatalError=False)
+            near = _funnel_unik(near, funnel_files)
             hits, kpoly = {}, {}
             for x, y, hid in hp_xy_f_:
                 for f in near:

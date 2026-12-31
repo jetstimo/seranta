@@ -11,8 +11,11 @@ titik baru ditandai bila DUA bukti yang tidak saling bergantung sepakat:
 Alasan REJECT (keputusan pengguna 31 Des 2026) hanya bila tiga syarat terpenuhi, supaya bisa dipertanggungjawabkan:
   a. bangunan terdekat di denah > 10 m (toleransi GPS ponsel yang sama dengan aturan HP di luar boundary),
   b. >= 92 % lingkaran 10 m di citra berupa tanaman (tidak ada atap, pekarangan rumah atau jalan di dalamnya),
-  c. citranya diambil <= 3 tahun lalu (tanggal per titik dari Esri, ditulis di temuan): rumah baru tidak tertuduh.
-Selain itu = catatan penting. Uji 31 Des 2026: 2.989 bangunan denah di 8 cluster dinilai seolah tidak ada
+  c. citranya diambil <= 18 bulan lalu (tanggal per titik dari Esri, ditulis di temuan): rumah baru tidak tertuduh.
+Selain itu = catatan penting, hanya bila citranya <= 24 bulan.
+3.15.75 (tinjauan 183 cluster / 33.081 HP, dicocokkan ke citra Google yang lebih baru): salah tuduh datang dari citra LAMA
+(rumah berdiri setelah citra 21 dan 31 bulan) dan citra BERKABUT (atap tersamar kehijauan). Maka umur citra dibatasi seperti di
+atas dan citra berkabut (tidak ada bagian gelap dalam 40 m) tidak dinilai. Keduanya dihitung di laporan, bukan temuan. Uji 31 Des 2026: 2.989 bangunan denah di 8 cluster dinilai seolah tidak ada
 di denah: 17 tampak tanaman; 16 di antaranya memang tidak ada bangunannya di citra, 1 atap gelap (dicegah TOLAK_SEBAR).
 Awan, tanah terbuka, atap, dan titik yang meragukan TIDAK ditandai. Citra/denah tidak ada = 'tidak dicek', bukan temuan.
 Citra hanya diunduh di sekitar titik yang jauh dari denah. Sama di plugin QGIS, Simpul dan Seranta Web.
@@ -42,7 +45,10 @@ HIJAU_R_M = 7.0         # lingkaran yang dinilai di citra
 HIJAU_MIN = 0.92        # bagian piksel tanaman
 TOLAK_M = 10.0          # syarat reject: jarak denah dan jari-jari lingkaran citra
 TOLAK_SEBAR = 22.0      # syarat reject: sebaran terang 5 m di sekitar titik; lebih = ada tepi bangunan (mis. atap gelap)
-CITRA_TAHUN = 3.0       # syarat reject: umur citra paling tua
+CITRA_TOLAK_BLN = 18    # syarat reject: umur citra paling tua (salah tuduh termuda di uji: 21 bulan)
+CITRA_CATAT_BLN = 24    # lebih tua / tanpa tanggal = tidak dinilai (dihitung di laporan)
+KABUT_R_M = 40.0        # kabut dinilai di lingkaran ini
+KABUT_GELAP = 40.0      # persentil 5 kanal tergelap; citra jernih umumnya 0-37, kabut tipis 47-65, kabut tebal 77-101 (uji)
 SIMPAN_HARI = 90        # ubin / tanggal citra diambil ulang setelah sekian hari
 JALAN_JAUH_M = 5.0
 JALAN_AS_M = 2.0        # jarak titik ke as jalan
@@ -189,6 +195,11 @@ class _Citra:
             if a is not None and a.shape[:2] == (256, 256):
                 self.mem[t] = a.astype(np.int32)
 
+    def kabut(self, lon, lat):
+        """Citra berkabut / berawan tipis: tidak ada piksel gelap (bayangan, daun) di sekitar titik; None = tidak diketahui."""
+        q = self.lingkaran(lon, lat, KABUT_R_M)
+        return None if q is None else bool(np.percentile(q.min(axis=1), 5) > KABUT_GELAP)
+
     def lingkaran(self, lon, lat, r_m):
         """Piksel (n, 3) dalam r_m dari titik, atau None bila sebagian citranya tidak ada."""
         X, Y = _piksel(lon, lat)
@@ -257,9 +268,18 @@ def periksa(titik, cache_dir, cari_lain=(), limit_s=120.0):
             out.append((i, "jalan", jb[i], False))
     if buta == len(jauh):
         return None, "citra satelit zoom %d tidak tersedia%s" % (ZOOM, (" (%s)" % citra.gagal) if citra.gagal else "")
+    if out:
+        citra.siapkan(set().union(*(ubin_titik(titik[o[0]][0], titik[o[0]][1], KABUT_R_M) for o in out)))
+    n0 = len(out)
+    out = [o for o in out if citra.kabut(*titik[o[0]]) is False]
+    n_kabut = n0 - len(out)
     tgl = citra.tanggal([titik[o[0]] for o in out])
-    batas = time.strftime("%Y%m%d", time.localtime(time.time() - CITRA_TAHUN * 365.25 * 86400))
-    out = [(i, j, d, tgl[titik[i]], ok and tgl[titik[i]] >= batas) for i, j, d, ok in out]
+    b_tolak, b_catat = (time.strftime("%Y%m%d", time.localtime(time.time() - b * 30.4375 * 86400))
+                        for b in (CITRA_TOLAK_BLN, CITRA_CATAT_BLN))
+    lama = [o for o in out if tgl[titik[o[0]]] < b_catat]           # tanpa tanggal ('') ikut di sini
+    out = [(i, j, d, tgl[titik[i]], ok and tgl[titik[i]] >= b_tolak) for i, j, d, ok in out if tgl[titik[i]] >= b_catat]
     return out, "%d dari %d titik > %.0f m dari denah bangunan dinilai di citra%s" % (
         len(jauh) - buta, len(jauh), JALAN_JAUH_M, ("; %d tanpa citra" % buta if buta else "")
-        + ("; %d tanpa tanggal citra (paling jauh catatan)" % sum(not o[3] for o in out) if any(not o[3] for o in out) else ""))
+        + ("; %d titik tidak dinilai: citranya berkabut" % n_kabut if n_kabut else "")
+        + ("; %d titik tidak dinilai: citranya lebih tua dari %d bulan atau tanpa tanggal" % (len(lama), CITRA_CATAT_BLN)
+           if lama else ""))

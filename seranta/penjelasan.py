@@ -652,14 +652,25 @@ TOOL1_KIND = [
      "jalan. Masih di bawah batas 50 m, tetapi satu tiang di jalan itu membuat semua drop pendek.",
      "Tambahkan tiang di usulan titik yang tertulis (sudah dihitung agar drop terjauh paling pendek) dan sambungkan "
      "jalurnya, atau jelaskan di catatan mengapa tidak bisa (mis. tidak ada izin tanam tiang)."),
+    ("HP_DROP_KONFIRMASI_JAUH", "Tim lapangan mengonfirmasi rumah ini ditarik dari tiang tertentu, dan jarak lurus ke tiang itu "
+     "sudah lebih dari batas. Kabel sebenarnya bisa lebih panjang lagi.",
+     "Tambah tiang di gang/jalan rumah itu, atau tarik drop dari tiang yang masih dalam batas bila aksesnya bisa."),
+    ("WARN_HP_ARAH_DROP", "Tiang terdekat rumah ini melayani blok lain, dan nomor rumahnya terputus dari deret bloknya. "
+     "Kemungkinan rumah menghadap gang atau jalan lain, sehingga drop ditarik dari tiang bloknya yang lebih dari batas. "
+     "Data tidak bisa memastikan arah rumah, jadi ini pertanyaan, bukan alasan reject.",
+     "Kirim pesan di berkas KONFIRMASI_DROP ke tim lapangan. Isi nomor tiangnya di berkas itu, simpan di folder cluster, lalu "
+     "jalankan Seranta lagi."),
+    ("WARN_KONFIRMASI_DROP_TIDAK_COCOK", "Ada baris di berkas KONFIRMASI_DROP yang rumah atau tiangnya tidak ditemukan, atau "
+     "nomor rumahnya dipakai lebih dari satu rumah.",
+     "Perbaiki barisnya. Pakai 'baris N = nama tiang' bila nomor rumah sama."),
     ("HP_BUKAN_BANGUNAN", "Titik homepass berada di kebun atau lahan hijau, bukan di rumah/bangunan. Dalam 10 m di sekelilingnya "
-     "tidak ada bangunan, baik di denah bangunan maupun di citra satelit terbaru (tanggal citranya tertulis di temuan).",
+     "tidak ada bangunan, baik di denah bangunan maupun di citra satelit yang berumur paling lama 18 bulan (tanggal citranya tertulis di temuan).",
      "Buka koordinatnya di Google Earth. Geser titik ke rumah yang benar di KMZ dan HPDB, atau hapus bila rumahnya tidak ada. "
      "Bila rumahnya baru dibangun setelah tanggal citra, lampirkan foto lapangan."),
     ("WARN_HP_BUKAN_BANGUNAN", "Titik homepass jatuh di kebun, lahan hijau atau badan jalan, bukan di rumah/bangunan. Dua sumber "
      "sepakat: denah bangunan (Overture Maps) tidak punya bangunan di dekat titik, dan citra satelit menunjukkan tanaman atau "
-     "permukaan jalan. Isian HP bisa saja benar, tetapi titiknya salah tempat. Titik yang meragukan (awan, tanah terbuka, atap "
-     "yang belum ada di denah) tidak ditandai.",
+     "permukaan jalan. Isian HP bisa saja benar, tetapi titiknya salah tempat. Titik yang meragukan (awan, kabut, tanah "
+     "terbuka, atap yang belum ada di denah, citra lebih tua dari 24 bulan) tidak ditandai.",
      "Buka koordinatnya di Google Earth. Geser titik ke rumah yang benar di KMZ dan HPDB, atau hapus bila rumahnya tidak ada. "
      "Citra bisa lebih tua dari rumah baru: bila rumahnya memang sudah berdiri, lampirkan foto."),
     ("INFO_HP_AKSES_DALAM", "Rumah jauh dari semua jalur survei (mis. di belakang rumah lain): dari mana kabel drop masuk "
