@@ -1126,3 +1126,8 @@ saja tanpa titik/garis. KMZ survei, batas satu cluster dari vendor, Design Lite,
 - WARN_HP_ARAH_DROP (pertanyaan, bukan reject): tiang terdekat melayani blok lain, tiang blok sendiri > batas dan <= 75 m, nomor rumah terputus dari deret bloknya. Uji: 822 rumah berblok di 11 cluster, hanya A07 dan A08 yang tertandai. Rumah tanpa huruf blok tidak bisa dinilai cara ini.
 - KONFIRMASI_DROP*.txt di folder cluster ('A08 = NP6-58' atau 'baris 35 = NP6-58'): jarak lurus ke tiang itu > batas = HP_DROP_KONFIRMASI_JAUH (reject); baris yang tidak cocok = WARN_KONFIRMASI_DROP_TIDAK_COCOK.
 - Nama jalan HPDB diuji sebagai pengganti blok dan DITOLAK: 133 rumah di 12 cluster tertandai, kebanyakan keliru.
+
+## 3.15.76 - Jawaban arah drop langsung di HTML (1 Jan 2027)
+- Aturan dan batas tidak berubah. Kotak di RINGKASAN_QC.html: salin pesan, pilih tiang jawaban mitra, status dan remarks langsung keluar.
+- Jawaban tersimpan (Downloads: KONFIRMASI_DROP_<ID>.txt) hanya dipakai bila sidik rumah + tiang sama persis; berkas di folder cluster tetap didahulukan.
+- Pertanyaan juga muncul tanpa HPDB (nomor rumah dari ID titik KMZ). Indeks obstacle aman bila dua Seranta berjalan bersamaan.

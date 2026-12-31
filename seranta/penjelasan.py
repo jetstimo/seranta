@@ -658,8 +658,8 @@ TOOL1_KIND = [
     ("WARN_HP_ARAH_DROP", "Tiang terdekat rumah ini melayani blok lain, dan nomor rumahnya terputus dari deret bloknya. "
      "Kemungkinan rumah menghadap gang atau jalan lain, sehingga drop ditarik dari tiang bloknya yang lebih dari batas. "
      "Data tidak bisa memastikan arah rumah, jadi ini pertanyaan, bukan alasan reject.",
-     "Kirim pesan di berkas KONFIRMASI_DROP ke tim lapangan. Isi nomor tiangnya di berkas itu, simpan di folder cluster, lalu "
-     "jalankan Seranta lagi."),
+     "Klik 'Salin pesan untuk mitra' di laporan HTML dan kirim. Pilih jawabannya di kotak yang sama: status dan remarks "
+     "langsung keluar."),
     ("WARN_KONFIRMASI_DROP_TIDAK_COCOK", "Ada baris di berkas KONFIRMASI_DROP yang rumah atau tiangnya tidak ditemukan, atau "
      "nomor rumahnya dipakai lebih dari satu rumah.",
      "Perbaiki barisnya. Pakai 'baris N = nama tiang' bila nomor rumah sama."),

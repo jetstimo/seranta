@@ -6,6 +6,7 @@ Part of Seranta - FTTH Design Assistant.
 Copyright (C) 2026 Joseph Edward Timothy Siahaan. Licensed under GPL-3.0-or-later (see LICENSE).
 """
 import html as _h
+import json
 import os
 import re
 
@@ -209,6 +210,52 @@ def _glossary():
             "<div class='scroll'><table>%s</table></div></details></section>" % rows)
 
 
+_PM_JS = """<script>(function(){var D=%s,K="seranta-drop-"+D.id+"-"+D.sidik,sel=[].slice.call(document.querySelectorAll("#pesan-mitra select")),
+H=document.getElementById("pm-hasil"),C=document.getElementById("pm-salin"),S=document.getElementById("pm-simpan"),s={};
+try{s=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}
+function m(x){return x.toFixed(1).replace(".",",")+" m"}
+function upd(){var n=0,j=[];sel.forEach(function(e,i){var r=D.rumah[i],v=e.value===""?-1:+e.value;if(v<0)return;n++;
+if(r.tiang[v][1]>D.batas)j.push((r.no||("baris "+r.baris))+" "+m(r.tiang[v][1]));});
+S.disabled=!n;var q=n===sel.length?(j.length?D.jauh:D.aman):null;C.hidden=!q;
+if(!q){H.textContent=n?("Terjawab "+n+" dari "+sel.length+" rumah."+(j.length?" Lewat batas: "+j.join(", ")+".":"")):"Belum ada jawaban.";return;}
+C.dataset.copy=q[1];H.innerHTML="";var b=document.createElement("b");b.textContent="Hasil setelah jawaban: "+q[0];
+b.style.color=q[0]==="REJECT"?"#c62828":"#1a7f37";H.appendChild(b);
+H.appendChild(document.createTextNode((j.length?" (lewat batas "+D.batas+" m: "+j.join(", ")+")":" (semua drop dalam batas "+D.batas+" m)")+". "+q[1]));}
+sel.forEach(function(e,i){var k=D.rumah[i].baris;if(s[k]!==undefined&&e.querySelector('option[value="'+s[k]+'"]'))e.value=s[k];
+e.addEventListener("change",function(){s[k]=e.value;try{localStorage.setItem(K,JSON.stringify(s))}catch(x){}upd();});});
+S.addEventListener("click",function(){var L=["# sidik "+D.sidik].concat(D.lama);sel.forEach(function(e,i){var r=D.rumah[i];
+if(e.value!=="")L.push("baris "+r.baris+" ("+(r.no||"-")+") = "+r.tiang[+e.value][0]);});
+var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([L.join("\\r\\n")+"\\r\\n"],{type:"text/plain"}));
+a.download="KONFIRMASI_DROP_"+(D.id||"CLUSTER")+".txt";document.body.appendChild(a);a.click();a.remove();
+setTimeout(function(){URL.revokeObjectURL(a.href)},4000);});
+upd();})();</script>"""
+
+
+def _pesan_mitra(pm):
+    """3.15.76: pertanyaan arah drop: salin pesan, pilih jawaban mitra, status dan remarks langsung keluar (tanpa jalankan ulang)."""
+    if not pm or not pm.get("rumah") or not pm.get("aman") or not pm.get("jauh"):
+        return ""
+    bar = []
+    for r in pm["rumah"]:
+        nama = _E(str(r["no"] or "baris %d" % r["baris"]))
+        opsi = "".join("<option value='%d'>%s (%s m%s)</option>" % (
+            i, _E(str(n)), ("%.1f" % x).replace(".", ","), ", lewat batas" if x > pm["batas"] else "")
+            for i, (n, x) in enumerate(r["tiang"]))
+        bar.append("<p style='margin:0 0 8px'><label>Rumah <b>%s</b> ditarik dari "
+                   "<select style='font:inherit;padding:5px 8px;max-width:100%%'><option value=''>belum dijawab</option>%s</select>"
+                   "</label></p>" % (nama, opsi))
+    data = json.dumps(pm, ensure_ascii=False).replace("<", "\\u003c")
+    return ("<section class='block' id='pesan-mitra'><h2>Tanya mitra: drop ditarik dari tiang mana?</h2>"
+            "<p class='lead'>Kirim pesannya, lalu pilih jawaban mitra di bawah. Status dan remarks langsung keluar.</p>"
+            "<p><button class='btn pri' type='button' data-copy='%s'>Salin pesan untuk mitra</button></p>%s"
+            "<p id='pm-hasil' role='status' style='margin:12px 0'></p>"
+            "<p><button class='btn pri' type='button' id='pm-salin' data-copy='' hidden>Salin remarks</button> "
+            "<button class='btn' type='button' id='pm-simpan' disabled>Simpan jawaban</button></p>"
+            "<p class='small'>Simpan jawaban hanya perlu bila Word dan laporan ingin ikut diperbarui: simpan, lalu jalankan Seranta "
+            "lagi. Di QGIS dan Simpul berkas di folder Downloads terbaca sendiri; di Seranta Web masukkan ke folder cluster.</p>"
+            "</section>" % (_E(pm["teks"]), "".join(bar))) + _PM_JS.replace("%s", data, 1)
+
+
 def build(path, meta, std, judul, extra_lines, bakp, files, full_text):
     """meta: dict(product, version, author, cluster, kode, cl_id, date, profile, qc_by_std, qc_counts, qc_params, refs,
     ref_dir, qc_profile_id, rule_version); std: {k: (ok, text)}, judul: {k: title}, bakp: dict dari bakp.check_cluster
@@ -378,7 +425,7 @@ var s=load();boxes.forEach(function(b){b.checked=!!s[b.dataset.k];b.addEventList
     # standar dengan tombol Koordinat / Salin tautan / Salin gambar / Data sumber) kembali TERBUKA di bawah ringkasan;
     # tombol tetap bisa menyembunyikannya.
     detail = steps_html + (meta.get("map_html") or "") + U.howto() + "".join(cards) + "".join(sec)
-    body_ = (_RINGKAS_CSS + _ringkasan(rm, snaps) +
+    body_ = (_RINGKAS_CSS + _ringkasan(rm, snaps) + _pesan_mitra(meta.get("pesan_mitra")) +
              "<button type='button' class='btn dt-btn' id='dt-btn' aria-expanded='true' aria-controls='detail'>Sembunyikan "
              "detail lengkap</button>"
              "<div id='detail' class='lipat buka' aria-hidden='false'>%s</div>" % detail)

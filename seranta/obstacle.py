@@ -200,7 +200,8 @@ def _ensure_index(kmz, cache_dir, feedback=None, bersih=False):
                                 for key in keys:
                                     tiles.setdefault(key, []).append(rec)
                     el.clear()
-    tmp = out + ".tmp"
+    # 3.15.76: folder sementara per proses; dua Seranta yang berjalan bersamaan tidak lagi berebut (dulu cek obstacle terlewat)
+    tmp = "%s.%d.tmp" % (out, os.getpid())
     os.makedirs(tmp, exist_ok=True)
     for key, recs in tiles.items():
         with open(os.path.join(tmp, key + ".json"), "w", encoding="utf-8") as fh:
@@ -210,10 +211,25 @@ def _ensure_index(kmz, cache_dir, feedback=None, bersih=False):
     with open(os.path.join(tmp, "indeks.json"), "w", encoding="utf-8") as fh:
         json.dump({"sumber": os.path.basename(kmz), "fitur": n_feat, "jenis": counts, "petak": len(tiles),
                    "detik": round(time.time() - t0, 1), "ver": INDEX_VER}, fh)
-    if os.path.exists(out):
-        import shutil
-        shutil.rmtree(out, ignore_errors=True)
-    os.replace(tmp, out)
+    import shutil
+    for ke in range(20):
+        try:                        # indeks sah yang baru selesai dibuat proses lain dipakai, tidak pernah dihapus
+            with open(os.path.join(out, "indeks.json"), encoding="utf-8") as fh:
+                j = json.load(fh)
+            if j.get("ver") == INDEX_VER and j.get("fitur") == n_feat and j.get("sumber") == os.path.basename(kmz):
+                shutil.rmtree(tmp, ignore_errors=True)
+                return out
+        except (OSError, ValueError):
+            j = None
+        try:
+            if os.path.exists(out):
+                shutil.rmtree(out, ignore_errors=True)
+            os.replace(tmp, out)
+            return out
+        except OSError:
+            if ke == 19:
+                raise
+            time.sleep(0.25)
     return out
 
 

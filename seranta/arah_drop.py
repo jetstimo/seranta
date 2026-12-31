@@ -17,6 +17,7 @@ import collections
 import math
 import os
 import re
+import zlib
 
 JAUH_MAKS_M = 75.0      # 1,5 x batas drop: tiang blok sendiri yang lebih jauh bukan calon penarik drop
 DERET_M = 30.0          # dua rumah bernomor berurutan <= 30 m = satu deret
@@ -112,6 +113,26 @@ def berkas(folder):
     return out
 
 
+def sidik(hp, tiang):
+    """Sidik data cluster (rumah + tiang): jawaban dari folder unduhan hanya dipakai untuk data yang sama persis."""
+    s = "|".join("%.6f,%.6f,%s" % (h[0], h[1], h[2]) for h in hp) + "#" + "|".join("%.6f,%.6f" % (q[0], q[1]) for q in tiang)
+    return "%08x" % (zlib.crc32(s.encode("utf-8")) & 0xffffffff)
+
+
+def dari_unduhan(cl_id, sd, folder=None):
+    """3.15.76: jawaban yang disimpan dari tombol di HTML (Downloads\\KONFIRMASI_DROP_<ID>*.txt), terbaru saja, sidik harus sama."""
+    d = folder or os.path.join(os.path.expanduser("~"), "Downloads")
+    if not cl_id or not os.path.isdir(d):
+        return []
+    rx = re.compile(r"^KONFIRMASI_DROP_%s(\D.*)?\.txt$" % re.escape(str(cl_id)), re.I)
+    fs = sorted((os.path.join(d, f) for f in os.listdir(d) if rx.match(f)), key=os.path.getmtime, reverse=True)
+    for f in fs[:1]:
+        with open(f, "rb") as fh:
+            if ("# sidik %s" % sd).encode("ascii") in fh.read(200000):
+                return [f]
+    return []
+
+
 def baca_konfirmasi(files, hp, baris, tiang, nama):
     """-> ([(i_hp, i_tiang, jarak_m)], [catatan baris yang tidak bisa dipakai]). nama = daftar nama per tiang."""
     hasil, salah = {}, []
@@ -137,6 +158,10 @@ def baca_konfirmasi(files, hp, baris, tiang, nama):
             m = re.match(r"^baris\s*(\d+)", kiri, re.I)
             if m:
                 ih = [brs[int(m.group(1))]] if int(m.group(1)) in brs else []
+                no = re.search(r"\((.+)\)\s*$", kiri)
+                if ih and no and _kunci(no.group(1)) != _kunci(hp[ih[0]][2]):
+                    salah.append("'%s': baris itu sekarang rumah %s" % (ln[:60], hp[ih[0]][2] or "-"))
+                    continue
             else:
                 ih = hn.get(_kunci(kiri), [])
             ip = pn.get(_kunci(kanan), [])
@@ -152,6 +177,22 @@ def baca_konfirmasi(files, hp, baris, tiang, nama):
                     continue
                 hasil[ih[0]] = (j, x)
     return [(i, j, x) for i, (j, x) in sorted(hasil.items())], salah
+
+
+def pilihan(hp, tiang, nama, i, maks=100.0):
+    """Tiang di sekitar rumah i untuk daftar pilihan di HTML: [(nama, jarak)], terdekat dulu."""
+    d = _jarak(hp[i][1])
+    return [(nama[j], round(x, 1)) for x, j in sorted((d(hp[i], q), j) for j, q in enumerate(tiang)) if x <= maks][:12]
+
+
+def pesan(cluster, isi, batas):
+    """3.15.76: pesan siap salin untuk tombol di HTML (isi sama dengan berkas KONFIRMASI_DROP, tanpa tanda #)."""
+    t = ["Mohon konfirmasi tiang penarik drop di cluster %s:" % cluster]
+    for _b, no, la, lo, a, x, c, y in isi:
+        t.append("- Rumah %s: ditarik dari %s (%.1f m) atau %s (%.1f m, lewat batas %.0f m)? "
+                 "https://www.google.com/maps?q=%.6f,%.6f" % (no, a, x, c, y, batas, la, lo))
+    t.append("Mohon sebutkan nomor tiangnya, dengan foto depan rumah dan jalur drop.")
+    return "\n".join(t)
 
 
 def pertanyaan(cluster, isi, batas):

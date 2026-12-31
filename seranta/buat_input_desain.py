@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.75"
+__version__ = "3.15.76"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -7435,6 +7435,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
         # Berdiri sendiri, tidak mengubah temuan lain.
         if data and poles and bool(qcp("arah_drop", True)):
             qc_n_ad_ = len(qc)
+            pesan_mitra_ = None
             try:
                 try:
                     from . import arah_drop as _ard
@@ -7445,10 +7446,13 @@ class BuatInputDesain(QgsProcessingAlgorithm):
 
                 def _sel_(r_, i_):
                     return str(r_[i_] or "").strip() if i_ is not None and i_ < len(r_) else ""
-                hp_d_ = [(p_.x(), p_.y(), _sel_(r_, i_no_), _sel_(r_, i_bl_)) for r_, p_ in data]
+                hp_d_ = [(p_.x(), p_.y(), _sel_(r_, i_no_) or (_sel_(r_, iid) if kmz_only else ""), _sel_(r_, i_bl_))
+                         for r_, p_ in data]
                 pl_d_ = [(q_.x(), q_.y()) for q_ in poles]
                 brs_d_ = [meta[k_][0] for k_ in range(len(data))]
-                jw_d_, sl_d_ = _ard.baca_konfirmasi(_ard.berkas(outdir), hp_d_, brs_d_, pl_d_, [
+                sdk_d_, id_d_ = _ard.sidik(hp_d_, pl_d_), cluster_id_of(hpdb, outdir, cluster_kmz) or ""
+                bk_d_ = _ard.berkas(outdir) or _ard.dari_unduhan(id_d_, sdk_d_)
+                jw_d_, sl_d_ = _ard.baca_konfirmasi(bk_d_, hp_d_, brs_d_, pl_d_, [
                     (names[j_], orig_names[j_] if j_ < len(orig_names) else "") for j_ in range(len(poles))])
                 for k_, j_, x_ in jw_d_:
                     if x_ > hp_max:
@@ -7470,14 +7474,20 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                                "tikor %.6f, %.6f" % (_hpname(k_), hp_d_[k_][2], names[j_], x_, names[t_], y_, hp_max,
                                                      hp_d_[k_][1], hp_d_[k_][0]), None, round(y_, 1), hp_max))
                 if kd_d_:
+                    isi_d_ = [(brs_d_[k_], hp_d_[k_][2], hp_d_[k_][1], hp_d_[k_][0], names[j_], x_, names[t_], y_)
+                              for k_, j_, x_, t_, y_ in kd_d_]
                     with open(outp("KONFIRMASI_DROP.txt"), "w", encoding="utf-8-sig", newline="") as fh_d_:
-                        fh_d_.write(_ard.pertanyaan(cluster_label(outdir, hpdb), [
-                            (brs_d_[k_], hp_d_[k_][2], hp_d_[k_][1], hp_d_[k_][0], names[j_], x_, names[t_], y_)
-                            for k_, j_, x_, t_, y_ in kd_d_], hp_max))
+                        fh_d_.write(_ard.pertanyaan(cluster_label(outdir, hpdb), isi_d_, hp_max))
+                    pesan_mitra_ = {
+                        "teks": _ard.pesan(cluster_label(outdir, hpdb), isi_d_, hp_max), "batas": hp_max, "id": id_d_, "sidik": sdk_d_,
+                        "lama": ["baris %d (%s) = %s" % (brs_d_[q_[0]], hp_d_[q_[0]][2] or "-", names[q_[1]]) for q_ in jw_d_],
+                        "rumah": [{"baris": brs_d_[q_[0]], "no": hp_d_[q_[0]][2], "tiang": _ard.pilihan(hp_d_, pl_d_, names, q_[0])}
+                                  for q_ in kd_d_]}
                 rep.append("  %sArah drop: %d rumah perlu konfirmasi tiang penarik%s; jawaban lapangan terbaca %d (%d > %.0f m)%s" % (
                     "! " if kd_d_ or sl_d_ else "", len(kd_d_), " (pesan siap kirim: *_KONFIRMASI_DROP.txt)" if kd_d_ else "",
                     len(jw_d_), sum(1 for q_ in jw_d_ if q_[2] > hp_max), hp_max,
-                    ", %d jawaban tidak cocok" % len(sl_d_) if sl_d_ else ""))
+                    (", %d jawaban tidak cocok" % len(sl_d_) if sl_d_ else "") +
+                    ("; sumber: %s" % ", ".join(os.path.basename(f_) for f_ in bk_d_) if bk_d_ else "")))
             except Exception as e_ard:
                 del qc[qc_n_ad_:]
                 _log.note(e_ard)
@@ -11828,6 +11838,17 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             # remarks.build sudah mendukung findim_stale sejak 3.6 tetapi belum pernah diisi: ID cluster baru yang belum ada
             # di FINDIM usang (Pematangsiantar 2026: FINDIM 9 Nov 2022, 1455 hari) ikut jadi alasan reject
             rmk = _remarks.build(fl_, rowmap=hid_row, findim_stale=findim_stale_, route=route_int)
+            if locals().get("pesan_mitra_"):
+                # 3.15.76: remarks yang akan keluar bila semua jawaban <= batas / ada yang > batas (dipakai kotak jawaban di HTML)
+                try:
+                    dsr_ = [f_ for f_ in fl_ if f_["kind"] != "WARN_HP_ARAH_DROP"]
+                    jauh_ = [dict(f_, kind="HP_DROP_KONFIRMASI_JAUH", sev=qc_severity("HP_DROP_KONFIRMASI_JAUH"))
+                             for f_ in fl_ if f_["kind"] == "WARN_HP_ARAH_DROP"]
+                    for nm_v_, fl_v_ in (("aman", dsr_), ("jauh", dsr_ + jauh_)):
+                        rv_ = _remarks.build(fl_v_, rowmap=hid_row, findim_stale=findim_stale_, route=route_int, style="sederhana")
+                        pesan_mitra_[nm_v_] = [rv_["status"], rv_["text"]]
+                except Exception as e_pm:
+                    _log.note(e_pm)
             try:      # 3.15.3: kode alasan reject (sama untuk gaya rinci & sederhana) untuk penanda di HTML/Word
                 rmk["blocking"] = sorted({getattr(p_, "key", "") for p_ in _remarks.phrases(
                     fl_, hid_row, findim_stale_, route_int)[0] if p_[1]} - {""})
@@ -12040,6 +12061,7 @@ class BuatInputDesain(QgsProcessingAlgorithm):
                  "ref_dir": funnel_dir, "refs": refs, "qc_counts": qc_counts(qc), "qc_by_std": qc_by_std(qc),
                  "qc_profile_id": qprof.get("profile_id"), "rule_version": qprof.get("rule_version"),
                  "fid_map": fid_map, "snaps": snaps_uri, "word": word_name, "ge": ge_href, "map_html": map_html, "remarks": rmk,
+                 "pesan_mitra": locals().get("pesan_mitra_"),
                  "evidence": (map_data or {}).get("EV", {}) if "map_data" in locals() else {},
                  "qc_params": [(k, e.get("v"), e.get("unit"), _qc.DASAR_LABEL.get(e.get("dasar"), e.get("dasar")),
                                 e.get("sumber"), e.get("status")) for k, e in qprof["params"].items()
