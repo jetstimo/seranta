@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.73
+
+New check: home points that are not on a building. A point is listed only when two independent sources agree: the building footprints show nothing near it, and satellite imagery shows vegetation or a road surface there. Houses missing from the footprint map, clouds and bare ground are not flagged. It is a reject reason only when no building is within 10 m, that whole circle is vegetation and the image is at most 3 years old (its date is shown); weaker cases are notes. Other rules are unchanged.
+
 ## 3.15.72
 
 Old designs found near a cluster can now be compared automatically: when the team has set up its endorsement lookup in the reference folder, Seranta finds the as-built KMZ of each old design by its ID, reads the homes in it and checks them for duplicates. Whatever cannot be proven stays a finding, with the reason. Nothing changes for teams without that setting. New daily Funnel and Design Lite files are also prepared faster; the data read is identical.

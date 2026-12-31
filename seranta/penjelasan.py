@@ -652,6 +652,16 @@ TOOL1_KIND = [
      "jalan. Masih di bawah batas 50 m, tetapi satu tiang di jalan itu membuat semua drop pendek.",
      "Tambahkan tiang di usulan titik yang tertulis (sudah dihitung agar drop terjauh paling pendek) dan sambungkan "
      "jalurnya, atau jelaskan di catatan mengapa tidak bisa (mis. tidak ada izin tanam tiang)."),
+    ("HP_BUKAN_BANGUNAN", "Titik homepass berada di kebun atau lahan hijau, bukan di rumah/bangunan. Dalam 10 m di sekelilingnya "
+     "tidak ada bangunan, baik di denah bangunan maupun di citra satelit terbaru (tanggal citranya tertulis di temuan).",
+     "Buka koordinatnya di Google Earth. Geser titik ke rumah yang benar di KMZ dan HPDB, atau hapus bila rumahnya tidak ada. "
+     "Bila rumahnya baru dibangun setelah tanggal citra, lampirkan foto lapangan."),
+    ("WARN_HP_BUKAN_BANGUNAN", "Titik homepass jatuh di kebun, lahan hijau atau badan jalan, bukan di rumah/bangunan. Dua sumber "
+     "sepakat: denah bangunan (Overture Maps) tidak punya bangunan di dekat titik, dan citra satelit menunjukkan tanaman atau "
+     "permukaan jalan. Isian HP bisa saja benar, tetapi titiknya salah tempat. Titik yang meragukan (awan, tanah terbuka, atap "
+     "yang belum ada di denah) tidak ditandai.",
+     "Buka koordinatnya di Google Earth. Geser titik ke rumah yang benar di KMZ dan HPDB, atau hapus bila rumahnya tidak ada. "
+     "Citra bisa lebih tua dari rumah baru: bila rumahnya memang sudah berdiri, lampirkan foto."),
     ("INFO_HP_AKSES_DALAM", "Rumah jauh dari semua jalur survei (mis. di belakang rumah lain): dari mana kabel drop masuk "
      "belum terlihat.", "Cek di lapangan atau street view: ada gang, atau izin melintas pekarangan tetangga? Gambar gang "
      "itu sebagai jalur bila ada."),

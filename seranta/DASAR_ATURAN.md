@@ -1087,3 +1087,14 @@ Garis as OSM bisa meleset beberapa meter, maka as dikoreksi ke tengah koridor ba
 tiang harus > 1 m dari as terkoreksi, dan jarak tegak lurus tiang-rumah >= 10 m (perkerasan 7 m + bahu 2 m + galat 1 m).
 Tanpa denah bangunan = catatan di laporan, bukan reject. Jalan tertiary/desa tidak dinilai. Ini keputusan pengguna, bukan
 kutipan peraturan. Saklar profil: drop_menyeberang_jalan_sekunder.
+
+## 3.15.73 - Titik HP bukan di bangunan (kasus TANJUNG RAMAN RW 03, 31 Des 2026)
+
+HP_BUKAN_BANGUNAN = alasan reject bila SEMUA terpenuhi: bangunan terdekat di denah Overture > 10 m (toleransi GPS); >= 92 %
+lingkaran 10 m di citra Esri World Imagery (zoom 18) berupa tanaman; sebaran terang 5 m di sekitar titik <= 22 (tidak ada tepi
+bangunan); citra diambil <= 3 tahun lalu (tanggalnya ditulis di temuan). Selain itu, termasuk titik di badan jalan, hanya
+catatan (WARN_HP_BUKAN_BANGUNAN). Tanah terbuka dan titik meragukan tidak ditandai; tanpa citra/denah = tidak dicek.
+Uji: 2.989 bangunan denah di 8 cluster dinilai seolah tidak ada di denah: 17 tampak tanaman, 16 di antaranya tidak terlihat
+bangunannya di citra, 1 atap gelap (dasar batas sebaran 22, baru satu contoh). 36 titik reject dilihat satu per satu: semuanya
+kebun/semak. Batas: rumah yang dibangun setelah tanggal citra atau tertutup pohon bisa tertuduh (sanggah dengan foto lapangan).
+Angka-angka ini hasil uji dan keputusan pengguna, bukan kutipan peraturan. Saklar profil: hp_bukan_bangunan.

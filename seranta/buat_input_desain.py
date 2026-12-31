@@ -21,7 +21,7 @@ desain otomatis input and the Strand review standard:
     FINDIM, design status, colocation to existing FDT, BAKP (permit) reminder
   + batch mode: choose a parent folder containing many clusters.
 """
-__version__ = "3.15.72"
+__version__ = "3.15.73"
 # 3.15.36: aturan 'HP menghadap jalan tanpa tiang (drop lewat jalan depan > 50 m)' dicabut (arahan pengguna)
 AKSES_DROP_AKTIF = False
 # 3.15.17: HP di dalam Funnel sendiri yang juga masuk Funnel aktif cluster lain (Funnel tim tumpang tindih) = WARNING
@@ -2731,6 +2731,14 @@ QC_LABELS = [
      "S5_HPDB_LUAR_FUNNEL", "koordinat HPDB = titik KMZ rumah yang sama (JERUKSARI RW 07, 7 Des 2026)"),
     (r"^HP_LUAR_FUNNEL", 5, "HP di luar boundary Funnel", "S5_HP_LUAR_FUNNEL",
      "toleransi GPS ponsel 4,9 m terbuka / 7-13 m urban (GPS.gov; PLOS ONE 2019)"),
+    # 3.15.73 (review TANJUNG RAMAN RW 03, 31 Des 2026): dua bukti (denah bangunan + citra satelit), titik_bangunan.py
+    # alasan REJECT (keputusan pengguna 31 Des 2026) bila bukti kuat: > 10 m dari bangunan, lingkaran 10 m tanaman, citra <= 3 th
+    (r"^HP_BUKAN_BANGUNAN", 4, "Titik HP di kebun/lahan hijau, bukan di rumah/bangunan", "S4_HP_BUKAN_BANGUNAN",
+     "koordinat HP = rumah yang dilayani; tidak ada bangunan dalam 10 m (toleransi GPS) menurut denah bangunan Overture "
+     "dan citra satelit Esri yang berumur paling lama 3 tahun"),
+    (r"^WARN_HP_BUKAN_BANGUNAN", 4, "PENTING: titik HP bukan di bangunan (kebun/lahan hijau atau badan jalan)",
+     "W4_HP_BUKAN_BANGUNAN", "koordinat HP = rumah yang dilayani; denah bangunan Overture dan citra satelit Esri sepakat "
+     "tidak ada bangunan di titik itu"),
     (r"^HP_LUAR_BOUNDARY", 5, "HP di luar BOUNDARY KMZ", "S5_HP_LUAR_BOUNDARY",
      "Standar Review Strand; lebih dari toleransi GPS ponsel 10 m (GPS.gov 4,9 m; PLOS ONE 2019 7-13 m urban)"),
     (r"^INFO_HP_TEPI_BOUNDARY", 5, "HP di tepi BOUNDARY KMZ (dalam toleransi GPS)", "I5_HP_TEPI_BOUNDARY",
@@ -7295,6 +7303,43 @@ class BuatInputDesain(QgsProcessingAlgorithm):
             except Exception as e_g2:
                 _log.note(e_g2)
                 rep.append("  ! Cek gang tanpa tiang (tanpa data jalan) dilewati (galat: %s)" % str(e_g2)[:120])
+
+        # ===== 3.15.73: TITIK HP YANG BUKAN BANGUNAN (kebun, lahan hijau, badan jalan) - titik_bangunan.py =====
+        # Tidak mengubah temuan lain: data dan hasilnya berdiri sendiri.
+        if data and bool(qcp("hp_bukan_bangunan", True)):
+            try:
+                try:
+                    from . import titik_bangunan as _tbg
+                except ImportError:
+                    import titik_bangunan as _tbg
+                feedback.setProgressText("Titik HP yang bukan bangunan (denah bangunan + citra satelit)")
+                try:
+                    cdir_t_ = _cache_root()
+                except Exception as e_ct:
+                    _log.note(e_ct)
+                    cdir_t_ = None
+                tb_, ket_t_ = _tbg.periksa([(p_.x(), p_.y()) for _r_, p_ in data], cdir_t_,
+                                           [funnel_dir] if funnel_dir else [])
+                for k_, jenis_, jb_, tgl_, tolak_ in tb_ or []:
+                    r_, p_ = data[k_]
+                    qc.append((p_, "HP_BUKAN_BANGUNAN" if tolak_ else "WARN_HP_BUKAN_BANGUNAN",
+                               "%s%s (baris %d HPDB): titik di %s, bukan di bangunan (bangunan terdekat %s; citra satelit %s). "
+                               "Geser ke rumah yang benar, atau hapus bila rumahnya tidak ada; tikor %.6f, %.6f"
+                               % ("" if tolak_ else "PENTING: ", r_[iid] if iid is not None else "HP %d" % (k_ + 1), meta[k_][0],
+                                  "kebun/lahan hijau" if jenis_ == "hijau" else "badan jalan",
+                                  "%.0f m" % jb_ if jb_ < 50 else "> 50 m",
+                                  "%s-%s-%s" % (tgl_[6:], tgl_[4:6], tgl_[:4]) if tgl_ else "tanpa tanggal", p_.y(), p_.x()),
+                               None, round(jb_, 1), 10.0 if tolak_ else None))
+                if tb_ is None:
+                    rep.append("  Titik HP bukan bangunan: tidak dicek (%s)" % ket_t_)
+                else:
+                    n_h_ = sum(1 for x_ in tb_ if x_[1] == "hijau")
+                    rep.append("  %sTitik HP bukan bangunan: %d dari %d HP (%d di kebun/lahan hijau, %d di badan jalan); %d alasan reject "
+                               "(> 10 m dari bangunan, sekelilingnya tanaman, citra <= 3 tahun), sisanya catatan; %s"
+                               % ("! " if tb_ else "", len(tb_), len(data), n_h_, len(tb_) - n_h_, sum(1 for x_ in tb_ if x_[4]), ket_t_))
+            except Exception as e_tb:
+                _log.note(e_tb)
+                rep.append("  ! Cek titik HP bukan bangunan dilewati (galat: %s)" % str(e_tb)[:120])
 
         # ===== 3a. Efisiensi tiang & ujung jalur (Handbook QC: "minimalisir tiang", "kabel loop <= 100 m / 2 span") =====
         import math
